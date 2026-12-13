@@ -529,11 +529,27 @@ val MIGRATION_40_41 = object : Migration(40, 41) {
 
 val MIGRATION_41_42 = object : Migration(41, 42) {
     override fun migrate(db: SupportSQLiteDatabase) {
+        normalizeWeeklyMenuTable(db)
         db.execSQL("ALTER TABLE economy_settings ADD COLUMN targetCents INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE economy_settings ADD COLUMN minimumCents INTEGER NOT NULL DEFAULT 0")
         db.execSQL("INSERT INTO economy_settings (householdId, fiscalStartMonth, currency, targetCents, minimumCents, updatedAt, version, updatedByDevice) SELECT t.householdId, 1, 'EUR', t.targetCents, t.minimumCents, t.updatedAt, t.version, t.updatedByDevice FROM economy_monthly_targets t WHERE NOT EXISTS (SELECT 1 FROM economy_monthly_targets newer WHERE newer.householdId = t.householdId AND (newer.updatedAt > t.updatedAt OR (newer.updatedAt = t.updatedAt AND newer.monthKey > t.monthKey))) AND NOT EXISTS (SELECT 1 FROM economy_settings s WHERE s.householdId = t.householdId)")
         db.execSQL("UPDATE economy_settings SET targetCents = COALESCE((SELECT targetCents FROM economy_monthly_targets t WHERE t.householdId = economy_settings.householdId ORDER BY t.updatedAt DESC, t.monthKey DESC LIMIT 1), 0), minimumCents = COALESCE((SELECT minimumCents FROM economy_monthly_targets t WHERE t.householdId = economy_settings.householdId ORDER BY t.updatedAt DESC, t.monthKey DESC LIMIT 1), 0)")
     }
+}
+
+private fun normalizeWeeklyMenuTable(db: SupportSQLiteDatabase) {
+    // Older migrations added defaults that are not part of the current Room entity.
+    // Rebuilding the table keeps the data while making the schema match Room exactly.
+    db.execSQL("CREATE TABLE weekly_menu_items_new (id TEXT NOT NULL, householdId TEXT NOT NULL DEFAULT '', dayOfWeek INTEGER NOT NULL, mealSlot TEXT NOT NULL, dishId TEXT, variantId TEXT, title TEXT NOT NULL, normalizedTitle TEXT NOT NULL, notes TEXT NOT NULL, deleted INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, version INTEGER NOT NULL, updatedByDevice TEXT NOT NULL, PRIMARY KEY(id))")
+    db.execSQL("INSERT INTO weekly_menu_items_new (id, householdId, dayOfWeek, mealSlot, dishId, variantId, title, normalizedTitle, notes, deleted, createdAt, updatedAt, version, updatedByDevice) SELECT id, householdId, dayOfWeek, mealSlot, dishId, variantId, title, normalizedTitle, notes, deleted, createdAt, updatedAt, version, updatedByDevice FROM weekly_menu_items")
+    db.execSQL("DROP TABLE weekly_menu_items")
+    db.execSQL("ALTER TABLE weekly_menu_items_new RENAME TO weekly_menu_items")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_weekly_menu_items_deleted ON weekly_menu_items (deleted)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_weekly_menu_items_dayOfWeek ON weekly_menu_items (dayOfWeek)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_weekly_menu_items_mealSlot ON weekly_menu_items (mealSlot)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_weekly_menu_items_normalizedTitle ON weekly_menu_items (normalizedTitle)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_weekly_menu_items_dishId ON weekly_menu_items (dishId)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_weekly_menu_items_variantId ON weekly_menu_items (variantId)")
 }
 
 private fun normalizeDishesTable(db: SupportSQLiteDatabase) {

@@ -92,6 +92,19 @@ class RoomWeeklyMenuRepository @Inject constructor(
                 version = (current?.version ?: 0) + 1,
                 updatedByDevice = device.deviceId,
             )
+            weeklyMenuDao.getActiveBySlotAll(entity.dayOfWeek, entity.mealSlot)
+                .filter { it.id != entity.id }
+                .forEach { duplicate ->
+                    val removed = duplicate.copy(
+                        deleted = true,
+                        updatedAt = now,
+                        version = duplicate.version + 1,
+                        updatedByDevice = device.deviceId,
+                    )
+                    weeklyMenuDao.upsert(removed)
+                    notificationScheduler.cancelPreparation(removed.id)
+                    enqueue(removed, "DELETE", null)
+                }
             weeklyMenuDao.upsert(entity)
             schedulePreparation(entity)
             snapshot(entity, currentWeekStart(), device.deviceId)

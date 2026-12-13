@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.font.FontWeight
@@ -474,6 +476,7 @@ private fun CalendarDraftCard(
                 onValueChange = onReminderChange,
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Recordatorio días antes") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Todo el dia")
@@ -492,7 +495,7 @@ private fun CalendarDraftCard(
                 }
             }
             if (draft.recurrenceType != CalendarRecurrenceType.NONE) {
-                OutlinedTextField(draft.recurrenceInterval, onRecurrenceIntervalChange, Modifier.fillMaxWidth(), label = { Text("Intervalo") }, singleLine = true)
+                OutlinedTextField(draft.recurrenceInterval, onRecurrenceIntervalChange, Modifier.fillMaxWidth(), label = { Text("Intervalo") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 if (draft.recurrenceType == CalendarRecurrenceType.CUSTOM) {
                     Text("Unidad del intervalo", style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

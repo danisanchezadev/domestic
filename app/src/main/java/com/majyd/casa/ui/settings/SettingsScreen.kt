@@ -132,8 +132,10 @@ fun SettingsScreen(
                 SettingsSection.APPEARANCE -> AppearanceSection(
                     darkMode = preferences.darkMode,
                     colorTheme = preferences.colorTheme,
+                    hideEconomyOnHome = preferences.hideEconomyOnHome,
                     onDarkModeChange = viewModel::updateDarkMode,
                     onColorThemeChange = viewModel::updateColorTheme,
+                    onHideEconomyOnHomeChange = viewModel::updateHideEconomyOnHome,
                 )
                 SettingsSection.DASHBOARD -> DashboardSection(
                     cards = preferences.dashboardCards,
@@ -434,8 +436,10 @@ private fun WifiSection(
 private fun AppearanceSection(
     darkMode: Boolean,
     colorTheme: ColorTheme,
+    hideEconomyOnHome: Boolean,
     onDarkModeChange: (Boolean) -> Unit,
     onColorThemeChange: (ColorTheme) -> Unit,
+    onHideEconomyOnHomeChange: (Boolean) -> Unit,
 ) {
     Card {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -445,6 +449,10 @@ private fun AppearanceSection(
                 ColorTheme.entries.forEach { theme ->
                     FilterChip(selected = colorTheme == theme, onClick = { onColorThemeChange(theme) }, label = { Text(theme.label) })
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = hideEconomyOnHome, onCheckedChange = onHideEconomyOnHomeChange)
+                Text("Ocultar importes de Economía en Inicio")
             }
         }
     }

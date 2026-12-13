@@ -698,6 +698,7 @@ private fun DishEditorSimple(
                         onValueChange = { ingredientQuantity = normalizeQuantity(it, ingredientUnit) },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Cantidad") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                     )
                     Text("Unidad", style = MaterialTheme.typography.labelLarge)
@@ -954,14 +955,14 @@ private fun DishEditor(draft: DishDraft, viewModel: DishesViewModel) {
                 }
                 OutlinedTextField(draft.recipe, viewModel::updateRecipe, label = { Text("Receta") })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(draft.preparationMinutes, viewModel::updatePreparationMinutes, Modifier.weight(1f), label = { Text("Minutos") }, singleLine = true)
-                    OutlinedTextField(draft.servings, viewModel::updateServings, Modifier.weight(1f), label = { Text("Raciones") }, singleLine = true)
+                        OutlinedTextField(draft.preparationMinutes, viewModel::updatePreparationMinutes, Modifier.weight(1f), label = { Text("Minutos") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    OutlinedTextField(draft.servings, viewModel::updateServings, Modifier.weight(1f), label = { Text("Raciones") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 }
                 OutlinedTextField(draft.notes, viewModel::updateNotes, label = { Text("Notas") })
                 Text("Ingredientes", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(ingredientName, { ingredientName = it }, Modifier.weight(1.3f), label = { Text("Ingrediente") }, singleLine = true)
-                    OutlinedTextField(ingredientQuantity, { ingredientQuantity = it }, Modifier.weight(0.7f), label = { Text("Cant.") }, singleLine = true)
+                    OutlinedTextField(ingredientQuantity, { ingredientQuantity = it }, Modifier.weight(0.7f), label = { Text("Cant.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
                     OutlinedTextField(ingredientUnit, { ingredientUnit = it }, Modifier.weight(0.7f), label = { Text("Unidad") }, singleLine = true)
                     IconButton(onClick = {
                         viewModel.addIngredient(ingredientName, ingredientQuantity, ingredientUnit)
@@ -1130,7 +1131,7 @@ private fun VariantEditor(
             Text("Ingredientes de la variante", style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(ingredientName, { ingredientName = it }, Modifier.weight(1.3f), label = { Text("Ingrediente") }, singleLine = true)
-                OutlinedTextField(ingredientQuantity, { ingredientQuantity = it }, Modifier.weight(0.7f), label = { Text("Cant.") }, singleLine = true)
+                OutlinedTextField(ingredientQuantity, { ingredientQuantity = it }, Modifier.weight(0.7f), label = { Text("Cant.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
                 OutlinedTextField(ingredientUnit, { ingredientUnit = it }, Modifier.weight(0.7f), label = { Text("Unidad") }, singleLine = true)
                 IconButton(onClick = {
                     onAddIngredient(ingredientName, ingredientQuantity, ingredientUnit)

@@ -17,6 +17,9 @@ interface WeeklyMenuDao {
     @Query("SELECT * FROM weekly_menu_items WHERE dayOfWeek = :dayOfWeek AND mealSlot = :mealSlot AND deleted = 0 LIMIT 1")
     suspend fun getActiveBySlot(dayOfWeek: Int, mealSlot: String): WeeklyMenuItemEntity?
 
+    @Query("SELECT * FROM weekly_menu_items WHERE dayOfWeek = :dayOfWeek AND mealSlot = :mealSlot AND deleted = 0")
+    suspend fun getActiveBySlotAll(dayOfWeek: Int, mealSlot: String): List<WeeklyMenuItemEntity>
+
     @Query("SELECT COUNT(*) FROM weekly_menu_items WHERE dishId = :dishId AND deleted = 0")
     suspend fun countActiveAssignments(dishId: String): Int
 

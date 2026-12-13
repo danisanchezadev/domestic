@@ -22,6 +22,7 @@ data class AppPreferences(
     val lastManualApplied: Int = 0,
     val lastManualDurationMs: Long? = null,
     val lastManualError: String? = null,
+    val hideEconomyOnHome: Boolean = false,
     val dashboardCards: List<DashboardCard> = defaultDashboardCards(),
 ) {
     companion object {

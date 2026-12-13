@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
 import com.majyd.casa.data.model.EconomyCategory
 import com.majyd.casa.data.model.EconomyMovementType
 
@@ -52,8 +54,8 @@ internal fun EconomySettingsScreen(state: EconomyUiState, viewModel: EconomyView
         EconomyBackground {
             Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Text("Objetivos mensuales", fontWeight = FontWeight.ExtraBold)
-                OutlinedTextField(target, { target = it }, Modifier.fillMaxWidth(), label = { Text("Objetivo de ahorro (€)") })
-                OutlinedTextField(minimum, { minimum = it }, Modifier.fillMaxWidth(), label = { Text("Mínimo aceptable (€)") })
+                OutlinedTextField(target, { target = it }, Modifier.fillMaxWidth(), label = { Text("Objetivo de ahorro (€)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                OutlinedTextField(minimum, { minimum = it }, Modifier.fillMaxWidth(), label = { Text("Mínimo aceptable (€)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 Text("Ejercicio económico", fontWeight = FontWeight.ExtraBold)
                 androidx.compose.foundation.layout.Box {
                     OutlinedTextField(

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -155,7 +157,7 @@ private fun ContactFormDialog(form: ContactForm, categories: List<ContactCategor
                     }
                 }
                 OutlinedTextField(form.name, { onChange(form.copy(name = it)) }, label = { Text("Nombre o servicio") }, singleLine = true)
-                OutlinedTextField(form.phone, { onChange(form.copy(phone = it)) }, label = { Text("Telefono principal") }, singleLine = true)
+                OutlinedTextField(form.phone, { onChange(form.copy(phone = it)) }, label = { Text("Telefono principal") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
             }
         },
         confirmButton = { Button(onClick = onSave, enabled = form.name.isNotBlank() && form.phone.isNotBlank()) { Text("Guardar") } },

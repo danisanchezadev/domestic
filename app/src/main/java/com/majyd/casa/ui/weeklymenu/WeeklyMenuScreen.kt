@@ -47,6 +47,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -76,6 +77,7 @@ fun WeeklyMenuScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var selectorOpen by rememberSaveable { mutableStateOf(false) }
+    var slotActionItem by remember { mutableStateOf<WeeklyMenuItem?>(null) }
 
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -119,7 +121,7 @@ fun WeeklyMenuScreen(
                                 viewModel.startNewForSlot(day, slot)
                                 selectorOpen = true
                             } else {
-                                viewModel.openRecipe(item)
+                                slotActionItem = item
                             }
                         },
                     )
@@ -154,6 +156,31 @@ fun WeeklyMenuScreen(
             detail = recipe,
             onDismiss = viewModel::closeRecipe,
             onDelete = viewModel::deleteRecipeAssignment,
+        )
+    }
+    slotActionItem?.let { item ->
+        AlertDialog(
+            onDismissRequest = { slotActionItem = null },
+            title = { Text("${dayName(item.dayOfWeek)} · ${if (item.mealSlot == MealSlot.LUNCH) "Comida" else "Cena"}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(item.title, fontWeight = FontWeight.Bold)
+                    Button(
+                        onClick = { slotActionItem = null; viewModel.openRecipe(item) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Ver receta") }
+                    Button(
+                        onClick = { slotActionItem = null; viewModel.editItem(item); selectorOpen = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Cambiar receta") }
+                    Button(
+                        onClick = { slotActionItem = null; viewModel.deleteItem(item) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Quitar receta") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { slotActionItem = null }) { Text("Cerrar") } },
         )
     }
     if (selectorOpen) {

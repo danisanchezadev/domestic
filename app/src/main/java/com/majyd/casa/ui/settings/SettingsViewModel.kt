@@ -87,6 +87,7 @@ class SettingsViewModel @Inject constructor(
         syncChangeNotifier.request()
     }
     fun updateColorTheme(theme: ColorTheme) = update { it.copy(colorTheme = theme) }
+    fun updateHideEconomyOnHome(enabled: Boolean) = update { it.copy(hideEconomyOnHome = enabled) }
 
     fun addPerson(name: String) = viewModelScope.launch { householdRepository.addPerson(name) }
     fun renamePerson(personId: String, name: String) = viewModelScope.launch { householdRepository.renamePerson(personId, name) }
