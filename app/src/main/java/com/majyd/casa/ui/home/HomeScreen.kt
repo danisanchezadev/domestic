@@ -99,30 +99,30 @@ private data class HomePalette(
 private fun homePalette(theme: ColorTheme, dark: Boolean): HomePalette = when (theme) {
     ColorTheme.GREEN -> if (dark) HomePalette(
         background = Color(0xFF121A15), surface = Color(0xFF1B241E), accent = Color(0xFFA8D5AE),
-        accentSoft = Color(0xFF29402E), accentMuted = Color(0xFF35563C), secondary = Color(0xFFD4B7E9),
-        secondarySoft = Color(0xFF382D46), border = Color(0xFF587B5E), onSurface = Color(0xFFF0F7F1),
+        accentSoft = Color(0xFF29402E), accentMuted = Color(0xFF35563C), secondary = Color(0xFFB9E0BE),
+        secondarySoft = Color(0xFF304935), border = Color(0xFF587B5E), onSurface = Color(0xFFF0F7F1),
     ) else HomePalette(
         background = Color(0xFFF0F6EF), surface = Color(0xFFFCFAF6), accent = Color(0xFF35643C),
-        accentSoft = Color(0xFFE1F0E2), accentMuted = Color(0xFFD5E7D7), secondary = Color(0xFF68518D),
-        secondarySoft = Color(0xFFE9E2F3), border = Color(0xFF9ABB9D), onSurface = Color(0xFF1B241E),
+        accentSoft = Color(0xFFE1F0E2), accentMuted = Color(0xFFD5E7D7), secondary = Color(0xFF5C8F61),
+        secondarySoft = Color(0xFFDCEBDD), border = Color(0xFF9ABB9D), onSurface = Color(0xFF1B241E),
     )
     ColorTheme.PURPLE -> if (dark) HomePalette(
         background = Color(0xFF19151D), surface = Color(0xFF241E2B), accent = Color(0xFFD1B9EA),
-        accentSoft = Color(0xFF3C304A), accentMuted = Color(0xFF514064), secondary = Color(0xFFE8B8D0),
-        secondarySoft = Color(0xFF452B3B), border = Color(0xFF80669B), onSurface = Color(0xFFF8F1FC),
+        accentSoft = Color(0xFF3C304A), accentMuted = Color(0xFF514064), secondary = Color(0xFFD6BCEB),
+        secondarySoft = Color(0xFF3E304D), border = Color(0xFF80669B), onSurface = Color(0xFFF8F1FC),
     ) else HomePalette(
         background = Color(0xFFF5F0FA), surface = Color(0xFFFCFAF6), accent = Color(0xFF68518D),
-        accentSoft = Color(0xFFE9E2F3), accentMuted = Color(0xFFE1D6EF), secondary = Color(0xFF99607E),
-        secondarySoft = Color(0xFFF1DFE9), border = Color(0xFFB8A7D0), onSurface = Color(0xFF241E2B),
+        accentSoft = Color(0xFFE9E2F3), accentMuted = Color(0xFFE1D6EF), secondary = Color(0xFF8A6BB0),
+        secondarySoft = Color(0xFFEEE6F7), border = Color(0xFFB8A7D0), onSurface = Color(0xFF241E2B),
     )
     ColorTheme.ULTRAMAR -> if (dark) HomePalette(
         background = Color(0xFF121A24), surface = Color(0xFF1B2633), accent = Color(0xFFAECBF0),
-        accentSoft = Color(0xFF263B52), accentMuted = Color(0xFF345473), secondary = Color(0xFFB8DCE7),
-        secondarySoft = Color(0xFF263C44), border = Color(0xFF5C83AB), onSurface = Color(0xFFF0F6FF),
+        accentSoft = Color(0xFF263B52), accentMuted = Color(0xFF345473), secondary = Color(0xFFB8D3F2),
+        secondarySoft = Color(0xFF293B52), border = Color(0xFF5C83AB), onSurface = Color(0xFFF0F6FF),
     ) else HomePalette(
         background = Color(0xFFF0F5FB), surface = Color(0xFFFCFAF6), accent = Color(0xFF315D8C),
-        accentSoft = Color(0xFFDDEAF6), accentMuted = Color(0xFFD2E1F1), secondary = Color(0xFF477B91),
-        secondarySoft = Color(0xFFDCEEF2), border = Color(0xFF96B5D3), onSurface = Color(0xFF172333),
+        accentSoft = Color(0xFFDDEAF6), accentMuted = Color(0xFFD2E1F1), secondary = Color(0xFF4770A1),
+        secondarySoft = Color(0xFFE1EBF7), border = Color(0xFF96B5D3), onSurface = Color(0xFF172333),
     )
 }
 
@@ -263,9 +263,10 @@ private fun TodayPanel(summary: HomeSummaryState, palette: HomePalette, modifier
                 Icon(Icons.Filled.CalendarMonth, contentDescription = "Fecha actual", tint = palette.accent, modifier = Modifier.size(36.dp))
                 Text(
                     formatHomeDate(summary.today),
-                    Modifier.padding(start = 12.dp),
+                    Modifier.weight(1f).padding(start = 12.dp),
                     style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
                     fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
                 )
             }
             MealCard("Comida", summary.lunch, Icons.Filled.Restaurant, palette, onMenu)
@@ -420,7 +421,7 @@ private fun FunctionCard(destination: AppDestination, palette: HomePalette, modi
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(destinationTint(destination, palette)), contentAlignment = Alignment.Center) {
                 Icon(destination.icon, contentDescription = destination.title, tint = destinationIconTint(destination, palette), modifier = Modifier.size(23.dp))
             }
-            Text(destination.title, Modifier.padding(start = 5.dp).weight(1f), textAlign = TextAlign.Start, fontSize = 12.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(destination.title, Modifier.padding(start = 5.dp).weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
