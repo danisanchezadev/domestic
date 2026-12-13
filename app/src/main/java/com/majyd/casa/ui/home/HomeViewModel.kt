@@ -18,6 +18,8 @@ import com.majyd.casa.sync.SyncCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -97,8 +99,15 @@ class HomeViewModel @Inject constructor(
         }
     private val pendingTasks = taskRepository.observeTasks().map { tasks -> tasks.count { !it.deleted && !it.completed } }
     private val upcomingEvents = calendarRepository.observeEvents().map { events ->
-        val now = System.currentTimeMillis()
-        events.count { !it.deleted && it.startAt >= now }
+        val today = LocalDate.now()
+        val lastDate = today.plusDays(30)
+        events.count { event ->
+            if (event.deleted) false
+            else {
+                val eventDate = Instant.ofEpochMilli(event.startAt).atZone(ZoneId.systemDefault()).toLocalDate()
+                eventDate in today..lastDate
+            }
+        }
     }
     private val menu = combine(today, weeklyMenuRepository.observeItems(), dishRepository.observeDishes(DishCollection.MENU)) { date, items, dishes ->
         buildHomeMenu(date, items, dishes.associate { it.id to it.imageBase64 })

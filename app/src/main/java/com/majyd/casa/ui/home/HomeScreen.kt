@@ -232,7 +232,7 @@ private fun PendingPanel(summary: HomeSummaryState, onNavigate: (String) -> Unit
 
 @Composable
 private fun PendingCard(title: String, description: String, count: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, countBackground: Color, modifier: Modifier, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = modifier.height(142.dp), colors = CardDefaults.cardColors(containerColor = HomeSurface), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Color(0xFFE0DED8)), elevation = CardDefaults.cardElevation(2.dp)) {
+    Card(onClick = onClick, modifier = modifier.height(108.dp), colors = CardDefaults.cardColors(containerColor = HomeSurface), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Color(0xFFE0DED8)), elevation = CardDefaults.cardElevation(2.dp)) {
         Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(31.dp))
@@ -241,8 +241,7 @@ private fun PendingCard(title: String, description: String, count: Int, icon: an
                 }
             }
             Column {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                Text(description, style = MaterialTheme.typography.bodySmall, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
             }
         }
     }
@@ -252,6 +251,7 @@ private fun PendingCard(title: String, description: String, count: Int, icon: an
 private fun EconomyHomeCard(economy: HomeEconomyState, onClick: () -> Unit) {
     Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = HomeBlue), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, Color(0xFFC5DDE6)), elevation = CardDefaults.cardElevation(2.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "Economía", tint = MaterialTheme.colorScheme.primary)
                 Text("Economía del mes", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
@@ -260,10 +260,6 @@ private fun EconomyHomeCard(economy: HomeEconomyState, onClick: () -> Unit) {
                 Text("Ver detalle", color = HomeGreen, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = HomeGreen)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MoneyLabel("Gastos", economy.expenseCents, MaterialTheme.colorScheme.error)
-                MoneyLabel("Balance", economy.balanceCents, MaterialTheme.colorScheme.primary)
-                MoneyLabel("Objetivo", economy.targetCents, MaterialTheme.colorScheme.secondary)
             }
             val trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
             val progressColor = HomeGreen
@@ -274,15 +270,20 @@ private fun EconomyHomeCard(economy: HomeEconomyState, onClick: () -> Unit) {
                 drawRoundRect(trackColor, cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f))
                 drawRoundRect(if (economy.balanceCents < 0) Color(0xFFC44646) else progressColor, size = androidx.compose.ui.geometry.Size(size.width * scale, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f))
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                MoneyInline("Gastos", economy.expenseCents, MaterialTheme.colorScheme.error)
+                MoneyInline("Ahorro", economy.balanceCents, MaterialTheme.colorScheme.primary)
+                MoneyInline("Objetivo", economy.targetCents, MaterialTheme.colorScheme.secondary)
+            }
         }
     }
 }
 
 @Composable
-private fun MoneyLabel(label: String, cents: Long, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun MoneyInline(label: String, cents: Long, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-        Text(formatEuro(cents), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = color, maxLines = 1)
+        Text(formatEuro(cents), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = color, maxLines = 1)
     }
 }
 
