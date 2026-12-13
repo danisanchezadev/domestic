@@ -34,6 +34,7 @@ data class HomeMenuSlot(val title: String, val imageBase64: String? = null)
 
 data class HomeEconomyState(
     val month: YearMonth = YearMonth.now(),
+    val incomeCents: Long = 0L,
     val expenseCents: Long = 0L,
     val balanceCents: Long = 0L,
     val targetCents: Long = 0L,
@@ -55,7 +56,7 @@ internal fun buildHomeMenu(
 
 internal fun buildHomeEconomy(month: YearMonth, movements: Iterable<com.majyd.casa.data.model.EconomyMovement>, targetCents: Long): HomeEconomyState {
     val totals = EconomyCalculations.totals(movements)
-    return HomeEconomyState(month, totals.expenseCents, totals.liquidityCents, targetCents)
+    return HomeEconomyState(month, totals.incomeCents, totals.expenseCents, totals.liquidityCents, targetCents)
 }
 
 data class HomeSummaryState(

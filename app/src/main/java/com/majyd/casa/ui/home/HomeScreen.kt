@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,12 +24,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.RestaurantMenu
@@ -38,6 +43,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,20 +61,36 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.majyd.casa.data.model.AppPreferences
+import com.majyd.casa.data.model.ColorTheme
+import com.majyd.casa.data.model.EconomyCalculations
+import com.majyd.casa.R
 import com.majyd.casa.ui.navigation.AppDestination
+import com.majyd.casa.ui.navigation.moduleDestinations
 import com.majyd.casa.ui.navigation.toDestination
 import java.text.NumberFormat
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.delay
+
+private val HomeSurface = Color(0xFFFCFAF6)
+private val HomeBackground = Color(0xFFF7F3E9)
+private val HomeGreen = Color(0xFF35643C)
+private val HomePurple = Color(0xFF68518D)
+private val HomeUltramar = Color(0xFF315D8C)
+private val HomeBlue = Color(0xFFDCECF3)
+private val HomePink = Color(0xFFF5C9C6)
+private val HomeYellow = Color(0xFFF6E2AE)
+private val HomeLavender = Color(0xFFDDD2F4)
 
 @Composable
 fun HomeScreen(
@@ -101,12 +123,13 @@ fun HomeScreen(
     ) {
         HomeHeader(
             homeName = preferences.homeName,
+            theme = preferences.colorTheme,
             syncing = syncing,
             feedback = summary.syncError ?: summary.syncMessage,
             onSync = { syncing = true; viewModel.synchronizeNow() },
             onSettings = { onNavigate(AppDestination.Settings.route) },
         )
-        TodayPanel(summary, onAgenda = { onNavigate(AppDestination.Calendar.route) }, onMenu = { onNavigate(AppDestination.WeeklyMenu.route) })
+        TodayPanel(summary, Modifier.offset(y = (-18).dp), onAgenda = { onNavigate(AppDestination.Calendar.route) }, onMenu = { onNavigate(AppDestination.WeeklyMenu.route) })
         PendingPanel(summary, onNavigate)
         if (!preferences.hideEconomyOnHome) {
             EconomyHomeCard(summary.economy, onClick = { onNavigate(AppDestination.Economy.route) })
@@ -114,66 +137,86 @@ fun HomeScreen(
             CompactAccessCard(AppDestination.Economy, onClick = { onNavigate(AppDestination.Economy.route) })
         }
         Text("Funciones del hogar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-        val functionCards = orderedCards.filterNot {
+        val functionCards = (orderedCards + moduleDestinations).distinct().filterNot {
             it == AppDestination.Shopping || it == AppDestination.Tasks || it == AppDestination.Calendar || it == AppDestination.Economy
+                || it == AppDestination.Home || it == AppDestination.Settings
         }
         FunctionGrid(functionCards, onNavigate)
     }
 }
 
 @Composable
-private fun HomeHeader(homeName: String, syncing: Boolean, feedback: String?, onSync: () -> Unit, onSettings: () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        shape = RoundedCornerShape(24.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Home, contentDescription = "Hogar", tint = MaterialTheme.colorScheme.primary)
-            Text(homeName, Modifier.weight(1f).padding(start = 9.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton(onClick = onSync, enabled = !syncing) {
-                val rotation = if (syncing) {
-                    rememberInfiniteTransition(label = "sync").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "rotation").value
-                } else 0f
-                Icon(Icons.Filled.Sync, contentDescription = if (syncing) "Sincronizando" else "Sincronizar", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp).rotate(rotation))
+private fun HomeHeader(homeName: String, theme: ColorTheme, syncing: Boolean, feedback: String?, onSync: () -> Unit, onSettings: () -> Unit) {
+    val headerInk = when (theme) {
+        ColorTheme.PURPLE -> HomePurple
+        ColorTheme.ULTRAMAR -> HomeUltramar
+        ColorTheme.GREEN -> HomeGreen
+    }
+    val headerImage = when (theme) {
+        ColorTheme.PURPLE -> R.drawable.home_header_purple
+        ColorTheme.ULTRAMAR -> R.drawable.home_header_ultramar
+        ColorTheme.GREEN -> R.drawable.home_header_green
+    }
+    Box(Modifier.fillMaxWidth().height(132.dp)) {
+        Image(
+            painter = painterResource(headerImage),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+            Icon(Icons.Filled.Home, contentDescription = "Hogar", tint = headerInk, modifier = Modifier.size(42.dp))
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text(homeName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = headerInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Domestic", style = MaterialTheme.typography.titleMedium, color = headerInk)
             }
-            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Ajustes", tint = MaterialTheme.colorScheme.primary) }
+            IconButton(onClick = onSync, enabled = !syncing) {
+                val rotation = if (syncing) rememberInfiniteTransition(label = "sync").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "rotation").value else 0f
+                Icon(Icons.Filled.Sync, contentDescription = if (syncing) "Sincronizando" else "Sincronizar", tint = headerInk, modifier = Modifier.size(30.dp).rotate(rotation))
+            }
+            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Ajustes", tint = headerInk, modifier = Modifier.size(30.dp)) }
         }
-        if (feedback != null) {
-            Text(feedback, Modifier.fillMaxWidth().padding(start = 48.dp, end = 14.dp, bottom = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
+        if (feedback != null) Text(feedback, Modifier.align(Alignment.BottomStart).padding(start = 64.dp, bottom = 8.dp), style = MaterialTheme.typography.labelMedium, color = headerInk, maxLines = 1)
     }
 }
 
 @Composable
-private fun TodayPanel(summary: HomeSummaryState, onAgenda: () -> Unit, onMenu: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(22.dp)) {
+private fun TodayPanel(summary: HomeSummaryState, modifier: Modifier = Modifier, onAgenda: () -> Unit, onMenu: () -> Unit) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = HomeSurface), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, Color(0xFFD8D8D0)), elevation = CardDefaults.cardElevation(3.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Hoy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                Icon(Icons.Filled.CalendarMonth, contentDescription = "Hoy", tint = HomeGreen, modifier = Modifier.size(42.dp))
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text("Hoy", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
                     Text(summary.today.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale("es", "ES"))), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
-                IconButton(onClick = onAgenda) { Icon(Icons.Filled.CalendarMonth, contentDescription = "Abrir agenda") }
+                OutlinedButton(onClick = onAgenda, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, HomeGreen)) {
+                    Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = HomeGreen, modifier = Modifier.size(21.dp))
+                    Text("Ver agenda", modifier = Modifier.padding(horizontal = 4.dp), color = HomeGreen, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = HomeGreen)
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MealCard("Comida", summary.lunch, onMenu, Modifier.weight(1f))
-                MealCard("Cena", summary.dinner, onMenu, Modifier.weight(1f))
+                MealCard("Comida", summary.lunch, Icons.Filled.Restaurant, onMenu, Modifier.weight(1f))
+                MealCard("Cena", summary.dinner, Icons.Filled.DarkMode, onMenu, Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun MealCard(label: String, meal: HomeMenuSlot?, onClick: () -> Unit, modifier: Modifier) {
-    Card(onClick = onClick, modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.fillMaxWidth().padding(9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Filled.RestaurantMenu, contentDescription = label, tint = MaterialTheme.colorScheme.primary)
-            meal?.imageBase64?.let { encoded ->
-                decodeImage(encoded)?.let { image -> Image(image.asImageBitmap(), meal.title, Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) }
+private fun MealCard(label: String, meal: HomeMenuSlot?, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier) {
+    val tint = if (label == "Cena") HomePurple else HomeGreen
+    Card(onClick = onClick, modifier = modifier, colors = CardDefaults.cardColors(containerColor = if (label == "Cena") Color(0xFFE9E2F3) else Color(0xFFE1F0E2)), shape = RoundedCornerShape(16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(28.dp))
+                Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                Text(meal?.title ?: "Sin planificar", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            Text(meal?.title ?: "Sin planificar", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            meal?.imageBase64?.let { encoded ->
+                decodeImage(encoded)?.let { image -> Image(image.asImageBitmap(), meal.title, Modifier.size(width = 92.dp, height = 68.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
+            }
         }
     }
 }
@@ -181,30 +224,41 @@ private fun MealCard(label: String, meal: HomeMenuSlot?, onClick: () -> Unit, mo
 @Composable
 private fun PendingPanel(summary: HomeSummaryState, onNavigate: (String) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PendingCard("Compra", summary.pendingShopping, Icons.Filled.ShoppingCart, MaterialTheme.colorScheme.primary, Modifier.weight(1f)) { onNavigate(AppDestination.Shopping.route) }
-        PendingCard("Tareas", summary.pendingTasks, Icons.Filled.TaskAlt, MaterialTheme.colorScheme.tertiary, Modifier.weight(1f)) { onNavigate(AppDestination.Tasks.route) }
-        PendingCard("Agenda", summary.upcomingEvents, Icons.Filled.CalendarMonth, MaterialTheme.colorScheme.secondary, Modifier.weight(1f)) { onNavigate(AppDestination.Calendar.route) }
+        PendingCard("Compra", "productos pendientes", summary.pendingShopping, Icons.Filled.ShoppingCart, HomeGreen, HomePink, Modifier.weight(1f)) { onNavigate(AppDestination.Shopping.route) }
+        PendingCard("Tareas", "tareas pendientes", summary.pendingTasks, Icons.Filled.TaskAlt, HomeGreen, HomeYellow, Modifier.weight(1f)) { onNavigate(AppDestination.Tasks.route) }
+        PendingCard("Agenda", "próximos eventos", summary.upcomingEvents, Icons.Filled.CalendarMonth, HomePurple, HomeLavender, Modifier.weight(1f)) { onNavigate(AppDestination.Calendar.route) }
     }
 }
 
 @Composable
-private fun PendingCard(title: String, count: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, modifier: Modifier, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = modifier, colors = CardDefaults.cardColors(containerColor = tint.copy(alpha = 0.13f)), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = title, tint = tint)
-            Text(count.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-            Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+private fun PendingCard(title: String, description: String, count: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, countBackground: Color, modifier: Modifier, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = modifier.height(142.dp), colors = CardDefaults.cardColors(containerColor = HomeSurface), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Color(0xFFE0DED8)), elevation = CardDefaults.cardElevation(2.dp)) {
+        Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(31.dp))
+                Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(if (count == 0) Color(0xFFE9E9E5) else countBackground), contentAlignment = Alignment.Center) {
+                    Text(count.toString(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                Text(description, style = MaterialTheme.typography.bodySmall, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
 @Composable
 private fun EconomyHomeCard(economy: HomeEconomyState, onClick: () -> Unit) {
-    Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(20.dp)) {
+    Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = HomeBlue), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, Color(0xFFC5DDE6)), elevation = CardDefaults.cardElevation(2.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "Economía", tint = MaterialTheme.colorScheme.primary)
                 Text("Economía del mes", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Text("Ver detalle", color = HomeGreen, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = HomeGreen)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 MoneyLabel("Gastos", economy.expenseCents, MaterialTheme.colorScheme.error)
@@ -212,11 +266,13 @@ private fun EconomyHomeCard(economy: HomeEconomyState, onClick: () -> Unit) {
                 MoneyLabel("Objetivo", economy.targetCents, MaterialTheme.colorScheme.secondary)
             }
             val trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
-            val progressColor = MaterialTheme.colorScheme.primary
+            val progressColor = HomeGreen
             Canvas(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp))) {
-                val scale = if (economy.targetCents > 0) (economy.balanceCents.toFloat() / economy.targetCents).coerceIn(0f, 1f) else 0f
+                val scale = if (economy.balanceCents >= 0L) {
+                    (economy.balanceCents.toFloat() / economy.incomeCents.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                } else EconomyCalculations.negativeLiquidityScale(economy.balanceCents)
                 drawRoundRect(trackColor, cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f))
-                drawRoundRect(progressColor, size = androidx.compose.ui.geometry.Size(size.width * scale, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f))
+                drawRoundRect(if (economy.balanceCents < 0) Color(0xFFC44646) else progressColor, size = androidx.compose.ui.geometry.Size(size.width * scale, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f))
             }
         }
     }
@@ -243,27 +299,47 @@ private fun CompactAccessCard(destination: AppDestination, onClick: () -> Unit) 
 @Composable
 private fun FunctionGrid(destinations: List<AppDestination>, onNavigate: (String) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth >= 520.dp) 3 else if (maxWidth >= 340.dp) 2 else 1
-        destinations.chunked(columns).forEach { rowDestinations ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                rowDestinations.forEach { destination ->
-                    FunctionCard(destination, Modifier.weight(1f), onClick = { onNavigate(destination.route) })
+        val columns = if (maxWidth >= 340.dp) 3 else if (maxWidth >= 260.dp) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            destinations.chunked(columns).forEach { rowDestinations ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    rowDestinations.forEach { destination ->
+                        FunctionCard(destination, Modifier.weight(1f), onClick = { onNavigate(destination.route) })
+                    }
+                    repeat(columns - rowDestinations.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(columns - rowDestinations.size) { Spacer(Modifier.weight(1f)) }
             }
-            Spacer(Modifier.height(9.dp))
         }
     }
 }
 
 @Composable
 private fun FunctionCard(destination: AppDestination, modifier: Modifier, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = modifier.aspectRatio(1.45f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
-        Column(Modifier.fillMaxSize().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(destination.icon, contentDescription = destination.title, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-            Text(destination.title, Modifier.padding(top = 6.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Card(onClick = onClick, modifier = modifier.height(76.dp), colors = CardDefaults.cardColors(containerColor = HomeSurface), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Color(0xFFE0DED8)), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+        Row(Modifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(destinationTint(destination)), contentAlignment = Alignment.Center) {
+                Icon(destination.icon, contentDescription = destination.title, tint = destinationIconTint(destination), modifier = Modifier.size(23.dp))
+            }
+            Text(destination.title, Modifier.padding(start = 5.dp).weight(1f), textAlign = TextAlign.Start, fontSize = 12.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+private fun destinationTint(destination: AppDestination): Color = when (destination) {
+    AppDestination.Contacts -> HomeLavender
+    AppDestination.Plans -> HomeYellow
+    AppDestination.Trips -> Color(0xFFD8EEF0)
+    AppDestination.RecipeBook -> Color(0xFFFBE0C9)
+    AppDestination.Economy -> HomeBlue
+    else -> Color(0xFFDCEBD9)
+}
+
+private fun destinationIconTint(destination: AppDestination): Color = when (destination) {
+    AppDestination.Contacts -> HomePurple
+    AppDestination.Plans -> Color(0xFF9B741A)
+    AppDestination.Trips -> Color(0xFF246B76)
+    AppDestination.RecipeBook -> Color(0xFFC16A29)
+    else -> HomeGreen
 }
 
 private fun formatEuro(cents: Long): String = NumberFormat.getCurrencyInstance(Locale("es", "ES")).format(cents / 100.0)
