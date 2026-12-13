@@ -537,6 +537,24 @@ val MIGRATION_41_42 = object : Migration(41, 42) {
     }
 }
 
+val MIGRATION_42_43 = object : Migration(42, 43) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS trips (id TEXT NOT NULL, householdId TEXT NOT NULL, name TEXT NOT NULL, destination TEXT NOT NULL, startDate INTEGER, endDate INTEGER, participantIdsJson TEXT NOT NULL, coverImageBase64 TEXT, notes TEXT NOT NULL, deleted INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, version INTEGER NOT NULL, updatedByDevice TEXT NOT NULL, PRIMARY KEY(id))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_trips_householdId ON trips(householdId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_trips_deleted ON trips(deleted)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS trip_preparation (id TEXT NOT NULL, tripId TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, dueDate INTEGER, completed INTEGER NOT NULL, catalogId TEXT, deleted INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, version INTEGER NOT NULL, updatedByDevice TEXT NOT NULL, PRIMARY KEY(id))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_trip_preparation_tripId ON trip_preparation(tripId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_trip_preparation_deleted ON trip_preparation(deleted)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS trip_luggage (id TEXT NOT NULL, tripId TEXT NOT NULL, name TEXT NOT NULL, quantity INTEGER NOT NULL, prepared INTEGER NOT NULL, sourceKey TEXT, deleted INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, version INTEGER NOT NULL, updatedByDevice TEXT NOT NULL, PRIMARY KEY(id))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_trip_luggage_tripId ON trip_luggage(tripId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_trip_luggage_deleted ON trip_luggage(deleted)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS trip_activities (id TEXT NOT NULL, tripId TEXT NOT NULL, dayIndex INTEGER NOT NULL, startMinutes INTEGER, title TEXT NOT NULL, type TEXT NOT NULL, location TEXT NOT NULL, notes TEXT NOT NULL, deleted INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, version INTEGER NOT NULL, updatedByDevice TEXT NOT NULL, PRIMARY KEY(id))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_trip_activities_tripId ON trip_activities(tripId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_trip_activities_dayIndex ON trip_activities(dayIndex)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_trip_activities_deleted ON trip_activities(deleted)")
+    }
+}
+
 private fun normalizeWeeklyMenuTable(db: SupportSQLiteDatabase) {
     // Older migrations added defaults that are not part of the current Room entity.
     // Rebuilding the table keeps the data while making the schema match Room exactly.
@@ -564,4 +582,4 @@ private fun normalizeDishesTable(db: SupportSQLiteDatabase) {
     db.execSQL("CREATE INDEX IF NOT EXISTS index_dishes_collection ON dishes (collection)")
 }
 
-val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42)
+val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43)

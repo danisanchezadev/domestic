@@ -47,6 +47,11 @@ import com.majyd.casa.data.local.entities.EconomyCategoryEntity
 import com.majyd.casa.data.local.entities.EconomyMovementEntity
 import com.majyd.casa.data.local.entities.EconomyMonthlyTargetEntity
 import com.majyd.casa.data.local.entities.EconomySettingsEntity
+import com.majyd.casa.data.local.entities.TripEntity
+import com.majyd.casa.data.local.entities.TripPreparationEntity
+import com.majyd.casa.data.local.entities.TripLuggageEntity
+import com.majyd.casa.data.local.entities.TripActivityEntity
+import com.majyd.casa.data.local.dao.TripDao
 
 @Database(
     entities = [
@@ -83,8 +88,12 @@ import com.majyd.casa.data.local.entities.EconomySettingsEntity
         EconomyMovementEntity::class,
         EconomyMonthlyTargetEntity::class,
         EconomySettingsEntity::class,
+        TripEntity::class,
+        TripPreparationEntity::class,
+        TripLuggageEntity::class,
+        TripActivityEntity::class,
     ],
-    version = 42,
+    version = 43,
     exportSchema = true,
 )
 abstract class CasaDatabase : RoomDatabase() {
@@ -110,4 +119,5 @@ abstract class CasaDatabase : RoomDatabase() {
     abstract fun menuHistoryDao(): com.majyd.casa.data.local.dao.MenuHistoryDao
     abstract fun recipeCategoryDao(): RecipeCategoryDao
     abstract fun economyDao(): EconomyDao
+    abstract fun tripDao(): TripDao
 }
