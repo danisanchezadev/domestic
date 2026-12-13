@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,7 +44,6 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -100,16 +100,37 @@ fun HomeScreen(
 ) {
     val summary by viewModel.state.collectAsStateWithLifecycle()
     var syncing by remember { mutableStateOf(false) }
+    var syncRequested by remember { mutableStateOf(false) }
+    var syncFeedback by remember { mutableStateOf<String?>(null) }
+    var observedSyncAt by remember { mutableStateOf(summary.lastSyncAt) }
     val orderedCards = remember(preferences.dashboardCards) {
         AppPreferences.normalizeDashboardCards(preferences.dashboardCards)
             .map { it.toDestination() }
             .distinct()
     }
-    LaunchedEffect(summary.lastSyncAt) { syncing = false }
+    LaunchedEffect(summary.lastSyncAt) {
+        val changed = summary.lastSyncAt != observedSyncAt
+        observedSyncAt = summary.lastSyncAt
+        if (syncRequested && changed) {
+            syncing = false
+            syncRequested = false
+            syncFeedback = summary.syncError ?: summary.syncMessage ?: "Sincronización completada"
+            delay(4_000L)
+            syncFeedback = null
+        }
+    }
     LaunchedEffect(syncing) {
         if (syncing) {
             delay(15_000L)
-            syncing = false
+            if (syncing) {
+                syncing = false
+                if (syncRequested) {
+                    syncRequested = false
+                    syncFeedback = summary.syncError ?: summary.syncMessage ?: "Sincronización finalizada"
+                    delay(4_000L)
+                    syncFeedback = null
+                }
+            }
         }
     }
 
@@ -125,11 +146,11 @@ fun HomeScreen(
             homeName = preferences.homeName,
             theme = preferences.colorTheme,
             syncing = syncing,
-            feedback = summary.syncError ?: summary.syncMessage,
-            onSync = { syncing = true; viewModel.synchronizeNow() },
+            feedback = syncFeedback,
+            onSync = { syncRequested = true; syncFeedback = null; syncing = true; viewModel.synchronizeNow() },
             onSettings = { onNavigate(AppDestination.Settings.route) },
         )
-        TodayPanel(summary, Modifier.offset(y = (-18).dp), onAgenda = { onNavigate(AppDestination.Calendar.route) }, onMenu = { onNavigate(AppDestination.WeeklyMenu.route) })
+        TodayPanel(summary, Modifier.offset(y = (-18).dp), onMenu = { onNavigate(AppDestination.WeeklyMenu.route) })
         PendingPanel(summary, onNavigate)
         if (!preferences.hideEconomyOnHome) {
             EconomyHomeCard(summary.economy, onClick = { onNavigate(AppDestination.Economy.route) })
@@ -167,7 +188,7 @@ private fun HomeHeader(homeName: String, theme: ColorTheme, syncing: Boolean, fe
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
             Icon(Icons.Filled.Home, contentDescription = "Hogar", tint = headerInk, modifier = Modifier.size(42.dp))
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text(homeName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = headerInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(homeName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = headerInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("Domestic", style = MaterialTheme.typography.titleMedium, color = headerInk)
             }
             IconButton(onClick = onSync, enabled = !syncing) {
@@ -176,46 +197,82 @@ private fun HomeHeader(homeName: String, theme: ColorTheme, syncing: Boolean, fe
             }
             IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Ajustes", tint = headerInk, modifier = Modifier.size(30.dp)) }
         }
-        if (feedback != null) Text(feedback, Modifier.align(Alignment.BottomStart).padding(start = 64.dp, bottom = 8.dp), style = MaterialTheme.typography.labelMedium, color = headerInk, maxLines = 1)
-    }
-}
-
-@Composable
-private fun TodayPanel(summary: HomeSummaryState, modifier: Modifier = Modifier, onAgenda: () -> Unit, onMenu: () -> Unit) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = HomeSurface), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, Color(0xFFD8D8D0)), elevation = CardDefaults.cardElevation(3.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CalendarMonth, contentDescription = "Hoy", tint = HomeGreen, modifier = Modifier.size(42.dp))
-                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text("Hoy", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
-                    Text(summary.today.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale("es", "ES"))), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
-                OutlinedButton(onClick = onAgenda, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, HomeGreen)) {
-                    Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = HomeGreen, modifier = Modifier.size(21.dp))
-                    Text("Ver agenda", modifier = Modifier.padding(horizontal = 4.dp), color = HomeGreen, fontWeight = FontWeight.Bold)
-                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = HomeGreen)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MealCard("Comida", summary.lunch, Icons.Filled.Restaurant, onMenu, Modifier.weight(1f))
-                MealCard("Cena", summary.dinner, Icons.Filled.DarkMode, onMenu, Modifier.weight(1f))
-            }
+        if (feedback != null) {
+            Text(
+                feedback,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(headerInk.copy(alpha = 0.14f))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = headerInk,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
 @Composable
-private fun MealCard(label: String, meal: HomeMenuSlot?, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier) {
+private fun TodayPanel(summary: HomeSummaryState, modifier: Modifier = Modifier, onMenu: () -> Unit) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = HomeSurface), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, Color(0xFFD8D8D0)), elevation = CardDefaults.cardElevation(3.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFFF2F6EE))
+                    .border(BorderStroke(1.dp, HomeGreen), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.CalendarMonth, contentDescription = "Fecha actual", tint = HomeGreen, modifier = Modifier.size(36.dp))
+                Text(
+                    summary.today.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale("es", "ES"))),
+                    Modifier.padding(start = 12.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            MealCard("Comida", summary.lunch, Icons.Filled.Restaurant, onMenu)
+            MealCard("Cena", summary.dinner, Icons.Filled.DarkMode, onMenu)
+        }
+    }
+}
+
+@Composable
+private fun MealCard(label: String, meal: HomeMenuSlot?, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     val tint = if (label == "Cena") HomePurple else HomeGreen
-    Card(onClick = onClick, modifier = modifier, colors = CardDefaults.cardColors(containerColor = if (label == "Cena") Color(0xFFE9E2F3) else Color(0xFFE1F0E2)), shape = RoundedCornerShape(16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(28.dp))
-                Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                Text(meal?.title ?: "Sin planificar", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val container = if (label == "Cena") Color(0xFFE9E2F3) else Color(0xFFE1F0E2)
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = container),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.75f)),
+        elevation = CardDefaults.cardElevation(3.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(8.dp).height(92.dp).clip(RoundedCornerShape(10.dp)).background(tint))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(28.dp))
+                    Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
+                Text(meal?.title ?: "Sin planificar", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             meal?.imageBase64?.let { encoded ->
-                decodeImage(encoded)?.let { image -> Image(image.asImageBitmap(), meal.title, Modifier.size(width = 92.dp, height = 68.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
+                decodeImage(encoded)?.let { image ->
+                    Image(
+                        image.asImageBitmap(), meal.title,
+                        Modifier.fillMaxWidth(0.36f).aspectRatio(1.3f).clip(RoundedCornerShape(14.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
             }
         }
     }
