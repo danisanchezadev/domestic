@@ -13,10 +13,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -78,6 +80,7 @@ import kotlin.math.min
 @Composable
 fun CalendarScreen(
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     viewModel: CalendarViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -105,6 +108,11 @@ fun CalendarScreen(
                         }
                     },
                     title = { Text("Agenda", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold) },
+                    actions = {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Ajustes de agenda")
+                        }
+                    },
                 )
             },
         ) { padding ->
@@ -127,6 +135,15 @@ fun CalendarScreen(
                 }
                 items(state.nextOccurrences) { occurrence ->
                     NextEventCard(occurrence = occurrence, onClick = { selectedOccurrence = occurrence })
+                }
+                item {
+                    FilledTonalButton(
+                        onClick = { viewModel.newEvent(); draftOpen = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null)
+                        Text("Nuevo evento", Modifier.padding(start = 8.dp), fontWeight = FontWeight.ExtraBold)
+                    }
                 }
             }
         }

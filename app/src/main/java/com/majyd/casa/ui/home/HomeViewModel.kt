@@ -3,6 +3,10 @@ package com.majyd.casa.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.majyd.casa.data.model.DishCollection
+import com.majyd.casa.data.model.AppPreferences
+import com.majyd.casa.data.model.CalendarEventException
+import com.majyd.casa.data.model.CalendarEventItem
+import com.majyd.casa.data.model.CalendarRecurrenceExpander
 import com.majyd.casa.data.model.EconomyCalculations
 import com.majyd.casa.data.model.MealSlot
 import com.majyd.casa.data.model.WeeklyMenuItem
@@ -61,6 +65,34 @@ internal fun buildHomeEconomy(month: YearMonth, movements: Iterable<com.majyd.ca
     return HomeEconomyState(month, totals.incomeCents, totals.expenseCents, totals.liquidityCents, targetCents)
 }
 
+internal fun countUpcomingAgendaEvents(
+    events: List<CalendarEventItem>,
+    exceptions: List<CalendarEventException>,
+    today: LocalDate,
+    nowMillis: Long,
+    horizonOption: String,
+    customDays: Int,
+): Int {
+    val horizonDays = when (horizonOption) {
+        "TODAY" -> 1
+        "ALL" -> null
+        "CUSTOM" -> customDays.coerceAtLeast(1)
+        else -> horizonOption.toIntOrNull()?.coerceAtLeast(1) ?: 30
+    }
+    val lastDate = horizonDays?.let { today.plusDays((it - 1).toLong()) } ?: today.plusYears(1)
+    val activeEvents = events.filterNot { it.deleted }
+    val occurrences = CalendarRecurrenceExpander.expand(activeEvents, exceptions, today, lastDate)
+    val countedOccurrences = occurrences.count { it.endAt >= nowMillis }
+    if (horizonOption != "ALL") return countedOccurrences
+
+    val nonRecurringBeyondWindow = activeEvents.count { event ->
+        event.recurrenceType == com.majyd.casa.data.model.CalendarRecurrenceType.NONE &&
+            event.startAt >= nowMillis &&
+            java.time.Instant.ofEpochMilli(event.startAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().isAfter(lastDate)
+    }
+    return countedOccurrences + nonRecurringBeyondWindow
+}
+
 data class HomeSummaryState(
     val today: LocalDate = LocalDate.now(),
     val pendingShopping: Int = 0,
@@ -98,16 +130,20 @@ class HomeViewModel @Inject constructor(
             }
         }
     private val pendingTasks = taskRepository.observeTasks().map { tasks -> tasks.count { !it.deleted && !it.completed } }
-    private val upcomingEvents = calendarRepository.observeEvents().map { events ->
-        val today = LocalDate.now()
-        val lastDate = today.plusDays(30)
-        events.count { event ->
-            if (event.deleted) false
-            else {
-                val eventDate = Instant.ofEpochMilli(event.startAt).atZone(ZoneId.systemDefault()).toLocalDate()
-                eventDate in today..lastDate
-            }
-        }
+    private val upcomingEvents = combine(
+        calendarRepository.observeEvents(),
+        calendarRepository.observeExceptions(),
+        settingsRepository.preferences,
+        today,
+    ) { events, exceptions, preferences, currentDate ->
+        countUpcomingAgendaEvents(
+            events = events,
+            exceptions = exceptions,
+            today = currentDate,
+            nowMillis = System.currentTimeMillis(),
+            horizonOption = preferences.agendaHorizonOption,
+            customDays = preferences.agendaCustomDays,
+        )
     }
     private val menu = combine(today, weeklyMenuRepository.observeItems(), dishRepository.observeDishes(DishCollection.MENU)) { date, items, dishes ->
         buildHomeMenu(date, items, dishes.associate { it.id to it.imageBase64 })

@@ -2,6 +2,7 @@ package com.majyd.casa.ui.home
 
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
+import com.majyd.casa.data.model.CalendarEventItem
 import com.majyd.casa.data.model.MealSlot
 import com.majyd.casa.data.model.WeeklyMenuItem
 import java.time.LocalDate
@@ -56,6 +57,29 @@ class HomeViewModelTest {
         assertEquals(80_000L, result.targetCents)
     }
 
+    @Test
+    fun agendaHorizonUsesNaturalDaysAndExcludesFinishedEvents() {
+        val today = LocalDate.of(2026, 12, 13)
+        val now = today.atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val events = listOf(
+            calendarEvent("today", today, 13, 0, 14, 0),
+            calendarEvent("last-included", today.plusDays(6), 10, 0, 11, 0),
+            calendarEvent("outside", today.plusDays(7), 10, 0, 11, 0),
+            calendarEvent("finished", today, 8, 0, 9, 0),
+        )
+
+        assertEquals(2, countUpcomingAgendaEvents(events, emptyList(), today, now, "7", 30))
+    }
+
+    @Test
+    fun customAgendaHorizonKeepsOneBasedMinimumAndIncludesCurrentEvents() {
+        val today = LocalDate.of(2026, 12, 13)
+        val now = today.atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val event = calendarEvent("in-progress", today, 11, 0, 13, 0)
+
+        assertEquals(1, countUpcomingAgendaEvents(listOf(event), emptyList(), today, now, "CUSTOM", 1))
+    }
+
     private fun menuItem(id: String, date: LocalDate, slot: MealSlot, title: String) = WeeklyMenuItem(
         id = id,
         dayOfWeek = date.dayOfWeek.value,
@@ -65,6 +89,22 @@ class HomeViewModelTest {
         title = title,
         normalizedTitle = title.lowercase(),
         notes = "",
+        deleted = false,
+        createdAt = 0L,
+        updatedAt = 0L,
+        version = 1L,
+    )
+
+    private fun calendarEvent(id: String, date: LocalDate, startHour: Int, startMinute: Int, endHour: Int, endMinute: Int) = CalendarEventItem(
+        id = id,
+        title = id,
+        normalizedTitle = id,
+        notes = "",
+        location = "",
+        startAt = date.atTime(startHour, startMinute).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+        endAt = date.atTime(endHour, endMinute).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+        allDay = false,
+        reminderDaysBefore = null,
         deleted = false,
         createdAt = 0L,
         updatedAt = 0L,

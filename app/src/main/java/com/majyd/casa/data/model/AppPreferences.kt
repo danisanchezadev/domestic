@@ -23,6 +23,8 @@ data class AppPreferences(
     val lastManualDurationMs: Long? = null,
     val lastManualError: String? = null,
     val hideEconomyOnHome: Boolean = false,
+    val agendaHorizonOption: String = "30",
+    val agendaCustomDays: Int = 30,
     val dashboardCards: List<DashboardCard> = defaultDashboardCards(),
 ) {
     companion object {

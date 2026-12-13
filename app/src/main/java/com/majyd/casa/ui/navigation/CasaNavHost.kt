@@ -16,6 +16,7 @@ import com.majyd.casa.ui.settings.SettingsScreen
 import com.majyd.casa.ui.sync.SyncScreen
 import com.majyd.casa.ui.tasks.TasksScreen
 import com.majyd.casa.ui.calendar.CalendarScreen
+import com.majyd.casa.ui.calendar.CalendarSettingsScreen
 import com.majyd.casa.ui.weeklymenu.WeeklyMenuScreen
 import com.majyd.casa.ui.dishes.DishesScreen
 import com.majyd.casa.ui.contacts.ContactsScreen
@@ -51,7 +52,11 @@ fun CasaNavHost(
         composable(AppDestination.Calendar.route) {
             CalendarScreen(
                 onBack = { navController.popBackStack() },
+                onOpenSettings = { navController.navigate("calendar_settings") },
             )
+        }
+        composable("calendar_settings") {
+            CalendarSettingsScreen(onBack = { navController.popBackStack() })
         }
         composable(AppDestination.WeeklyMenu.route) {
             WeeklyMenuScreen(
