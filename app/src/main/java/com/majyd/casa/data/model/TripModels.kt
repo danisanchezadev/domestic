@@ -14,4 +14,9 @@ data class TripPreparationItem(val id: String, val tripId: String, val name: Str
 data class TripLuggageItem(val id: String, val tripId: String, val name: String, val quantity: Int, val prepared: Boolean)
 data class TripActivityItem(val id: String, val tripId: String, val dayIndex: Int, val startMinutes: Int?, val title: String, val type: String, val location: String)
 
+object TripPreparationRules {
+    fun canAdd(existing: List<TripPreparationItem>, name: String): Boolean =
+        name.isNotBlank() && existing.none { it.name.equals(name.trim(), ignoreCase = true) }
+}
+
 enum class TripStatus { PLANNING, UPCOMING, IN_PROGRESS, COMPLETED }

@@ -50,7 +50,16 @@ class RoomTripRepository @Inject constructor(
 
     override suspend fun deleteTrip(id: String) { dao.getTrip(id)?.let { val updated = it.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = it.version + 1, updatedByDevice = deviceManager.ensureDevice().deviceId); dao.upsertTrip(updated); enqueueTrip(updated, "DELETE") } }
 
-    override suspend fun savePreparation(id: String?, tripId: String, name: String, category: String, completed: Boolean) { val now = System.currentTimeMillis(); val device = deviceManager.ensureDevice(); val item = TripPreparationEntity(id ?: UUID.randomUUID().toString(), tripId, name.trim(), category, "", null, completed, null, false, now, now, 1, device.deviceId); dao.upsertPreparation(item); enqueuePreparation(item, "CREATE") }
+    override suspend fun savePreparation(id: String?, tripId: String, name: String, category: String, completed: Boolean) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
+        if (id == null && dao.getActivePreparationByName(tripId, cleanName) != null) return
+        val now = System.currentTimeMillis()
+        val device = deviceManager.ensureDevice()
+        val item = TripPreparationEntity(id ?: UUID.randomUUID().toString(), tripId, cleanName, category, "", null, completed, null, false, now, now, 1, device.deviceId)
+        dao.upsertPreparation(item)
+        enqueuePreparation(item, if (id == null) "CREATE" else "UPDATE")
+    }
     override suspend fun setPreparationCompleted(id: String, completed: Boolean) { dao.setPreparationCompleted(id, completed, System.currentTimeMillis()) }
     override suspend fun saveLuggage(id: String?, tripId: String, name: String, quantity: Int, prepared: Boolean) { val now = System.currentTimeMillis(); val device = deviceManager.ensureDevice(); val item = TripLuggageEntity(id ?: UUID.randomUUID().toString(), tripId, name.trim(), quantity.coerceAtLeast(1), prepared, null, false, now, now, 1, device.deviceId); dao.upsertLuggage(item); enqueueLuggage(item, "CREATE") }
     override suspend fun setLuggagePrepared(id: String, prepared: Boolean) { dao.setLuggagePrepared(id, prepared, System.currentTimeMillis()) }

@@ -7,6 +7,7 @@ import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPreparationItem
+import com.majyd.casa.data.model.TripPreparationRules
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.repository.TripRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -36,7 +37,7 @@ class TripsViewModel @Inject constructor(
     }
     fun deleteTrip(id: String) = viewModelScope.launch { repository.deleteTrip(id) }
     fun addPreparation(tripId: String, name: String, category: String) = viewModelScope.launch { repository.savePreparation(null, tripId, name, category) }
-    fun addPreparationIfMissing(tripId: String, existing: List<TripPreparationItem>, name: String, category: String) { if (existing.none { it.name.equals(name, ignoreCase = true) }) addPreparation(tripId, name, category) }
+    fun addPreparationIfMissing(tripId: String, existing: List<TripPreparationItem>, name: String, category: String) { if (TripPreparationRules.canAdd(existing, name)) addPreparation(tripId, name, category) }
     fun addLuggage(tripId: String, name: String, quantity: Int) = viewModelScope.launch { repository.saveLuggage(null, tripId, name, quantity) }
     fun addLuggageIfMissing(tripId: String, existing: List<TripLuggageItem>, name: String) { if (existing.none { it.name.equals(name, ignoreCase = true) }) addLuggage(tripId, name, 1) }
     fun addActivity(tripId: String, dayIndex: Int, time: String, title: String, type: String, location: String) = viewModelScope.launch { repository.saveActivity(null, tripId, dayIndex, time.toMinutesOrNull(), title, type, location) }

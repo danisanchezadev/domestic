@@ -23,6 +23,8 @@ interface TripDao {
     fun observePreparation(tripId: String): Flow<List<TripPreparationEntity>>
 
     @Upsert suspend fun upsertPreparation(item: TripPreparationEntity)
+    @Query("SELECT * FROM trip_preparation WHERE tripId = :tripId AND name = :name COLLATE NOCASE AND deleted = 0 LIMIT 1")
+    suspend fun getActivePreparationByName(tripId: String, name: String): TripPreparationEntity?
     @Query("SELECT * FROM trip_preparation WHERE id = :id LIMIT 1")
     suspend fun getPreparation(id: String): TripPreparationEntity?
     @Query("UPDATE trip_preparation SET completed = :completed, updatedAt = :updatedAt, version = version + 1 WHERE id = :id")

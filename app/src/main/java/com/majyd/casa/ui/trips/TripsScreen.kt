@@ -1,5 +1,6 @@
 package com.majyd.casa.ui.trips
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,13 +58,25 @@ fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel())
     val household by viewModel.household.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<TripItem?>(null) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var section by rememberSaveable { mutableStateOf("detail") }
     val current = trips.firstOrNull { it.id == selected }
+    BackHandler {
+        if (current != null && section == "catalog") section = "preparation"
+        else if (current != null && section != "detail") section = "detail"
+        else if (current != null) selected = null
+        else onBack()
+    }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(if (current == null) "Viajes" else current.name) },
                 navigationIcon = {
-                    IconButton(onClick = { if (current != null) selected = null else onBack() }) {
+                    IconButton(onClick = {
+                        if (current != null && section == "catalog") section = "preparation"
+                        else if (current != null && section != "detail") section = "detail"
+                        else if (current != null) selected = null
+                        else onBack()
+                    }) {
                         Icon(Icons.Filled.ArrowBack, "Volver")
                     }
                 },
@@ -77,8 +90,16 @@ fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel())
             )
         },
     ) { padding ->
-        if (current == null) TripList(trips, Modifier.fillMaxSize().padding(padding), { selected = it.id }, { editing = it }, { viewModel.deleteTrip(it.id) })
-        else TripDetail(current, viewModel, Modifier.fillMaxSize().padding(padding))
+        if (current == null) {
+            TripList(trips, Modifier.fillMaxSize().padding(padding), { selected = it.id; section = "detail" }, { editing = it }, { viewModel.deleteTrip(it.id) })
+        } else {
+            when (section) {
+                "preparation" -> PreparationScreen(current, viewModel, Modifier.fillMaxSize().padding(padding), { section = "catalog" })
+                "itinerary" -> ItineraryScreen(current, viewModel, Modifier.fillMaxSize().padding(padding))
+                "catalog" -> CatalogScreen(current, viewModel, Modifier.fillMaxSize().padding(padding))
+                else -> TripDetail(current, Modifier.fillMaxSize().padding(padding), { section = "preparation" }, { section = "itinerary" })
+            }
+        }
     }
     editing?.let { form ->
         TripEditor(form, household.people, { editing = null }, { name, destination, start, end, notes, participants -> viewModel.saveTrip(form.id.takeIf { it.isNotBlank() }, name, destination, start, end, participants, notes) { editing = null } })
@@ -108,29 +129,81 @@ fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel())
     }
 }
 
-@Composable private fun TripDetail(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier) {
-    val preparation by viewModel.preparation(trip.id).collectAsStateWithLifecycle()
-    val luggage by viewModel.luggage(trip.id).collectAsStateWithLifecycle()
-    val activities by viewModel.activities(trip.id).collectAsStateWithLifecycle()
-    var addPreparation by remember { mutableStateOf(false) }; var addLuggage by remember { mutableStateOf(false) }; var addActivity by remember { mutableStateOf(false) }; var catalog by remember { mutableStateOf(false) }
+@Composable private fun TripDetail(trip: TripItem, modifier: Modifier, onPreparation: () -> Unit, onItinerary: () -> Unit) {
     LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text(trip.destination.ifBlank { "Destino pendiente" }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text(trip.dateLabel()); Text("Estado: ${tripStatusLabel(trip)}") }
-        item { SectionTitle("Preparación", Icons.Filled.TaskAlt) { catalog = true } }
+        item { Button(onClick = onPreparation, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Filled.TaskAlt, null); Text("Preparación", Modifier.padding(start = 8.dp)) } }
+        item { Button(onClick = onItinerary, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Filled.Map, null); Text("Itinerario", Modifier.padding(start = 8.dp)) } }
+        item { Text("La información general del viaje se muestra arriba. Reservas y servicios aún no están disponibles.", style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
+@Composable private fun PreparationScreen(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier, onCatalog: () -> Unit) {
+    val preparationFlow = remember(trip.id) { viewModel.preparation(trip.id) }
+    val luggageFlow = remember(trip.id) { viewModel.luggage(trip.id) }
+    val preparation by preparationFlow.collectAsStateWithLifecycle()
+    val luggage by luggageFlow.collectAsStateWithLifecycle()
+    var custom by remember { mutableStateOf(false) }
+    LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("Preparación", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+        item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = onCatalog) { Text("Revisar catálogo") }; Button(onClick = { custom = true }) { Text("Añadir preparativo") } } }
+        item { Text("Preparativos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         if (preparation.isEmpty()) item { Text("No hay preparativos todavía.") }
         items(preparation, key = { it.id }) { item -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Checkbox(item.completed, { viewModel.togglePreparation(item) }); Text(item.name, Modifier.weight(1f)); Text(item.category, style = MaterialTheme.typography.labelMedium) } }
-        item { SectionTitle("Equipaje", Icons.Filled.Luggage) { addLuggage = true } }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Luggage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Equipaje", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) { TextButton(onClick = { listOf("Ropa interior", "Camisetas", "Pijama", "Cepillo de dientes", "Documentación", "Cargadores").forEach { viewModel.addLuggageIfMissing(trip.id, luggage, it) } }) { Text("General") }; TextButton(onClick = { listOf("Abrigo", "Guantes", "Gorro", "Calzado impermeable").forEach { viewModel.addLuggageIfMissing(trip.id, luggage, it) } }) { Text("Frío") }; TextButton(onClick = { listOf("Ropa ligera", "Bañador", "Gafas de sol", "Protector solar").forEach { viewModel.addLuggageIfMissing(trip.id, luggage, it) } }) { Text("Calor") } } }
-        if (luggage.isEmpty()) item { Text("No hay artículos de equipaje todavía.") }
         items(luggage, key = { it.id }) { item -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Checkbox(item.prepared, { viewModel.toggleLuggage(item) }); Text("${item.name} x${item.quantity}", Modifier.weight(1f)) } }
-        item { SectionTitle("Itinerario", Icons.Filled.Map) { addActivity = true } }
-        if (activities.isEmpty()) item { Text("No hay actividades todavía.") }
-        items(activities, key = { it.id }) { activity -> Text("${activity.startMinutes?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "Sin hora"}  ${activity.title}${activity.location.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}") }
-        item { Spacer(Modifier.size(24.dp)) }
+        item { Spacer(Modifier.size(20.dp)) }
     }
-    if (addPreparation) SimpleAddDialog("Añadir preparativo", "Nombre", { addPreparation = false }) { viewModel.addPreparation(trip.id, it, "General") }
-    if (addLuggage) SimpleAddDialog("Añadir equipaje", "Artículo", { addLuggage = false }) { viewModel.addLuggage(trip.id, it, 1) }
+    if (custom) CustomPreparationDialog { name, category -> if (name.isNotBlank()) viewModel.addPreparationIfMissing(trip.id, preparation, name, category); custom = false }
+}
+
+@Composable private fun CatalogScreen(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier) {
+    val preparationFlow = remember(trip.id) { viewModel.preparation(trip.id) }
+    val preparation by preparationFlow.collectAsStateWithLifecycle()
+    LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        item { Text("Catálogo de comprobaciones", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp)) }
+        preparationCatalog.forEach { (category, entries) -> item { Text(category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp)) }; items(entries) { name -> val added = preparation.any { it.name.equals(name, ignoreCase = true) }; TextButton(onClick = { viewModel.addPreparationIfMissing(trip.id, preparation, name, category) }, enabled = !added, modifier = Modifier.fillMaxWidth()) { Text(if (added) "✓ $name" else name) } } }
+    }
+}
+
+@Composable private fun ItineraryScreen(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier) {
+    val activitiesFlow = remember(trip.id) { viewModel.activities(trip.id) }
+    val activities by activitiesFlow.collectAsStateWithLifecycle()
+    var addActivity by remember { mutableStateOf(false) }
+    LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Text("Itinerario", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+        if (activities.isEmpty()) item { Text("No hay actividades todavía.") }
+        items(activities, key = { it.id }) { activity -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("●", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp)); Column { Text(activity.startMinutes?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "Sin hora", fontWeight = FontWeight.Bold); Text(activity.title); if (activity.location.isNotBlank()) Text(activity.location) } } }
+        item { Button(onClick = { addActivity = true }, modifier = Modifier.fillMaxWidth()) { Text("Añadir actividad") } }
+    }
     if (addActivity) ActivityDialog({ addActivity = false }) { title, time, location -> viewModel.addActivity(trip.id, 0, time, title, "Actividad", location) }
-    if (catalog) PreparationCatalog(preparation, { catalog = false }) { name, category -> viewModel.addPreparationIfMissing(trip.id, preparation, name, category) }
+}
+
+@Composable private fun CustomPreparationDialog(onSave: (String, String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(preparationCatalog.first().first) }
+    AlertDialog(
+        onDismissRequest = { onSave("", "") },
+        title = { Text("Añadir preparativo personalizado") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true)
+                Text("Categoría", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    preparationCatalog.take(3).forEach { (option, _) -> TextButton(onClick = { category = option }) { Text(option) } }
+                }
+                Text(category, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(name.trim(), category) }, enabled = name.isNotBlank()) { Text("Añadir") } },
+        dismissButton = { TextButton(onClick = { onSave("", "") }) { Text("Cancelar") } },
+    )
 }
 
 private val preparationCatalog = listOf("Documentación personal" to listOf("DNI de los participantes", "Pasaportes", "Copias de documentación", "Permiso de conducir"), "Salud y seguros" to listOf("Seguro médico de viaje", "Medicación habitual", "Botiquín", "Tarjeta sanitaria europea"), "Transporte principal" to listOf("Billetes de ida", "Billetes de vuelta", "Facturación online", "Tarjetas de embarque"), "Alojamiento" to listOf("Reserva del alojamiento", "Horario de entrada", "Horario de salida", "Dirección y contacto del alojamiento"), "Dinero" to listOf("Presupuesto del viaje", "Tarjetas bancarias", "Dinero en efectivo"), "Tecnología" to listOf("Cargadores", "Baterías externas", "Mapas descargados", "Teléfonos de emergencia"), "Equipaje" to listOf("Preparar equipaje", "Ropa adecuada al clima", "Productos de higiene"), "Preparación del hogar" to listOf("Cuidado de mascotas", "Vaciar basura", "Seguridad de puertas y ventanas"))
