@@ -214,7 +214,7 @@ private fun HomeHeader(homeName: String, theme: ColorTheme, palette: HomePalette
         Image(
             painter = painterResource(headerImage),
             contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)),
             contentScale = ContentScale.Crop,
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
@@ -327,15 +327,20 @@ private fun PendingCard(title: String, description: String, count: Int, icon: an
 @Composable
 private fun PendingCard(title: String, count: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, countBackground: Color, modifier: Modifier, onClick: () -> Unit) {
     Card(onClick = onClick, modifier = modifier.height(108.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, tint.copy(alpha = 0.3f)), elevation = CardDefaults.cardElevation(2.dp)) {
-        Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(31.dp))
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(if (count == 0) Color(0xFFE9E9E5) else countBackground), contentAlignment = Alignment.Center) {
-                    Text(count.toString(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(56.dp))
+            if (count > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(27.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(countBackground),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(count.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                 }
-            }
-            Column {
-                Text(title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
             }
         }
     }
