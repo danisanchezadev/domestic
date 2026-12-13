@@ -29,8 +29,9 @@ data class AppPreferences(
 ) {
     companion object {
         fun normalizeDashboardCards(cards: List<DashboardCard>): List<DashboardCard> {
-            val normalized = cards.filterNot { it == DashboardCard.SYNC || it == DashboardCard.SETTINGS }.distinct()
-            return if (DashboardCard.ECONOMY in normalized) normalized else normalized + DashboardCard.ECONOMY
+            return cards
+                .filterNot { it == DashboardCard.SYNC || it == DashboardCard.SETTINGS || it == DashboardCard.TRASH }
+                .distinct()
         }
 
         fun defaultDashboardCards(): List<DashboardCard> = listOf(
@@ -44,7 +45,6 @@ data class AppPreferences(
             DashboardCard.HOME,
             DashboardCard.CONTACTS,
             DashboardCard.ECONOMY,
-            DashboardCard.TRASH,
         )
     }
 }

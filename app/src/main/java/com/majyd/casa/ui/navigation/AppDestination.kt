@@ -54,7 +54,6 @@ val moduleDestinations = listOf(
     AppDestination.Appliances,
     AppDestination.Contacts,
     AppDestination.Economy,
-    AppDestination.Trash,
     AppDestination.Settings,
 )
 
@@ -66,7 +65,7 @@ fun DashboardCard.toDestination(): AppDestination = when (this) {
     DashboardCard.RECIPE_BOOK -> AppDestination.RecipeBook
     DashboardCard.PLANS -> AppDestination.Plans
     DashboardCard.TRIPS -> AppDestination.Trips
-    DashboardCard.HOME -> AppDestination.Home
+    DashboardCard.HOME -> AppDestination.Appliances
     DashboardCard.CONTACTS -> AppDestination.Contacts
     DashboardCard.ECONOMY -> AppDestination.Economy
     DashboardCard.TRASH -> AppDestination.Trash

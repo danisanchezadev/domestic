@@ -468,7 +468,7 @@ private fun DashboardSection(
     Text("Ordena y muestra las tarjetas de la portada.", style = MaterialTheme.typography.bodyMedium)
     val visibleCards = AppPreferences.normalizeDashboardCards(cards)
     val allCards = visibleCards + DashboardCard.values()
-        .filterNot { it == DashboardCard.SYNC || it == DashboardCard.SETTINGS || it in visibleCards }
+        .filterNot { it == DashboardCard.SYNC || it == DashboardCard.SETTINGS || it == DashboardCard.TRASH || it in visibleCards }
     allCards.forEach { card ->
         val visible = card in visibleCards
         DashboardCardRow(card, visible, { onMoveUp(card) }, { onMoveDown(card) }, { onToggle(card) })

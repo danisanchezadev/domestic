@@ -76,7 +76,6 @@ import com.majyd.casa.data.model.ColorTheme
 import com.majyd.casa.data.model.EconomyCalculations
 import com.majyd.casa.R
 import com.majyd.casa.ui.navigation.AppDestination
-import com.majyd.casa.ui.navigation.moduleDestinations
 import com.majyd.casa.ui.navigation.toDestination
 import java.text.NumberFormat
 import java.time.format.DateTimeFormatter
@@ -187,18 +186,23 @@ fun HomeScreen(
             onSettings = { onNavigate(AppDestination.Settings.route) },
         )
         TodayPanel(summary, palette, onMenu = { onNavigate(AppDestination.WeeklyMenu.route) })
-        PendingPanel(summary, palette, onNavigate)
-        if (!preferences.hideEconomyOnHome) {
+        val selectedDestinations = orderedCards.toSet()
+        if (selectedDestinations.any { it == AppDestination.Shopping || it == AppDestination.Tasks || it == AppDestination.Calendar }) {
+            PendingPanel(summary, palette, orderedCards, onNavigate)
+        }
+        if (AppDestination.Economy in selectedDestinations && !preferences.hideEconomyOnHome) {
             EconomyHomeCard(summary.economy, palette, onClick = { onNavigate(AppDestination.Economy.route) })
-        } else {
+        } else if (AppDestination.Economy in selectedDestinations) {
             CompactAccessCard(AppDestination.Economy, palette, onClick = { onNavigate(AppDestination.Economy.route) })
         }
-        Text("Funciones del hogar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-        val functionCards = (orderedCards + moduleDestinations).distinct().filterNot {
+        val functionCards = orderedCards.filterNot {
             it == AppDestination.Shopping || it == AppDestination.Tasks || it == AppDestination.Calendar || it == AppDestination.Economy
                 || it == AppDestination.Home || it == AppDestination.Settings
         }
-        FunctionGrid(functionCards, palette, onNavigate)
+        if (functionCards.isNotEmpty()) {
+            Text("Funciones del hogar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+            FunctionGrid(functionCards, palette, onNavigate)
+        }
     }
 }
 
@@ -310,20 +314,29 @@ private fun MealCard(label: String, meal: HomeMenuSlot?, icon: androidx.compose.
 }
 
 @Composable
-private fun PendingPanel(summary: HomeSummaryState, palette: HomePalette, onNavigate: (String) -> Unit) {
-    val HomePurple = palette.secondary
-    val HomeLavender = palette.secondarySoft
+private fun PendingPanel(summary: HomeSummaryState, palette: HomePalette, configuredOrder: List<AppDestination>, onNavigate: (String) -> Unit) {
+    val cards = listOf(
+        PendingItem(AppDestination.Shopping, "Compra", summary.pendingShopping, Icons.Filled.ShoppingCart, palette.accent, palette.accentSoft),
+        PendingItem(AppDestination.Tasks, "Tareas", summary.pendingTasks, Icons.Filled.TaskAlt, palette.accent, palette.accentMuted),
+        PendingItem(AppDestination.Calendar, "Agenda", summary.upcomingEvents, Icons.Filled.CalendarMonth, palette.secondary, palette.secondarySoft),
+    ).filter { it.destination in configuredOrder }.sortedBy { configuredOrder.indexOf(it.destination) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PendingCard("Compra", summary.pendingShopping, Icons.Filled.ShoppingCart, palette.accent, palette.accentSoft, Modifier.weight(1f)) { onNavigate(AppDestination.Shopping.route) }
-        PendingCard("Tareas", summary.pendingTasks, Icons.Filled.TaskAlt, palette.accent, palette.accentMuted, Modifier.weight(1f)) { onNavigate(AppDestination.Tasks.route) }
-        PendingCard("Agenda", "próximos eventos", summary.upcomingEvents, Icons.Filled.CalendarMonth, HomePurple, HomeLavender, Modifier.weight(1f)) { onNavigate(AppDestination.Calendar.route) }
+        cards.forEach { card ->
+            PendingCard(card.title, card.count, card.icon, card.tint, card.countBackground, Modifier.weight(1f)) {
+                onNavigate(card.destination.route)
+            }
+        }
     }
 }
 
-@Composable
-private fun PendingCard(title: String, description: String, count: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, countBackground: Color, modifier: Modifier, onClick: () -> Unit) {
-    PendingCard(title, count, icon, tint, countBackground, modifier, onClick)
-}
+private data class PendingItem(
+    val destination: AppDestination,
+    val title: String,
+    val count: Int,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val tint: Color,
+    val countBackground: Color,
+)
 
 @Composable
 private fun PendingCard(title: String, count: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, countBackground: Color, modifier: Modifier, onClick: () -> Unit) {
