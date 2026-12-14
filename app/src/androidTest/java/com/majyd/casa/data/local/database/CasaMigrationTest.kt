@@ -182,6 +182,20 @@ class CasaMigrationTest {
         }
     }
 
+    @Test
+    fun migrateFromRoom43_addsStableTripIdentityIndexes() {
+        helper.createDatabase(ROOM43_TRIPS_DB_NAME, 43).close()
+
+        helper.runMigrationsAndValidate(ROOM43_TRIPS_DB_NAME, 44, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_trip_preparation_tripId_catalogId_active'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+            }
+            database.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_trip_luggage_tripId_sourceKey_active'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+            }
+        }
+    }
+
     companion object {
         private const val DB_NAME = "casa-migration-test"
         private const val ROOM2_DB_NAME = "casa-migration-room2-test"
@@ -191,5 +205,6 @@ class CasaMigrationTest {
         private const val ROOM41_TARGET_ONLY_DB_NAME = "casa-migration-room41-target-only-test"
         private const val ROOM41_EMPTY_ECONOMY_DB_NAME = "casa-migration-room41-empty-economy-test"
         private const val ROOM41_MOVEMENTS_DB_NAME = "casa-migration-room41-movements-test"
+        private const val ROOM43_TRIPS_DB_NAME = "casa-migration-room43-trips-test"
     }
 }

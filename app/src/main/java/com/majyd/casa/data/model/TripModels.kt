@@ -10,13 +10,19 @@ data class TripItem(
     val notes: String,
 )
 
-data class TripPreparationItem(val id: String, val tripId: String, val name: String, val category: String, val completed: Boolean)
-data class TripLuggageItem(val id: String, val tripId: String, val name: String, val quantity: Int, val prepared: Boolean)
+data class TripPreparationItem(val id: String, val tripId: String, val name: String, val category: String, val completed: Boolean, val catalogId: String? = null)
+data class TripLuggageItem(val id: String, val tripId: String, val name: String, val quantity: Int, val prepared: Boolean, val sourceKey: String? = null)
 data class TripActivityItem(val id: String, val tripId: String, val dayIndex: Int, val startMinutes: Int?, val title: String, val type: String, val location: String)
 
 object TripPreparationRules {
     fun canAdd(existing: List<TripPreparationItem>, name: String): Boolean =
-        name.isNotBlank() && existing.none { it.name.equals(name.trim(), ignoreCase = true) }
+        name.isNotBlank()
+
+    fun canAddCatalog(existing: List<TripPreparationItem>, catalogId: String): Boolean =
+        existing.none { it.catalogId == catalogId }
+
+    fun catalogId(category: String, name: String): String =
+        "catalog:${category.trim().lowercase()}:${name.trim().lowercase()}"
 }
 
 enum class TripStatus { PLANNING, UPCOMING, IN_PROGRESS, COMPLETED }

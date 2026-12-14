@@ -1,0 +1,76 @@
+package com.majyd.casa.sync
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.majyd.casa.data.local.database.CasaDatabase
+import com.majyd.casa.data.local.entities.TripEntity
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class TripSyncApplierTest {
+    private lateinit var database: CasaDatabase
+    private lateinit var applier: TripSyncApplier
+
+    @Before
+    fun setUp() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
+        applier = TripSyncApplier(database, RoomSyncOperationRepository(database.syncOperationDao(), SyncChangeNotifier()))
+        database.tripDao().upsertTrip(TripEntity("trip-1", HOUSEHOLD, "Viaje", "Madrid", 20_000, 20_002, "[]", null, "", false, 1, 1, 1, "local"))
+    }
+
+    @After
+    fun tearDown() = database.close()
+
+    @Test
+    fun appliesAllTripEntitiesAndRejectsOlderState() = runTest {
+        assertTrue(applier.apply(operation("prep-1", "trip_preparation", preparationPayload(2, "Nuevo"), 2)))
+        assertTrue(applier.apply(operation("luggage-1", "trip_luggage", luggagePayload(1, true), 1)))
+        assertTrue(applier.apply(operation("activity-1", "trip_activity", activityPayload(1, "Plan inicial"), 1)))
+        assertTrue(applier.apply(operation("prep-old", "trip_preparation", preparationPayload(1, "Antiguo"), 1)))
+
+        assertEquals("Nuevo", database.tripDao().getPreparation("prep-1")?.name)
+        assertTrue(database.tripDao().getLuggage("luggage-1")?.prepared == true)
+        assertEquals("Plan inicial", database.tripDao().getActivity("activity-1")?.title)
+    }
+
+    @Test
+    fun repeatedOperationIsIdempotent() = runTest {
+        val operation = operation("prep-repeat", "trip_preparation", preparationPayload(1, "Pasaportes"), 1)
+        assertTrue(applier.apply(operation))
+        assertTrue(applier.apply(operation))
+        assertEquals(1, database.tripDao().getAllPreparation("trip-1").size)
+    }
+
+    private fun operation(id: String, type: String, payload: TripSyncPayload, version: Long) = SyncOperation(
+        operationId = id,
+        householdId = HOUSEHOLD,
+        entityType = type,
+        entityId = payload.id,
+        operationType = "UPDATE",
+        payload = TripSyncPayloadCodec.encode(payload),
+        version = version,
+        createdAt = version.toLong(),
+        updatedAt = version.toLong(),
+        deviceId = "remote",
+        deleted = payload.deleted,
+        applied = false,
+    )
+
+    private fun preparationPayload(version: Long, name: String) = TripSyncPayload("preparation", "prep-1", HOUSEHOLD, tripId = "trip-1", name = name, category = "Documentacion", catalogId = "catalog:documentacion:$name", deleted = false, createdAt = 1, updatedAt = version, version = version, updatedByDevice = "remote")
+    private fun luggagePayload(version: Long, prepared: Boolean) = TripSyncPayload("luggage", "luggage-1", HOUSEHOLD, tripId = "trip-1", name = "Maleta", quantity = 1, prepared = prepared, sourceKey = "general:maleta", deleted = false, createdAt = 1, updatedAt = version, version = version, updatedByDevice = "remote")
+    private fun activityPayload(version: Long, title: String) = TripSyncPayload("activity", "activity-1", HOUSEHOLD, tripId = "trip-1", dayIndex = 0, startMinutes = 600, title = title, type = "Visita", deleted = false, createdAt = 1, updatedAt = version, version = version, updatedByDevice = "remote")
+
+    companion object {
+        private const val HOUSEHOLD = "household-default"
+    }
+}
