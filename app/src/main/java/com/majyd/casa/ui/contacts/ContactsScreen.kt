@@ -70,8 +70,7 @@ fun ContactsScreen(onBack: () -> Unit, viewModel: ContactsViewModel = hiltViewMo
     var pendingPhone by remember { mutableStateOf<String?>(null) }
     fun launchPhone(intent: Intent) {
         try {
-            if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
-            else Toast.makeText(context, "No hay una aplicacion telefonica disponible", Toast.LENGTH_SHORT).show()
+            context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, "No se puede abrir la aplicacion telefonica", Toast.LENGTH_SHORT).show()
         }

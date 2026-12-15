@@ -33,6 +33,8 @@ interface TripDao {
     suspend fun getActivePreparationByName(tripId: String, name: String): TripPreparationEntity?
     @Query("SELECT * FROM trip_preparation WHERE tripId = :tripId AND catalogId = :catalogId AND deleted = 0 LIMIT 1")
     suspend fun getActivePreparationByCatalogId(tripId: String, catalogId: String): TripPreparationEntity?
+    @Query("SELECT * FROM trip_preparation WHERE tripId = :tripId AND catalogId = :catalogId ORDER BY version DESC, updatedAt DESC LIMIT 1")
+    suspend fun getPreparationByCatalogId(tripId: String, catalogId: String): TripPreparationEntity?
     @Query("SELECT * FROM trip_preparation WHERE tripId = :tripId")
     suspend fun getAllPreparation(tripId: String): List<TripPreparationEntity>
     @Query("SELECT * FROM trip_preparation WHERE id = :id LIMIT 1")
@@ -46,6 +48,8 @@ interface TripDao {
     suspend fun getLuggage(id: String): TripLuggageEntity?
     @Query("SELECT * FROM trip_luggage WHERE tripId = :tripId AND sourceKey = :sourceKey AND deleted = 0 LIMIT 1")
     suspend fun getActiveLuggageBySourceKey(tripId: String, sourceKey: String): TripLuggageEntity?
+    @Query("SELECT * FROM trip_luggage WHERE tripId = :tripId AND sourceKey = :sourceKey ORDER BY version DESC, updatedAt DESC LIMIT 1")
+    suspend fun getLuggageBySourceKey(tripId: String, sourceKey: String): TripLuggageEntity?
     @Query("SELECT * FROM trip_luggage WHERE tripId = :tripId")
     suspend fun getAllLuggage(tripId: String): List<TripLuggageEntity>
 

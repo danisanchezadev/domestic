@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,14 @@ import java.time.format.FormatStyle
 fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel()) {
     val trips by viewModel.trips.collectAsStateWithLifecycle()
     val household by viewModel.household.collectAsStateWithLifecycle()
+    val operationError by viewModel.operationError.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(operationError) {
+        operationError?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            viewModel.clearOperationError()
+        }
+    }
     var editing by remember { mutableStateOf<TripItem?>(null) }
     var deleteCandidate by remember { mutableStateOf<TripItem?>(null) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -257,16 +266,22 @@ fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel())
     val activities by remember(trip.id) { viewModel.activities(trip.id) }.collectAsStateWithLifecycle()
     val startDay = trip.startDate
     val endDay = trip.endDate
-    val dayCount = if (startDay != null && endDay != null && endDay >= startDay) ((endDay - startDay + 1).coerceAtMost(3660L)).toInt() else 0
+    val dayCountLong = if (startDay != null && endDay != null && endDay >= startDay) {
+        (endDay - startDay).takeIf { it >= 0L }?.plus(1L)
+    } else null
+    val dayCount = dayCountLong?.takeIf { it <= Int.MAX_VALUE.toLong() }?.toInt() ?: 0
+    val intervalTooLarge = dayCountLong != null && dayCountLong > Int.MAX_VALUE.toLong()
     var selectedDay by rememberSaveable(trip.id) { mutableStateOf(0) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<TripActivityItem?>(null) }
     val context = LocalContext.current
-    val selectedDate = if (dayCount > 0 && startDay != null) startDay + selectedDay else null
-    val visible = activities.filter { it.dateEpochDay == selectedDate || (it.dateEpochDay == null && it.dayIndex == selectedDay) }.sortedBy { it.startMinutes ?: Int.MAX_VALUE }
+    val safeSelectedDay = selectedDay.coerceIn(0, (dayCount - 1).coerceAtLeast(0))
+    val selectedDate = if (dayCount > 0 && startDay != null) startDay + safeSelectedDay else null
+    val visible = activities.filter { it.dateEpochDay == selectedDate || (it.dateEpochDay == null && it.dayIndex == safeSelectedDay) }.sortedBy { it.startMinutes ?: Int.MAX_VALUE }
     LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("Itinerario", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-        if (dayCount == 0) item { Text("Añade fechas al viaje para organizar el itinerario por días.") }
+        if (intervalTooLarge) item { Text("El intervalo del viaje es demasiado grande para mostrarlo por días.") }
+        else if (dayCount == 0) item { Text("Añade fechas al viaje para organizar el itinerario por días.") }
         else item { LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) { items(dayCount) { index -> TextButton(onClick = { selectedDay = index }) { Text(LocalDate.ofEpochDay(startDay!! + index).format(DateTimeFormatter.ofPattern("EEE dd"))) } } } }
         if (visible.isEmpty()) item { Text("No hay actividades para este día.") }
         items(visible, key = { it.id }) { activity -> Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -285,7 +300,7 @@ fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel())
         item { Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Añadir actividad") } }
     }
     if (adding) ActivityEditorDialog(null, { adding = false }) { title, time, endTime, type, location, notes ->
-        viewModel.addActivity(trip.id, selectedDay, time, title, type, location, selectedDate, endTime, notes)
+        viewModel.addActivity(trip.id, safeSelectedDay, time, title, type, location, selectedDate, endTime, notes)
         adding = false
     }
     editing?.let { item -> ActivityEditorDialog(item, { editing = null }) { title, time, endTime, type, location, notes ->

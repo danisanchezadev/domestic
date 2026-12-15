@@ -95,7 +95,7 @@ import com.majyd.casa.data.local.dao.TripDao
         TripActivityEntity::class,
         TripCatalogDecisionEntity::class,
     ],
-    version = 46,
+    version = 47,
     exportSchema = true,
 )
 abstract class CasaDatabase : RoomDatabase() {

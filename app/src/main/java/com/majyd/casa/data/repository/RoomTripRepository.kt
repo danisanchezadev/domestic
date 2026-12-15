@@ -66,12 +66,12 @@ class RoomTripRepository @Inject constructor(
         dao.upsertTrip(updatedTrip)
         enqueueTrip(updatedTrip, "DELETE")
         dao.getAllPreparation(id).filterNot { it.deleted }.forEach { item ->
-            val deleted = item.copy(deleted = true, updatedAt = now, version = item.version + 1, updatedByDevice = device.deviceId)
+            val deleted = item.copy(deleted = true, activeCatalogKey = null, updatedAt = now, version = item.version + 1, updatedByDevice = device.deviceId)
             dao.upsertPreparation(deleted)
             enqueuePreparation(deleted, "DELETE")
         }
         dao.getAllLuggage(id).filterNot { it.deleted }.forEach { item ->
-            val deleted = item.copy(deleted = true, updatedAt = now, version = item.version + 1, updatedByDevice = device.deviceId)
+            val deleted = item.copy(deleted = true, activeSourceKey = null, updatedAt = now, version = item.version + 1, updatedByDevice = device.deviceId)
             dao.upsertLuggage(deleted)
             enqueueLuggage(deleted, "DELETE")
         }
@@ -89,8 +89,8 @@ class RoomTripRepository @Inject constructor(
         val device = deviceManager.ensureDevice()
         if (dao.getActiveTripForHousehold(tripId, device.householdId) == null) return@withTransaction false
         if (id == null && catalogId != null && dao.getActivePreparationByCatalogId(tripId, catalogId) != null) return@withTransaction false
-        val current = id?.let { dao.getPreparation(it) }
-        if (current != null && (current.tripId != tripId || current.deleted)) return@withTransaction false
+        val current = id?.let { dao.getPreparation(it) } ?: catalogId?.let { dao.getPreparationByCatalogId(tripId, it) }
+        if (current != null && current.tripId != tripId) return@withTransaction false
         val item = if (current == null) {
             TripPreparationEntity(catalogId?.let { "prep:$tripId:$it" } ?: UUID.randomUUID().toString(), tripId, cleanName, category, "", null, completed, catalogId, catalogId, false, now, now, 1, device.deviceId)
         } else {
@@ -124,8 +124,8 @@ class RoomTripRepository @Inject constructor(
         val device = deviceManager.ensureDevice()
         if (dao.getActiveTripForHousehold(tripId, device.householdId) == null) return@withTransaction false
         if (id == null && sourceKey != null && dao.getActiveLuggageBySourceKey(tripId, sourceKey) != null) return@withTransaction false
-        val current = id?.let { dao.getLuggage(it) }
-        if (current != null && (current.tripId != tripId || current.deleted)) return@withTransaction false
+        val current = id?.let { dao.getLuggage(it) } ?: sourceKey?.let { dao.getLuggageBySourceKey(tripId, it) }
+        if (current != null && current.tripId != tripId) return@withTransaction false
         val now = System.currentTimeMillis()
         val item = if (current == null) TripLuggageEntity(sourceKey?.let { "luggage:$tripId:$it" } ?: UUID.randomUUID().toString(), tripId, cleanName, quantity.coerceAtLeast(1), prepared, sourceKey, sourceKey, false, now, now, 1, device.deviceId) else current.copy(name = cleanName, quantity = quantity.coerceAtLeast(1), prepared = prepared, sourceKey = sourceKey ?: current.sourceKey, activeSourceKey = sourceKey ?: current.sourceKey, deleted = false, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertLuggage(item)
