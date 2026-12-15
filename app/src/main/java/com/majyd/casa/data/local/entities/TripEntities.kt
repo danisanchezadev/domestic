@@ -22,7 +22,7 @@ data class TripEntity(
     val updatedByDevice: String,
 )
 
-@Entity(tableName = "trip_preparation", indices = [Index("tripId"), Index("deleted")])
+@Entity(tableName = "trip_preparation", indices = [Index("tripId"), Index("deleted"), Index(value = ["tripId", "activeCatalogKey"], unique = true)])
 data class TripPreparationEntity(
     @PrimaryKey val id: String,
     val tripId: String,
@@ -32,6 +32,7 @@ data class TripPreparationEntity(
     val dueDate: Long?,
     val completed: Boolean,
     val catalogId: String?,
+    val activeCatalogKey: String?,
     val deleted: Boolean,
     val createdAt: Long,
     val updatedAt: Long,
@@ -39,7 +40,7 @@ data class TripPreparationEntity(
     val updatedByDevice: String,
 )
 
-@Entity(tableName = "trip_luggage", indices = [Index("tripId"), Index("deleted")])
+@Entity(tableName = "trip_luggage", indices = [Index("tripId"), Index("deleted"), Index(value = ["tripId", "activeSourceKey"], unique = true)])
 data class TripLuggageEntity(
     @PrimaryKey val id: String,
     val tripId: String,
@@ -47,6 +48,7 @@ data class TripLuggageEntity(
     val quantity: Int,
     val prepared: Boolean,
     val sourceKey: String?,
+    val activeSourceKey: String?,
     val deleted: Boolean,
     val createdAt: Long,
     val updatedAt: Long,

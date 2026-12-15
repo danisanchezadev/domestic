@@ -2,6 +2,7 @@ package com.majyd.casa.ui.contacts
 
 import android.Manifest
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -66,16 +68,24 @@ fun ContactsScreen(onBack: () -> Unit, viewModel: ContactsViewModel = hiltViewMo
     var managingCategories by remember { mutableStateOf(false) }
     var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPhone by remember { mutableStateOf<String?>(null) }
-    val dial = { phone: String -> context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phone.cleanForDial()}"))) }
+    fun launchPhone(intent: Intent) {
+        try {
+            if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
+            else Toast.makeText(context, "No hay una aplicacion telefonica disponible", Toast.LENGTH_SHORT).show()
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No se puede abrir la aplicacion telefonica", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val dial = { phone: String -> launchPhone(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phone.cleanForDial()}"))) }
     val callPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         pendingPhone?.let { phone ->
-            if (granted) context.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${phone.cleanForDial()}"))) else dial(phone)
+            if (granted) launchPhone(Intent(Intent.ACTION_CALL, Uri.parse("tel:${phone.cleanForDial()}"))) else dial(phone)
             pendingPhone = null
         }
     }
     fun call(phone: String) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-            context.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${phone.cleanForDial()}")))
+            launchPhone(Intent(Intent.ACTION_CALL, Uri.parse("tel:${phone.cleanForDial()}")))
         } else {
             pendingPhone = phone
             callPermission.launch(Manifest.permission.CALL_PHONE)

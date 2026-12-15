@@ -1,6 +1,7 @@
 package com.majyd.casa.ui.trips
 
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripActivityTypes
 import com.majyd.casa.data.model.TripItem
@@ -252,22 +255,30 @@ fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel())
 
 @Composable private fun ItineraryScreenV2(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier) {
     val activities by remember(trip.id) { viewModel.activities(trip.id) }.collectAsStateWithLifecycle()
-    val dates = if (trip.startDate != null && trip.endDate != null && trip.endDate >= trip.startDate) (trip.startDate..trip.endDate).map(LocalDate::ofEpochDay) else emptyList()
+    val startDay = trip.startDate
+    val endDay = trip.endDate
+    val dayCount = if (startDay != null && endDay != null && endDay >= startDay) ((endDay - startDay + 1).coerceAtMost(3660L)).toInt() else 0
     var selectedDay by rememberSaveable(trip.id) { mutableStateOf(0) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<TripActivityItem?>(null) }
     val context = LocalContext.current
-    val selectedDate = dates.getOrNull(selectedDay)?.toEpochDay()
+    val selectedDate = if (dayCount > 0 && startDay != null) startDay + selectedDay else null
     val visible = activities.filter { it.dateEpochDay == selectedDate || (it.dateEpochDay == null && it.dayIndex == selectedDay) }.sortedBy { it.startMinutes ?: Int.MAX_VALUE }
     LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("Itinerario", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-        if (dates.isEmpty()) item { Text("Añade fechas al viaje para organizar el itinerario por días.") }
-        else item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) { dates.forEachIndexed { index, date -> TextButton(onClick = { selectedDay = index }) { Text(date.format(DateTimeFormatter.ofPattern("EEE dd"))) } } } }
+        if (dayCount == 0) item { Text("Añade fechas al viaje para organizar el itinerario por días.") }
+        else item { LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) { items(dayCount) { index -> TextButton(onClick = { selectedDay = index }) { Text(LocalDate.ofEpochDay(startDay!! + index).format(DateTimeFormatter.ofPattern("EEE dd"))) } } } }
         if (visible.isEmpty()) item { Text("No hay actividades para este día.") }
         items(visible, key = { it.id }) { activity -> Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(activity.startMinutes?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "Sin hora", fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 10.dp))
             Column(Modifier.weight(1f)) { Text(activity.title, fontWeight = FontWeight.Bold); Text(activity.type); activity.durationMinutes?.let { Text("Duracion: $it min") }; if (activity.location.isNotBlank()) Text(activity.location) }
-            if (activity.location.isNotBlank()) IconButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(activity.location)}"))) }) { Icon(Icons.Filled.Place, "Abrir ubicacion") }
+            if (activity.location.isNotBlank()) IconButton(onClick = {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(activity.location)}")))
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, "No hay una aplicacion de mapas instalada", Toast.LENGTH_SHORT).show()
+                }
+            }) { Icon(Icons.Filled.Place, "Abrir ubicacion") }
             IconButton(onClick = { editing = activity }) { Icon(Icons.Filled.Edit, "Editar") }
             IconButton(onClick = { viewModel.deleteActivity(activity) }) { Icon(Icons.Filled.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
         } } }

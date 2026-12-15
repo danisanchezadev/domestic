@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.Intent.ACTION_BOOT_COMPLETED
 import android.content.Intent.ACTION_MY_PACKAGE_REPLACED
+import android.util.Log
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -26,10 +27,16 @@ class BootReceiver : BroadcastReceiver() {
                     .filterNot { it.completed || it.deleted }
                     .filter { TaskNotificationPolicy.isRelevant(it, household) }
                     .forEach { entryPoint.scheduler().schedule(it) }
+            } catch (error: Exception) {
+                Log.e(TAG, "Notification rescheduling failed after system event", error)
             } finally {
                 pendingResult.finish()
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "CasaBootReceiver"
     }
 }
 

@@ -92,9 +92,9 @@ class RoomTripRepository @Inject constructor(
         val current = id?.let { dao.getPreparation(it) }
         if (current != null && (current.tripId != tripId || current.deleted)) return@withTransaction false
         val item = if (current == null) {
-            TripPreparationEntity(catalogId?.let { "prep:$tripId:$it" } ?: UUID.randomUUID().toString(), tripId, cleanName, category, "", null, completed, catalogId, false, now, now, 1, device.deviceId)
+            TripPreparationEntity(catalogId?.let { "prep:$tripId:$it" } ?: UUID.randomUUID().toString(), tripId, cleanName, category, "", null, completed, catalogId, catalogId, false, now, now, 1, device.deviceId)
         } else {
-            current.copy(name = cleanName, category = category, completed = completed, catalogId = catalogId ?: current.catalogId, deleted = false, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
+            current.copy(name = cleanName, category = category, completed = completed, catalogId = catalogId ?: current.catalogId, activeCatalogKey = catalogId ?: current.catalogId, deleted = false, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
         }
         dao.upsertPreparation(item)
         enqueuePreparation(item, if (current == null) "CREATE" else "UPDATE")
@@ -114,7 +114,7 @@ class RoomTripRepository @Inject constructor(
         if (current.deleted) return@withTransaction
         val device = deviceManager.ensureDevice()
         if (dao.getTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction
-        val updated = current.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
+        val updated = current.copy(deleted = true, activeCatalogKey = null, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertPreparation(updated)
         enqueuePreparation(updated, "DELETE")
     }
@@ -127,7 +127,7 @@ class RoomTripRepository @Inject constructor(
         val current = id?.let { dao.getLuggage(it) }
         if (current != null && (current.tripId != tripId || current.deleted)) return@withTransaction false
         val now = System.currentTimeMillis()
-        val item = if (current == null) TripLuggageEntity(sourceKey?.let { "luggage:$tripId:$it" } ?: UUID.randomUUID().toString(), tripId, cleanName, quantity.coerceAtLeast(1), prepared, sourceKey, false, now, now, 1, device.deviceId) else current.copy(name = cleanName, quantity = quantity.coerceAtLeast(1), prepared = prepared, sourceKey = sourceKey ?: current.sourceKey, deleted = false, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
+        val item = if (current == null) TripLuggageEntity(sourceKey?.let { "luggage:$tripId:$it" } ?: UUID.randomUUID().toString(), tripId, cleanName, quantity.coerceAtLeast(1), prepared, sourceKey, sourceKey, false, now, now, 1, device.deviceId) else current.copy(name = cleanName, quantity = quantity.coerceAtLeast(1), prepared = prepared, sourceKey = sourceKey ?: current.sourceKey, activeSourceKey = sourceKey ?: current.sourceKey, deleted = false, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertLuggage(item)
         enqueueLuggage(item, if (current == null) "CREATE" else "UPDATE")
         true
@@ -146,7 +146,7 @@ class RoomTripRepository @Inject constructor(
         if (current.deleted) return@withTransaction
         val device = deviceManager.ensureDevice()
         if (dao.getTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction
-        val updated = current.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
+        val updated = current.copy(deleted = true, activeSourceKey = null, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertLuggage(updated)
         enqueueLuggage(updated, "DELETE")
     }

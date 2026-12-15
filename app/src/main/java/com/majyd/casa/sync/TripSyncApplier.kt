@@ -58,7 +58,7 @@ class TripSyncApplier @Inject constructor(
         if (trip.deleted && !payload.deleted) return false
         val local = dao.getPreparation(payload.id)
         if (local == null || (local.tripId == payload.tripId && conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId }))) {
-            dao.upsertPreparation(TripPreparationEntity(payload.id, payload.tripId, payload.name, payload.category, payload.notes, payload.dueDate, payload.completed, payload.catalogId, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }))
+            dao.upsertPreparation(TripPreparationEntity(payload.id, payload.tripId, payload.name, payload.category, payload.notes, payload.dueDate, payload.completed, payload.catalogId, payload.catalogId?.takeUnless { payload.deleted }, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }))
         }
         return local == null || local.tripId == payload.tripId
     }
@@ -68,7 +68,7 @@ class TripSyncApplier @Inject constructor(
         if (trip.deleted && !payload.deleted) return false
         val local = dao.getLuggage(payload.id)
         if (local == null || (local.tripId == payload.tripId && conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId }))) {
-            dao.upsertLuggage(TripLuggageEntity(payload.id, payload.tripId, payload.name, payload.quantity, payload.prepared, payload.sourceKey, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }))
+            dao.upsertLuggage(TripLuggageEntity(payload.id, payload.tripId, payload.name, payload.quantity, payload.prepared, payload.sourceKey, payload.sourceKey?.takeUnless { payload.deleted }, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }))
         }
         return local == null || local.tripId == payload.tripId
     }
