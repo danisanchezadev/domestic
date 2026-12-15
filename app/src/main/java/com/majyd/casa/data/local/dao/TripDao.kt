@@ -7,18 +7,21 @@ import com.majyd.casa.data.local.entities.TripActivityEntity
 import com.majyd.casa.data.local.entities.TripEntity
 import com.majyd.casa.data.local.entities.TripLuggageEntity
 import com.majyd.casa.data.local.entities.TripPreparationEntity
+import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TripDao {
-    @Query("SELECT * FROM trips WHERE deleted = 0 ORDER BY CASE WHEN startDate IS NULL THEN 1 ELSE 0 END, startDate ASC, name COLLATE NOCASE ASC")
-    fun observeTrips(): Flow<List<TripEntity>>
+    @Query("SELECT * FROM trips WHERE householdId = :householdId AND deleted = 0 ORDER BY CASE WHEN startDate IS NULL THEN 1 ELSE 0 END, startDate ASC, name COLLATE NOCASE ASC")
+    fun observeTrips(householdId: String): Flow<List<TripEntity>>
 
     @Query("SELECT * FROM trips WHERE id = :id LIMIT 1")
     suspend fun getTrip(id: String): TripEntity?
 
     @Query("SELECT * FROM trips WHERE householdId = :householdId AND id = :id LIMIT 1")
     suspend fun getTripForHousehold(id: String, householdId: String): TripEntity?
+    @Query("SELECT * FROM trips WHERE householdId = :householdId AND id = :id AND deleted = 0 LIMIT 1")
+    suspend fun getActiveTripForHousehold(id: String, householdId: String): TripEntity?
 
     @Upsert suspend fun upsertTrip(trip: TripEntity)
 
@@ -54,4 +57,10 @@ interface TripDao {
     suspend fun getActivity(id: String): TripActivityEntity?
     @Query("SELECT * FROM trip_activities WHERE tripId = :tripId")
     suspend fun getAllActivities(tripId: String): List<TripActivityEntity>
+
+    @Query("SELECT * FROM trip_catalog_decisions WHERE tripId = :tripId AND deleted = 0")
+    fun observeCatalogDecisions(tripId: String): Flow<List<TripCatalogDecisionEntity>>
+    @Query("SELECT * FROM trip_catalog_decisions WHERE tripId = :tripId AND catalogId = :catalogId LIMIT 1")
+    suspend fun getCatalogDecision(tripId: String, catalogId: String): TripCatalogDecisionEntity?
+    @Upsert suspend fun upsertCatalogDecision(item: TripCatalogDecisionEntity)
 }

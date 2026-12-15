@@ -31,7 +31,7 @@ class DefaultSyncEngine @Inject constructor(
             "menu_template", "menu_template_item" -> menuTemplateSyncApplier.apply(operation)
             "menu_history_item" -> menuHistorySyncApplier.apply(operation)
             "economy_category", "economy_movement", "economy_target", "economy_settings" -> economySyncApplier.apply(operation)
-            "trip", "trip_preparation", "trip_luggage", "trip_activity" -> tripSyncApplier.apply(operation)
+            "trip", "trip_preparation", "trip_luggage", "trip_activity", "trip_catalog_decision" -> tripSyncApplier.apply(operation)
             else -> false
         }
     }

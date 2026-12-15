@@ -19,6 +19,7 @@ data class TripSyncPayload(
     val dueDate: Long? = null,
     val completed: Boolean = false,
     val catalogId: String? = null,
+    val decisionState: String? = null,
     val quantity: Int = 1,
     val prepared: Boolean = false,
     val sourceKey: String? = null,
@@ -32,6 +33,9 @@ data class TripSyncPayload(
     val updatedAt: Long,
     val version: Long,
     val updatedByDevice: String,
+    val activityDateEpochDay: Long? = null,
+    val activityEndMinutes: Int? = null,
+    val activityDurationMinutes: Int? = null,
 )
 
 object TripSyncPayloadCodec {

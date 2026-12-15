@@ -69,4 +69,7 @@ data class TripActivityEntity(
     val updatedAt: Long,
     val version: Long,
     val updatedByDevice: String,
+    val dateEpochDay: Long? = null,
+    val endMinutes: Int? = null,
+    val durationMinutes: Int? = null,
 )

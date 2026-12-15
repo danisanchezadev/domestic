@@ -7,10 +7,13 @@ import com.majyd.casa.data.local.entities.TripActivityEntity
 import com.majyd.casa.data.local.entities.TripEntity
 import com.majyd.casa.data.local.entities.TripLuggageEntity
 import com.majyd.casa.data.local.entities.TripPreparationEntity
+import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPreparationItem
+import com.majyd.casa.data.model.TripCatalogDecisionItem
+import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.sync.DeviceManager
 import com.majyd.casa.sync.SyncOperationRepository
 import com.majyd.casa.sync.TripSyncPayload
@@ -18,6 +21,8 @@ import com.majyd.casa.sync.TripSyncPayloadCodec
 import com.majyd.casa.util.Normalizer
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -32,10 +37,13 @@ class RoomTripRepository @Inject constructor(
     private val deviceManager: DeviceManager,
     private val syncOperationRepository: SyncOperationRepository,
 ) : TripRepository {
-    override fun observeTrips(): Flow<List<TripItem>> = dao.observeTrips().map { list -> list.map { it.toModel() } }
+    override fun observeTrips(): Flow<List<TripItem>> = deviceManager.observeDevice().flatMapLatest { device ->
+        if (device == null) flowOf(emptyList()) else dao.observeTrips(device.householdId).map { list -> list.map { it.toModel() } }
+    }
     override fun observePreparation(tripId: String): Flow<List<TripPreparationItem>> = dao.observePreparation(tripId).map { list -> list.map { TripPreparationItem(it.id, it.tripId, it.name, it.category, it.completed, it.catalogId) } }
     override fun observeLuggage(tripId: String): Flow<List<TripLuggageItem>> = dao.observeLuggage(tripId).map { list -> list.map { TripLuggageItem(it.id, it.tripId, it.name, it.quantity, it.prepared, it.sourceKey) } }
-    override fun observeActivities(tripId: String): Flow<List<TripActivityItem>> = dao.observeActivities(tripId).map { list -> list.map { TripActivityItem(it.id, it.tripId, it.dayIndex, it.startMinutes, it.title, it.type, it.location) } }
+    override fun observeActivities(tripId: String): Flow<List<TripActivityItem>> = dao.observeActivities(tripId).map { list -> list.map { TripActivityItem(it.id, it.tripId, it.dayIndex, it.startMinutes, it.title, it.type, it.location, it.dateEpochDay, it.endMinutes, it.durationMinutes, it.notes) } }
+    override fun observeCatalogDecisions(tripId: String): Flow<List<TripCatalogDecisionItem>> = dao.observeCatalogDecisions(tripId).map { list -> list.map { TripCatalogDecisionItem(it.tripId, it.catalogId, it.state) } }
 
     override suspend fun saveTrip(id: String?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String): TripItem? = database.withTransaction {
         if (name.isBlank() || (startDate != null && endDate != null && endDate < startDate)) return@withTransaction null
@@ -79,12 +87,12 @@ class RoomTripRepository @Inject constructor(
         if (cleanName.isBlank()) return@withTransaction false
         val now = System.currentTimeMillis()
         val device = deviceManager.ensureDevice()
-        if (dao.getTripForHousehold(tripId, device.householdId) == null) return@withTransaction false
+        if (dao.getActiveTripForHousehold(tripId, device.householdId) == null) return@withTransaction false
         if (id == null && catalogId != null && dao.getActivePreparationByCatalogId(tripId, catalogId) != null) return@withTransaction false
         val current = id?.let { dao.getPreparation(it) }
-        if (current != null && current.tripId != tripId) return@withTransaction false
+        if (current != null && (current.tripId != tripId || current.deleted)) return@withTransaction false
         val item = if (current == null) {
-            TripPreparationEntity(UUID.randomUUID().toString(), tripId, cleanName, category, "", null, completed, catalogId, false, now, now, 1, device.deviceId)
+            TripPreparationEntity(catalogId?.let { "prep:$tripId:$it" } ?: UUID.randomUUID().toString(), tripId, cleanName, category, "", null, completed, catalogId, false, now, now, 1, device.deviceId)
         } else {
             current.copy(name = cleanName, category = category, completed = completed, catalogId = catalogId ?: current.catalogId, deleted = false, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
         }
@@ -96,21 +104,30 @@ class RoomTripRepository @Inject constructor(
         val current = dao.getPreparation(id) ?: return@withTransaction
         if (current.deleted || current.completed == completed) return@withTransaction
         val device = deviceManager.ensureDevice()
-        if (dao.getTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction
+        if (dao.getActiveTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction
         val updated = current.copy(completed = completed, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertPreparation(updated)
         enqueuePreparation(updated, "UPDATE")
+    }
+    override suspend fun deletePreparation(id: String) = database.withTransaction {
+        val current = dao.getPreparation(id) ?: return@withTransaction
+        if (current.deleted) return@withTransaction
+        val device = deviceManager.ensureDevice()
+        if (dao.getTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction
+        val updated = current.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
+        dao.upsertPreparation(updated)
+        enqueuePreparation(updated, "DELETE")
     }
     override suspend fun saveLuggage(id: String?, tripId: String, name: String, quantity: Int, prepared: Boolean, sourceKey: String?): Boolean = database.withTransaction {
         val cleanName = name.trim()
         if (cleanName.isBlank()) return@withTransaction false
         val device = deviceManager.ensureDevice()
-        if (dao.getTripForHousehold(tripId, device.householdId) == null) return@withTransaction false
+        if (dao.getActiveTripForHousehold(tripId, device.householdId) == null) return@withTransaction false
         if (id == null && sourceKey != null && dao.getActiveLuggageBySourceKey(tripId, sourceKey) != null) return@withTransaction false
         val current = id?.let { dao.getLuggage(it) }
-        if (current != null && current.tripId != tripId) return@withTransaction false
+        if (current != null && (current.tripId != tripId || current.deleted)) return@withTransaction false
         val now = System.currentTimeMillis()
-        val item = if (current == null) TripLuggageEntity(UUID.randomUUID().toString(), tripId, cleanName, quantity.coerceAtLeast(1), prepared, sourceKey, false, now, now, 1, device.deviceId) else current.copy(name = cleanName, quantity = quantity.coerceAtLeast(1), prepared = prepared, sourceKey = sourceKey ?: current.sourceKey, deleted = false, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
+        val item = if (current == null) TripLuggageEntity(sourceKey?.let { "luggage:$tripId:$it" } ?: UUID.randomUUID().toString(), tripId, cleanName, quantity.coerceAtLeast(1), prepared, sourceKey, false, now, now, 1, device.deviceId) else current.copy(name = cleanName, quantity = quantity.coerceAtLeast(1), prepared = prepared, sourceKey = sourceKey ?: current.sourceKey, deleted = false, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertLuggage(item)
         enqueueLuggage(item, if (current == null) "CREATE" else "UPDATE")
         true
@@ -119,22 +136,53 @@ class RoomTripRepository @Inject constructor(
         val current = dao.getLuggage(id) ?: return@withTransaction
         if (current.deleted || current.prepared == prepared) return@withTransaction
         val device = deviceManager.ensureDevice()
-        if (dao.getTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction
+        if (dao.getActiveTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction
         val updated = current.copy(prepared = prepared, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertLuggage(updated)
         enqueueLuggage(updated, "UPDATE")
     }
-    override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String) = database.withTransaction {
-        val cleanTitle = title.trim()
-        if (cleanTitle.isBlank() || dayIndex < 0 || (startMinutes != null && startMinutes !in 0..1439)) return@withTransaction
+    override suspend fun deleteLuggage(id: String) = database.withTransaction {
+        val current = dao.getLuggage(id) ?: return@withTransaction
+        if (current.deleted) return@withTransaction
         val device = deviceManager.ensureDevice()
-        if (dao.getTripForHousehold(tripId, device.householdId) == null) return@withTransaction
+        if (dao.getTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction
+        val updated = current.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
+        dao.upsertLuggage(updated)
+        enqueueLuggage(updated, "DELETE")
+    }
+    override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String) = database.withTransaction {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank() || dayIndex < 0 || (startMinutes != null && startMinutes !in 0..1439) || (endMinutes != null && endMinutes !in 0..1439) || (durationMinutes != null && durationMinutes <= 0)) return@withTransaction
+        val device = deviceManager.ensureDevice()
+        if (dao.getActiveTripForHousehold(tripId, device.householdId) == null) return@withTransaction
         val current = id?.let { dao.getActivity(it) }
-        if (current != null && current.tripId != tripId) return@withTransaction
+        if (current != null && (current.tripId != tripId || current.deleted)) return@withTransaction
         val now = System.currentTimeMillis()
-        val item = if (current == null) TripActivityEntity(UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, cleanTitle, type.trim().ifBlank { "Actividad" }, location.trim(), "", false, now, now, 1, device.deviceId) else current.copy(dayIndex = dayIndex, startMinutes = startMinutes, title = cleanTitle, type = type.trim().ifBlank { current.type }, location = location.trim(), deleted = false, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
+        val item = if (current == null) TripActivityEntity(UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, cleanTitle, type.trim().ifBlank { "Actividad" }, location.trim(), notes.trim(), false, now, now, 1, device.deviceId, dateEpochDay, endMinutes, durationMinutes) else current.copy(dayIndex = dayIndex, startMinutes = startMinutes, title = cleanTitle, type = type.trim().ifBlank { current.type }, location = location.trim(), notes = notes.trim(), dateEpochDay = dateEpochDay ?: current.dateEpochDay, endMinutes = endMinutes, durationMinutes = durationMinutes, deleted = false, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertActivity(item)
         enqueueActivity(item, if (current == null) "CREATE" else "UPDATE")
+    }
+    override suspend fun deleteActivity(id: String) = database.withTransaction {
+        val current = dao.getActivity(id) ?: return@withTransaction
+        if (current.deleted) return@withTransaction
+        val device = deviceManager.ensureDevice()
+        if (dao.getTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction
+        val updated = current.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
+        dao.upsertActivity(updated)
+        enqueueActivity(updated, "DELETE")
+    }
+
+    override suspend fun setCatalogDecision(tripId: String, catalogId: String, state: String): Boolean = database.withTransaction {
+        if (state !in setOf(TripCatalogStates.UNREVIEWED, TripCatalogStates.REQUIRED, TripCatalogStates.NOT_REQUIRED)) return@withTransaction false
+        val device = deviceManager.ensureDevice()
+        if (dao.getActiveTripForHousehold(tripId, device.householdId) == null) return@withTransaction false
+        val current = dao.getCatalogDecision(tripId, catalogId)
+        if (current != null && current.state == state && !current.deleted) return@withTransaction true
+        val now = System.currentTimeMillis()
+        val item = TripCatalogDecisionEntity(tripId, catalogId, state, false, current?.createdAt ?: now, now, (current?.version ?: 0) + 1, device.deviceId)
+        dao.upsertCatalogDecision(item)
+        syncOperationRepository.enqueue(device.householdId, device.deviceId, "trip_catalog_decision", "$tripId:$catalogId", TripSyncPayloadCodec.encode(TripSyncPayload("catalog_decision", "$tripId:$catalogId", device.householdId, tripId = tripId, catalogId = catalogId, decisionState = state, deleted = false, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice)), item.version, item.updatedAt, false, if (current == null) "CREATE" else "UPDATE")
+        true
     }
 
     private fun TripEntity.toModel() = TripItem(id, name, destination, startDate, endDate, decode(participantIdsJson), notes)
@@ -157,6 +205,6 @@ class RoomTripRepository @Inject constructor(
 
     private suspend fun enqueueActivity(item: TripActivityEntity, operationType: String) {
         val householdId = deviceManager.ensureDevice().householdId
-        syncOperationRepository.enqueue(householdId, item.updatedByDevice, "trip_activity", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("activity", item.id, householdId, tripId = item.tripId, dayIndex = item.dayIndex, startMinutes = item.startMinutes, title = item.title, type = item.type, location = item.location, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice)), item.version, item.updatedAt, item.deleted, operationType)
+        syncOperationRepository.enqueue(householdId, item.updatedByDevice, "trip_activity", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("activity", item.id, householdId, tripId = item.tripId, dayIndex = item.dayIndex, startMinutes = item.startMinutes, title = item.title, type = item.type, location = item.location, notes = item.notes, activityDateEpochDay = item.dateEpochDay, activityEndMinutes = item.endMinutes, activityDurationMinutes = item.durationMinutes, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice)), item.version, item.updatedAt, item.deleted, operationType)
     }
 }
