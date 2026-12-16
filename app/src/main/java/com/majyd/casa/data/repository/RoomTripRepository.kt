@@ -47,7 +47,7 @@ class RoomTripRepository @Inject constructor(
     override fun observeCatalogDecisions(tripId: String): Flow<List<TripCatalogDecisionItem>> = dao.observeCatalogDecisions(tripId).map { list -> list.map { TripCatalogDecisionItem(it.tripId, it.catalogId, it.state) } }
 
     override suspend fun saveTrip(id: String?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String): TripItem? = database.withTransaction {
-        if (name.isBlank() || !TripDateRules.isValidInterval(startDate, endDate)) return@withTransaction null
+        if (name.isBlank() || destination.isBlank() || !TripDateRules.isValidInterval(startDate, endDate)) return@withTransaction null
         val device = deviceManager.ensureDevice()
         val current = id?.let { dao.getTrip(it) }
         if (current != null && (current.householdId != device.householdId || current.deleted)) return@withTransaction null

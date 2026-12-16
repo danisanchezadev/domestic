@@ -66,3 +66,14 @@ Se incorporaron las tres imagenes proporcionadas desde `assets/img/viajes` como 
 El APK final se instalo en `emulator-5554` con resultado `Success`; el arranque posterior obtuvo PID `20346` y no registro crash de Domestic.
 
 No se ha hecho commit ni push.
+
+## VIA07-UI-R1
+
+- Ida y Vuelta se presentan como tarjetas simetricas con dia de la semana, dia numerico destacado y mes/año localizado.
+- Las fechas no seleccionadas muestran `+` y `Elegir fecha`.
+- Se mantienen la pulsacion para abrir el selector y la eliminacion de una fecha seleccionada.
+- Se eliminaron los calendarios internos redundantes; solo permanece el icono del encabezado de fechas.
+- Se elimino el icono informativo de Datos del viaje.
+- No se modificaron fechas, persistencia, sincronizacion ni validaciones.
+- `compileDebugKotlin`, `testDebugUnitTest`, `verifyStringEncoding` y `git diff --check`: correctos.
+- La validacion visual en dispositivo sigue pendiente por el asistente inicial del AVD.
