@@ -20,7 +20,7 @@ El formulario se ha sustituido por una pantalla Compose independiente y reutiliz
 - Notas multilínea opcionales.
 - Confirmacion al cancelar o volver con cambios sin guardar.
 - Estado guardable para texto, fechas y participantes durante recomposiciones y cambios de configuracion.
-- Cabecera provisional con `FlightTakeoff`: no se encontraron ilustraciones de viajes existentes adecuadas en los recursos. No se inventaron referencias a assets.
+- Cabecera con ilustracion de viaje seleccionada por tema; se conserva `FlightTakeoff` como icono complementario.
 
 ## Guardado
 
@@ -58,5 +58,11 @@ La comprobacion visual de los tres temas no se declara superada: el AVD estaba e
 6. Pulsar repetidamente Crear viaje y comprobar ausencia de duplicados.
 7. Editar y cancelar con cambios.
 8. Repetir en verde, morado, ultramar, modo oscuro, rotacion y teclado.
+
+## Cabeceras tematicas
+
+Se incorporaron las tres imagenes proporcionadas desde `assets/img/viajes` como recursos `travel_header_green`, `travel_header_purple` y `travel_header_ultramar`. La pantalla selecciona la cabecera mediante `AppPreferences.colorTheme`.
+
+El APK final se instalo en `emulator-5554` con resultado `Success`; el arranque posterior obtuvo PID `20346` y no registro crash de Domestic.
 
 No se ha hecho commit ni push.

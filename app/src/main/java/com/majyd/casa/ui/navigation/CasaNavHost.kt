@@ -78,7 +78,7 @@ fun CasaNavHost(
             EconomyScreen(onBack = { navController.popBackStack() })
         }
         composable(AppDestination.Trips.route) {
-            TripsScreen(onBack = { navController.popBackStack() })
+            TripsScreen(preferences = preferences, onBack = { navController.popBackStack() })
         }
         composable(AppDestination.Sync.route) {
             SyncScreen(

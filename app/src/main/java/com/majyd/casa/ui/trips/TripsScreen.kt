@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -68,12 +70,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
 import com.majyd.casa.data.model.TripActivityItem
+import com.majyd.casa.data.model.AppPreferences
+import com.majyd.casa.data.model.ColorTheme
 import com.majyd.casa.data.model.TripActivityTypes
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripStatus
@@ -89,7 +95,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel()) {
+fun TripsScreen(preferences: AppPreferences, onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel()) {
     val trips by viewModel.trips.collectAsStateWithLifecycle()
     val household by viewModel.household.collectAsStateWithLifecycle()
     val operationError by viewModel.operationError.collectAsStateWithLifecycle()
@@ -110,6 +116,7 @@ fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel())
         TripEditorScreen(
             trip = editing!!,
             people = household.people,
+            preferences = preferences,
             saving = savingTrip,
             onBack = { editing = null },
             onSave = { name, destination, start, end, notes, participants ->
@@ -441,6 +448,7 @@ private val preparationCatalog = listOf("Documentación personal" to listOf("DNI
 private fun TripEditorScreen(
     trip: TripItem,
     people: List<com.majyd.casa.data.model.Person>,
+    preferences: AppPreferences,
     saving: Boolean,
     onBack: () -> Unit,
     onSave: (String, String, String, String, String, Set<String>) -> Unit,
@@ -462,13 +470,21 @@ private fun TripEditorScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.fillMaxWidth().height(152.dp)) {
+                val header = when (preferences.colorTheme) {
+                    ColorTheme.PURPLE -> com.majyd.casa.R.drawable.travel_header_purple
+                    ColorTheme.ULTRAMAR -> com.majyd.casa.R.drawable.travel_header_ultramar
+                    ColorTheme.GREEN -> com.majyd.casa.R.drawable.travel_header_green
+                }
+                Image(painterResource(header), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = ::requestBack, enabled = !saving) { Icon(Icons.Filled.ArrowBack, "Volver") }
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                     Text("Tu próxima aventura empieza aquí", style = MaterialTheme.typography.bodySmall)
                 }
                 Icon(Icons.Filled.FlightTakeoff, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
+                }
             }
         },
         bottomBar = {
