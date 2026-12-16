@@ -1,17 +1,29 @@
 package com.majyd.casa.ui.trips
 
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -24,6 +36,11 @@ import androidx.compose.material.icons.filled.Luggage
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -37,6 +54,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,9 +63,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,12 +78,14 @@ import com.majyd.casa.data.model.TripActivityTypes
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripStatus
 import com.majyd.casa.data.model.TripPreparationRules
+import com.majyd.casa.data.model.TripDateRules
 import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripCatalogEntry
 import com.majyd.casa.data.model.TripCatalogStates
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +93,7 @@ fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel())
     val trips by viewModel.trips.collectAsStateWithLifecycle()
     val household by viewModel.household.collectAsStateWithLifecycle()
     val operationError by viewModel.operationError.collectAsStateWithLifecycle()
+    val savingTrip by viewModel.savingTrip.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(operationError) {
         operationError?.let {
@@ -83,6 +106,18 @@ fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel())
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var section by rememberSaveable { mutableStateOf("detail") }
     val current = trips.firstOrNull { it.id == selected }
+    if (editing != null) {
+        TripEditorScreen(
+            trip = editing!!,
+            people = household.people,
+            saving = savingTrip,
+            onBack = { editing = null },
+            onSave = { name, destination, start, end, notes, participants ->
+                viewModel.saveTrip(editing!!.id.takeIf { it.isNotBlank() }, name, destination, start, end, participants, notes) { editing = null }
+            },
+        )
+        return
+    }
     BackHandler {
         if (current != null && section == "catalog") section = "preparation"
         else if (current != null && section == "luggage") section = "preparation"
@@ -126,9 +161,6 @@ fun TripsScreen(onBack: () -> Unit, viewModel: TripsViewModel = hiltViewModel())
                 else -> TripDetail(current, Modifier.fillMaxSize().padding(padding), { section = "preparation" }, { section = "itinerary" })
             }
         }
-    }
-    editing?.let { form ->
-        TripEditor(form, household.people, { editing = null }, { name, destination, start, end, notes, participants -> viewModel.saveTrip(form.id.takeIf { it.isNotBlank() }, name, destination, start, end, participants, notes) { editing = null } })
     }
     deleteCandidate?.let { trip ->
         AlertDialog(
@@ -404,40 +436,148 @@ private val preparationCatalog = listOf("Documentación personal" to listOf("DNI
     )
 }
 
-@Composable private fun TripEditor(trip: TripItem, people: List<com.majyd.casa.data.model.Person>, onDismiss: () -> Unit, onSave: (String, String, String, String, String, Set<String>) -> Unit) {
-    var name by remember { mutableStateOf(trip.name) }
-    var destination by remember { mutableStateOf(trip.destination) }
-    var start by remember { mutableStateOf(trip.startDate?.let { LocalDate.ofEpochDay(it).toString() }.orEmpty()) }
-    var end by remember { mutableStateOf(trip.endDate?.let { LocalDate.ofEpochDay(it).toString() }.orEmpty()) }
-    var notes by remember { mutableStateOf(trip.notes) }
-    var selected by remember { mutableStateOf(trip.participantIds) }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TripEditorScreen(
+    trip: TripItem,
+    people: List<com.majyd.casa.data.model.Person>,
+    saving: Boolean,
+    onBack: () -> Unit,
+    onSave: (String, String, String, String, String, Set<String>) -> Unit,
+) {
+    var name by rememberSaveable(trip.id) { mutableStateOf(trip.name) }
+    var destination by rememberSaveable(trip.id) { mutableStateOf(trip.destination) }
+    var start by rememberSaveable(trip.id) { mutableStateOf(trip.startDate) }
+    var end by rememberSaveable(trip.id) { mutableStateOf(trip.endDate) }
+    var notes by rememberSaveable(trip.id) { mutableStateOf(trip.notes) }
+    var selectedIds by rememberSaveable(trip.id) { mutableStateOf(trip.participantIds.toList()) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (trip.id.isBlank()) "Nuevo viaje" else "Editar viaje") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(name, { name = it; error = null }, label = { Text("Nombre") })
-            OutlinedTextField(destination, { destination = it }, label = { Text("Destino") })
-            OutlinedTextField(start, { start = it; error = null }, label = { Text("Inicio (AAAA-MM-DD)") })
-            OutlinedTextField(end, { end = it; error = null }, label = { Text("Fin (AAAA-MM-DD)") })
-            if (people.isNotEmpty()) { Text("Participantes", fontWeight = FontWeight.Bold); people.forEach { person -> androidx.compose.material3.Checkbox(checked = person.id in selected, onCheckedChange = { selected = if (it) selected + person.id else selected - person.id }); Text(person.name) } }
-            OutlinedTextField(notes, { notes = it }, label = { Text("Notas") })
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        } },
-        confirmButton = { Button(onClick = {
-            val startDate = start.toLocalDateOrNull()
-            val endDate = end.toLocalDateOrNull()
-            error = when {
-                name.isBlank() -> "El nombre es obligatorio"
-                start.isNotBlank() && startDate == null -> "La fecha de inicio no es valida"
-                end.isNotBlank() && endDate == null -> "La fecha de fin no es valida"
-                startDate != null && endDate != null && endDate.isBefore(startDate) -> "La fecha de fin no puede ser anterior al inicio"
-                else -> null
+    var showDiscard by remember { mutableStateOf(false) }
+    val dirty = name != trip.name || destination != trip.destination || start != trip.startDate || end != trip.endDate || notes != trip.notes || selectedIds.toSet() != trip.participantIds
+    val title = if (trip.id.isBlank()) "Nuevo viaje" else "Editar viaje"
+    val dateFormatter = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale("es", "ES")) }
+    fun requestBack() { if (dirty && !saving) showDiscard = true else if (!saving) onBack() }
+    BackHandler(enabled = !saving) { requestBack() }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = ::requestBack, enabled = !saving) { Icon(Icons.Filled.ArrowBack, "Volver") }
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                    Text("Tu próxima aventura empieza aquí", style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(Icons.Filled.FlightTakeoff, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
             }
-            if (error == null) onSave(name, destination, start, end, notes, selected)
-        }, enabled = name.isNotBlank()) { Text("Guardar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
-    )
+        },
+        bottomBar = {
+            Surface(shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Button(
+                        onClick = {
+                            val validation = when {
+                                name.isBlank() -> "El nombre es obligatorio"
+                                start != null && !TripDateRules.isValidEpochDay(start) -> "La fecha de ida no es válida"
+                                end != null && !TripDateRules.isValidEpochDay(end) -> "La fecha de vuelta no es válida"
+                                start != null && end != null && end!! < start!! -> "La vuelta no puede ser anterior a la ida"
+                                else -> null
+                            }
+                            error = validation
+                            if (validation == null && !saving) onSave(name.trim(), destination.trim(), start?.toString().orEmpty(), end?.toString().orEmpty(), notes, selectedIds.toSet())
+                        },
+                        enabled = name.isNotBlank() && !saving,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        if (saving) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.Check, null)
+                        Text(if (trip.id.isBlank()) "Crear viaje" else "Guardar cambios", Modifier.padding(start = 8.dp))
+                    }
+                    TextButton(onClick = ::requestBack, enabled = !saving) { Text("Cancelar") }
+                }
+            }
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
+        ) {
+            item {
+                EditorCard(Icons.Filled.Info, "Datos del viaje") {
+                    OutlinedTextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), label = { Text("Nombre del viaje *") }, placeholder = { Text("Ej. Vacaciones en Irlanda") }, singleLine = true, isError = error?.contains("nombre", true) == true)
+                    OutlinedTextField(destination, { destination = it }, Modifier.fillMaxWidth(), label = { Text("Destino") }, placeholder = { Text("¿Adónde vamos?") }, singleLine = true)
+                }
+            }
+            item {
+                EditorCard(Icons.Filled.CalendarMonth, "Fechas del viaje") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DateChoice("Ida", start, dateFormatter, { start = it; error = if (end != null && end!! < it) "La vuelta no puede ser anterior a la ida" else null }, { start = null; error = null }, Modifier.weight(1f))
+                        DateChoice("Vuelta", end, dateFormatter, { end = it; error = if (start != null && it < start!!) "La vuelta no puede ser anterior a la ida" else null }, { end = null; error = null }, Modifier.weight(1f))
+                    }
+                    if (start != null && end != null && end!! >= start!!) Text("Duración: ${end!! - start!! + 1} días", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    error?.takeIf { it.contains("fecha") || it.contains("vuelta") }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    Text("Puedes decidir las fechas más adelante.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            item {
+                EditorCard(Icons.Filled.People, "Participantes") {
+                    if (people.isEmpty()) Text("No hay personas configuradas en el hogar.")
+                    else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        people.forEach { person ->
+                            val chosen = person.id in selectedIds
+                            Surface(onClick = { selectedIds = if (chosen) selectedIds - person.id else selectedIds + person.id }, shape = RoundedCornerShape(14.dp), color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.width(104.dp)) {
+                                Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(Modifier.size(46.dp).clip(CircleShape).background(if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) { Text(person.name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary) }
+                                    Text(person.name, maxLines = 1, textAlign = TextAlign.Center)
+                                    Icon(if (chosen) Icons.Filled.Check else Icons.Filled.People, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                EditorCard(Icons.Filled.Edit, "Notas", "Opcional") {
+                    OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ideas, información o detalles del viaje...") }, minLines = 3, maxLines = 6)
+                }
+            }
+        }
+    }
+    if (showDiscard) AlertDialog(onDismissRequest = { showDiscard = false }, title = { Text("¿Descartar cambios?") }, text = { Text("Se perderán los datos introducidos en este formulario.") }, confirmButton = { Button(onClick = onBack) { Text("Descartar") } }, dismissButton = { TextButton(onClick = { showDiscard = false }) { Text("Seguir editando") } })
+}
+
+@Composable
+private fun EditorCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, trailing: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                Text(title, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (trailing != null) Text(trailing, Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun DateChoice(label: String, epochDay: Long?, formatter: DateTimeFormatter, onSelect: (Long) -> Unit, onClear: () -> Unit, modifier: Modifier) {
+    val context = LocalContext.current
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = .08f), modifier = modifier, onClick = {
+        val current = epochDay?.let(LocalDate::ofEpochDay) ?: LocalDate.now()
+        DatePickerDialog(context, { _, year, month, day -> onSelect(LocalDate.of(year, month + 1, day).toEpochDay()) }, current.year, current.monthValue - 1, current.dayOfMonth).show()
+    }) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.CalendarMonth, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(epochDay?.let { LocalDate.ofEpochDay(it).format(formatter) } ?: "Elegir fecha", Modifier.weight(1f).padding(start = 6.dp), maxLines = 2)
+                if (epochDay != null) IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) { Text("×", style = MaterialTheme.typography.titleMedium) }
+            }
+        }
+    }
 }
 
 private fun tripStatus(trip: TripItem): TripStatus { val today = LocalDate.now().toEpochDay(); return if (trip.startDate == null || trip.endDate == null) TripStatus.PLANNING else when { today < trip.startDate -> TripStatus.UPCOMING; today > trip.endDate -> TripStatus.COMPLETED; else -> TripStatus.IN_PROGRESS } }

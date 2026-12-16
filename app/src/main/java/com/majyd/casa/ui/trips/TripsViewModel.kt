@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 @HiltViewModel
 class TripsViewModel @Inject constructor(
@@ -39,6 +40,9 @@ class TripsViewModel @Inject constructor(
     private val catalogDecisionFlows = ConcurrentHashMap<String, StateFlow<List<TripCatalogDecisionItem>>>()
     private val _operationError = MutableStateFlow<String?>(null)
     val operationError: StateFlow<String?> = _operationError
+    private val _savingTrip = MutableStateFlow(false)
+    val savingTrip: StateFlow<Boolean> = _savingTrip
+    private val saveTripMutex = Mutex()
 
     fun preparation(id: String): StateFlow<List<TripPreparationItem>> = preparationFlows.getOrPut(id) { repository.observePreparation(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
     fun luggage(id: String): StateFlow<List<TripLuggageItem>> = luggageFlows.getOrPut(id) { repository.observeLuggage(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
@@ -47,11 +51,24 @@ class TripsViewModel @Inject constructor(
 
     fun clearOperationError() { _operationError.value = null }
 
-    fun saveTrip(id: String?, name: String, destination: String, start: String, end: String, participants: Set<String>, notes: String, onSaved: () -> Unit) = operation {
-        val startDate = start.toLocalDateOrNull()?.toEpochDay()
-        val endDate = end.toLocalDateOrNull()?.toEpochDay()
-        if (repository.saveTrip(id, name, destination, startDate, endDate, participants, notes) != null) onSaved()
-        else fail("No se pudo guardar el viaje. Revisa los datos introducidos.")
+    fun saveTrip(id: String?, name: String, destination: String, start: String, end: String, participants: Set<String>, notes: String, onSaved: () -> Unit) = viewModelScope.launch {
+        if (!saveTripMutex.tryLock()) return@launch
+        _savingTrip.value = true
+        try {
+            val startDate = start.toLocalDateOrNull()?.toEpochDay()
+            val endDate = end.toLocalDateOrNull()?.toEpochDay()
+            if (repository.saveTrip(id, name, destination, startDate, endDate, participants, notes) != null) onSaved()
+            else fail("No se pudo guardar el viaje. Revisa los datos introducidos.")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: OperationRejectedException) {
+            // The operation already published a user-facing validation message.
+        } catch (error: Exception) {
+            _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudo guardar el viaje."
+        } finally {
+            _savingTrip.value = false
+            if (saveTripMutex.isLocked) saveTripMutex.unlock()
+        }
     }
     fun deleteTrip(id: String) = operation { repository.deleteTrip(id) }
     fun addPreparation(tripId: String, name: String, category: String, catalogId: String? = null) = operation { if (!repository.savePreparation(null, tripId, name, category, catalogId = catalogId)) fail("No se pudo añadir el preparativo.") }
