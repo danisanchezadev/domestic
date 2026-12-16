@@ -7,6 +7,7 @@ import com.majyd.casa.data.repository.HomeProfileRepository
 import com.majyd.casa.data.repository.ShoppingRepository
 import com.majyd.casa.data.repository.TaskRepository
 import com.majyd.casa.data.repository.WeeklyMenuRepository
+import com.majyd.casa.data.repository.TripRepository
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.sync.DeviceManager
 import com.majyd.casa.sync.SyncCoordinator
@@ -23,6 +24,7 @@ class AppBootstrapViewModel @Inject constructor(
     private val calendarRepository: CalendarRepository,
     private val weeklyMenuRepository: WeeklyMenuRepository,
     private val householdRepository: HouseholdRepository,
+    private val tripRepository: TripRepository,
     private val syncCoordinator: SyncCoordinator,
 ) : ViewModel() {
 
@@ -34,6 +36,7 @@ class AppBootstrapViewModel @Inject constructor(
             taskRepository.ensureDefaults()
             calendarRepository.ensureDefaults()
             weeklyMenuRepository.ensureDefaults()
+            tripRepository.reconcileMigrationRepairs()
             syncCoordinator.start(this@AppBootstrapViewModel.viewModelScope)
         }
     }

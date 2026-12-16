@@ -14,6 +14,7 @@ import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPreparationItem
 import com.majyd.casa.data.model.TripCatalogDecisionItem
 import com.majyd.casa.data.model.TripCatalogStates
+import com.majyd.casa.data.model.TripDateRules
 import com.majyd.casa.sync.DeviceManager
 import com.majyd.casa.sync.SyncOperationRepository
 import com.majyd.casa.sync.TripSyncPayload
@@ -46,7 +47,7 @@ class RoomTripRepository @Inject constructor(
     override fun observeCatalogDecisions(tripId: String): Flow<List<TripCatalogDecisionItem>> = dao.observeCatalogDecisions(tripId).map { list -> list.map { TripCatalogDecisionItem(it.tripId, it.catalogId, it.state) } }
 
     override suspend fun saveTrip(id: String?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String): TripItem? = database.withTransaction {
-        if (name.isBlank() || (startDate != null && endDate != null && endDate < startDate)) return@withTransaction null
+        if (name.isBlank() || !TripDateRules.isValidInterval(startDate, endDate)) return@withTransaction null
         val device = deviceManager.ensureDevice()
         val current = id?.let { dao.getTrip(it) }
         if (current != null && (current.householdId != device.householdId || current.deleted)) return@withTransaction null
@@ -152,9 +153,12 @@ class RoomTripRepository @Inject constructor(
     }
     override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String) = database.withTransaction {
         val cleanTitle = title.trim()
-        if (cleanTitle.isBlank() || dayIndex < 0 || (startMinutes != null && startMinutes !in 0..1439) || (endMinutes != null && endMinutes !in 0..1439) || (durationMinutes != null && durationMinutes <= 0)) return@withTransaction
+        if (cleanTitle.isBlank() || dayIndex < 0 || (startMinutes != null && startMinutes !in 0..1439) || (endMinutes != null && endMinutes !in 0..1439) || (durationMinutes != null && durationMinutes <= 0) || !TripDateRules.isValidEpochDay(dateEpochDay)) return@withTransaction
         val device = deviceManager.ensureDevice()
-        if (dao.getActiveTripForHousehold(tripId, device.householdId) == null) return@withTransaction
+        val trip = dao.getActiveTripForHousehold(tripId, device.householdId) ?: return@withTransaction
+        if (!TripDateRules.isValidInterval(trip.startDate, trip.endDate) || !TripDateRules.isWithinTrip(trip.startDate, trip.endDate, dateEpochDay)) return@withTransaction
+        val tripDayCount = TripDateRules.dayCount(trip.startDate, trip.endDate)
+        if (tripDayCount != null && dayIndex.toLong() >= tripDayCount) return@withTransaction
         val current = id?.let { dao.getActivity(it) }
         if (current != null && (current.tripId != tripId || current.deleted)) return@withTransaction
         val now = System.currentTimeMillis()
@@ -183,6 +187,21 @@ class RoomTripRepository @Inject constructor(
         dao.upsertCatalogDecision(item)
         syncOperationRepository.enqueue(device.householdId, device.deviceId, "trip_catalog_decision", "$tripId:$catalogId", TripSyncPayloadCodec.encode(TripSyncPayload("catalog_decision", "$tripId:$catalogId", device.householdId, tripId = tripId, catalogId = catalogId, decisionState = state, deleted = false, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice)), item.version, item.updatedAt, false, if (current == null) "CREATE" else "UPDATE")
         true
+    }
+
+    override suspend fun reconcileMigrationRepairs() = database.withTransaction {
+        val device = deviceManager.ensureDevice()
+        database.tripRepairPendingDao().all().forEach { pending ->
+            when (pending.entityType) {
+                "trip_preparation" -> dao.getPreparation(pending.entityId)?.let { item ->
+                    if (dao.getTripForHousehold(item.tripId, device.householdId) != null) enqueuePreparation(item, "REPAIR")
+                }
+                "trip_luggage" -> dao.getLuggage(pending.entityId)?.let { item ->
+                    if (dao.getTripForHousehold(item.tripId, device.householdId) != null) enqueueLuggage(item, "REPAIR")
+                }
+            }
+            database.tripRepairPendingDao().delete(pending.entityType, pending.entityId)
+        }
     }
 
     private fun TripEntity.toModel() = TripItem(id, name, destination, startDate, endDate, decode(participantIdsJson), notes)

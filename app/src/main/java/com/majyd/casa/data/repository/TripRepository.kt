@@ -24,4 +24,5 @@ interface TripRepository {
     suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long? = null, endMinutes: Int? = null, durationMinutes: Int? = null, notes: String = "")
     suspend fun deleteActivity(id: String)
     suspend fun setCatalogDecision(tripId: String, catalogId: String, state: String): Boolean
+    suspend fun reconcileMigrationRepairs()
 }

@@ -8,6 +8,7 @@ import com.majyd.casa.data.local.entities.TripLuggageEntity
 import com.majyd.casa.data.local.entities.TripPreparationEntity
 import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import com.majyd.casa.data.model.TripCatalogStates
+import com.majyd.casa.data.model.TripDateRules
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,6 +36,7 @@ class TripSyncApplier @Inject constructor(
             val dao = database.tripDao()
             val accepted = when (payload.kind) {
                 "trip" -> {
+                    if (!TripDateRules.isValidInterval(payload.startDate, payload.endDate)) return@withTransaction false
                     val local = dao.getTrip(payload.id)
                     if (local != null && local.householdId != payload.householdId) return@withTransaction false
                     if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId })) {
@@ -76,6 +78,7 @@ class TripSyncApplier @Inject constructor(
     private suspend fun applyActivity(dao: com.majyd.casa.data.local.dao.TripDao, operation: SyncOperation, payload: TripSyncPayload): Boolean {
         val trip = dao.getTripForHousehold(payload.tripId, payload.householdId) ?: return false
         if (trip.deleted && !payload.deleted) return false
+        if (payload.dayIndex < 0 || (payload.startMinutes != null && payload.startMinutes !in 0..1439) || (payload.activityEndMinutes != null && payload.activityEndMinutes !in 0..1439) || !TripDateRules.isValidInterval(trip.startDate, trip.endDate) || !TripDateRules.isWithinTrip(trip.startDate, trip.endDate, payload.activityDateEpochDay) || (TripDateRules.dayCount(trip.startDate, trip.endDate)?.let { payload.dayIndex.toLong() >= it } == true)) return false
         val local = dao.getActivity(payload.id)
         if (local == null || (local.tripId == payload.tripId && conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId }))) {
             dao.upsertActivity(TripActivityEntity(payload.id, payload.tripId, payload.dayIndex, payload.startMinutes, payload.title, payload.type, payload.location, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, payload.activityDateEpochDay, payload.activityEndMinutes, payload.activityDurationMinutes))
