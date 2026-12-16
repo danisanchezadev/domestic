@@ -239,11 +239,22 @@ class CasaMigrationTest {
     @Test
     fun migrateFromRoom47_repairsDeletedKeysAndChildrenOfDeletedTrip() {
         helper.createDatabase(ROOM47_INCONSISTENT_DB_NAME, 47).apply {
+            execSQL("DROP INDEX IF EXISTS index_trip_preparation_tripId_activeCatalogKey")
+            execSQL("DROP INDEX IF EXISTS index_trip_luggage_tripId_activeSourceKey")
             execSQL("INSERT INTO trips (id, householdId, name, destination, participantIdsJson, notes, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('trip-47', 'house', 'Viaje', 'Destino', '[]', '', 1, 1, 2, 2, 'device')")
             execSQL("INSERT INTO trip_preparation (id, tripId, name, category, description, dueDate, completed, catalogId, activeCatalogKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('prep-deleted', 'trip-47', 'Borrado', 'Documentacion', '', NULL, 0, 'catalog-deleted', 'catalog-deleted', 1, 1, 2, 3, 'device')")
             execSQL("INSERT INTO trip_preparation (id, tripId, name, category, description, dueDate, completed, catalogId, activeCatalogKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('prep-child', 'trip-47', 'Hijo', 'Documentacion', '', NULL, 0, 'catalog-child', 'catalog-child', 0, 1, 2, 3, 'device')")
             execSQL("INSERT INTO trip_luggage (id, tripId, name, quantity, prepared, sourceKey, activeSourceKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('lug-deleted', 'trip-47', 'Borrado', 1, 0, 'source-deleted', 'source-deleted', 1, 1, 2, 3, 'device')")
             execSQL("INSERT INTO trip_luggage (id, tripId, name, quantity, prepared, sourceKey, activeSourceKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('lug-child', 'trip-47', 'Hijo', 1, 0, 'source-child', 'source-child', 0, 1, 2, 3, 'device')")
+            execSQL("INSERT INTO trips (id, householdId, name, destination, participantIdsJson, notes, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('trip-47-active', 'house', 'Activo', 'Destino', '[]', '', 0, 1, 2, 2, 'device')")
+            execSQL("INSERT INTO trip_preparation (id, tripId, name, category, description, dueDate, completed, catalogId, activeCatalogKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('prep-wrong-a', 'trip-47-active', 'A', 'Documentacion', '', NULL, 0, 'catalog-same', 'wrong-a', 0, 1, 10, 1, 'a')")
+            execSQL("INSERT INTO trip_preparation (id, tripId, name, category, description, dueDate, completed, catalogId, activeCatalogKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('prep-wrong-b', 'trip-47-active', 'B', 'Documentacion', '', NULL, 0, 'catalog-same', 'wrong-b', 0, 1, 20, 1, 'b')")
+            execSQL("INSERT INTO trip_preparation (id, tripId, name, category, description, dueDate, completed, catalogId, activeCatalogKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('prep-null-a', 'trip-47-active', 'N1', 'Documentacion', '', NULL, 0, NULL, NULL, 0, 1, 10, 1, 'a')")
+            execSQL("INSERT INTO trip_preparation (id, tripId, name, category, description, dueDate, completed, catalogId, activeCatalogKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('prep-null-b', 'trip-47-active', 'N2', 'Documentacion', '', NULL, 0, NULL, NULL, 0, 1, 20, 1, 'b')")
+            execSQL("INSERT INTO trip_luggage (id, tripId, name, quantity, prepared, sourceKey, activeSourceKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('lug-wrong-a', 'trip-47-active', 'A', 1, 0, 'source-same', 'wrong-a', 0, 1, 10, 1, 'a')")
+            execSQL("INSERT INTO trip_luggage (id, tripId, name, quantity, prepared, sourceKey, activeSourceKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('lug-wrong-b', 'trip-47-active', 'B', 1, 0, 'source-same', 'wrong-b', 0, 1, 20, 1, 'b')")
+            execSQL("INSERT INTO trip_luggage (id, tripId, name, quantity, prepared, sourceKey, activeSourceKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('lug-null-a', 'trip-47-active', 'N1', 1, 0, NULL, NULL, 0, 1, 10, 1, 'a')")
+            execSQL("INSERT INTO trip_luggage (id, tripId, name, quantity, prepared, sourceKey, activeSourceKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('lug-null-b', 'trip-47-active', 'N2', 1, 0, NULL, NULL, 0, 1, 20, 1, 'b')")
             close()
         }
         helper.runMigrationsAndValidate(ROOM47_INCONSISTENT_DB_NAME, 48, true, *ALL_MIGRATIONS).use { database ->
@@ -251,7 +262,11 @@ class CasaMigrationTest {
             database.query("SELECT deleted, activeCatalogKey FROM trip_preparation WHERE id = 'prep-child'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)); assertTrue(cursor.isNull(1)) }
             database.query("SELECT deleted, activeSourceKey FROM trip_luggage WHERE id = 'lug-deleted'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)); assertTrue(cursor.isNull(1)) }
             database.query("SELECT deleted, activeSourceKey FROM trip_luggage WHERE id = 'lug-child'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)); assertTrue(cursor.isNull(1)) }
-            database.query("SELECT COUNT(*) FROM trip_repair_pending").use { cursor -> cursor.moveToFirst(); assertEquals(4, cursor.getInt(0)) }
+            database.query("SELECT deleted, activeCatalogKey FROM trip_preparation WHERE id = 'prep-wrong-a'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)); assertTrue(cursor.isNull(1)) }
+            database.query("SELECT deleted, activeCatalogKey FROM trip_preparation WHERE id = 'prep-wrong-b'").use { cursor -> cursor.moveToFirst(); assertEquals(0, cursor.getInt(0)); assertEquals("catalog-same", cursor.getString(1)) }
+            database.query("SELECT deleted, activeSourceKey FROM trip_luggage WHERE id = 'lug-wrong-a'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)); assertTrue(cursor.isNull(1)) }
+            database.query("SELECT deleted, activeSourceKey FROM trip_luggage WHERE id = 'lug-wrong-b'").use { cursor -> cursor.moveToFirst(); assertEquals(0, cursor.getInt(0)); assertEquals("source-same", cursor.getString(1)) }
+            database.query("SELECT COUNT(*) FROM trip_repair_pending").use { cursor -> cursor.moveToFirst(); assertEquals(12, cursor.getInt(0)) }
         }
     }
 

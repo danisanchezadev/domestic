@@ -19,7 +19,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -29,10 +28,10 @@ class TripsViewModel @Inject constructor(
     householdRepository: HouseholdRepository,
 ) : ViewModel() {
     val trips: StateFlow<List<TripItem>> = repository.observeTrips()
-        .catch { error -> observationFailed(error) }
+        .recoverObservation()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val household: StateFlow<HouseholdState> = householdRepository.observeState()
-        .catch { error -> observationFailed(error) }
+        .recoverObservation()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HouseholdState())
     private val preparationFlows = ConcurrentHashMap<String, StateFlow<List<TripPreparationItem>>>()
     private val luggageFlows = ConcurrentHashMap<String, StateFlow<List<TripLuggageItem>>>()
@@ -41,10 +40,10 @@ class TripsViewModel @Inject constructor(
     private val _operationError = MutableStateFlow<String?>(null)
     val operationError: StateFlow<String?> = _operationError
 
-    fun preparation(id: String): StateFlow<List<TripPreparationItem>> = preparationFlows.getOrPut(id) { repository.observePreparation(id).catch { error -> observationFailed(error) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
-    fun luggage(id: String): StateFlow<List<TripLuggageItem>> = luggageFlows.getOrPut(id) { repository.observeLuggage(id).catch { error -> observationFailed(error) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
-    fun activities(id: String): StateFlow<List<TripActivityItem>> = activityFlows.getOrPut(id) { repository.observeActivities(id).catch { error -> observationFailed(error) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
-    fun catalogDecisions(id: String): StateFlow<List<TripCatalogDecisionItem>> = catalogDecisionFlows.getOrPut(id) { repository.observeCatalogDecisions(id).catch { error -> observationFailed(error) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
+    fun preparation(id: String): StateFlow<List<TripPreparationItem>> = preparationFlows.getOrPut(id) { repository.observePreparation(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
+    fun luggage(id: String): StateFlow<List<TripLuggageItem>> = luggageFlows.getOrPut(id) { repository.observeLuggage(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
+    fun activities(id: String): StateFlow<List<TripActivityItem>> = activityFlows.getOrPut(id) { repository.observeActivities(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
+    fun catalogDecisions(id: String): StateFlow<List<TripCatalogDecisionItem>> = catalogDecisionFlows.getOrPut(id) { repository.observeCatalogDecisions(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
 
     fun clearOperationError() { _operationError.value = null }
 
@@ -94,6 +93,9 @@ class TripsViewModel @Inject constructor(
         if (error is CancellationException) throw error
         _operationError.value = "No se pudieron actualizar los datos de viajes."
     }
+
+    private fun <T> kotlinx.coroutines.flow.Flow<T>.recoverObservation() =
+        ObservationRecovery.run { recover(::observationFailed) }
 
     private fun String.toLocalDateOrNull() = runCatching { if (isBlank()) null else LocalDate.parse(this) }.getOrNull()
     private fun String.toMinutesOrNull(): Int? = split(":").takeIf { it.size == 2 }?.let { (h, m) -> h.toIntOrNull()?.times(60)?.plus(m.toIntOrNull() ?: return@let null) }?.takeIf { it in 0..1439 }

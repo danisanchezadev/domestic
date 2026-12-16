@@ -51,6 +51,30 @@ class TripSyncApplierTest {
         assertEquals(1, database.tripDao().getAllPreparation("trip-1").size)
     }
 
+    @Test
+    fun twoIndependentDatabasesConvergeWithOutOfOrderOperations() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val first = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
+        val second = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val firstApplier = TripSyncApplier(first, RoomSyncOperationRepository(first.syncOperationDao(), SyncChangeNotifier()))
+            val secondApplier = TripSyncApplier(second, RoomSyncOperationRepository(second.syncOperationDao(), SyncChangeNotifier()))
+            val trip = TripEntity("trip-independent", HOUSEHOLD, "Viaje", "Madrid", 20_000, 20_002, "[]", null, "", false, 1, 1, 1, "local")
+            first.tripDao().upsertTrip(trip)
+            second.tripDao().upsertTrip(trip)
+            val old = operation("prep-old-independent", "trip_preparation", preparationPayload(1, "Antiguo").copy(id = "prep-independent", tripId = "trip-independent"), 1)
+            val current = operation("prep-current-independent", "trip_preparation", preparationPayload(2, "Actual").copy(id = "prep-independent", tripId = "trip-independent"), 2)
+            assertTrue(firstApplier.apply(current))
+            assertTrue(firstApplier.apply(old))
+            assertTrue(secondApplier.apply(old))
+            assertTrue(secondApplier.apply(current))
+            assertEquals(first.tripDao().getPreparation("prep-independent"), second.tripDao().getPreparation("prep-independent"))
+        } finally {
+            first.close()
+            second.close()
+        }
+    }
+
     private fun operation(id: String, type: String, payload: TripSyncPayload, version: Long) = SyncOperation(
         operationId = id,
         householdId = HOUSEHOLD,

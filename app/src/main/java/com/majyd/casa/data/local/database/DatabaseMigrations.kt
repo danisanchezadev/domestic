@@ -642,6 +642,10 @@ val MIGRATION_47_48 = object : Migration(47, 48) {
         db.execSQL("CREATE TABLE IF NOT EXISTS trip_repair_pending (entityType TEXT NOT NULL, entityId TEXT NOT NULL, PRIMARY KEY(entityType, entityId))")
         db.execSQL("INSERT OR IGNORE INTO trip_repair_pending(entityType, entityId) SELECT 'trip_preparation', id FROM trip_preparation")
         db.execSQL("INSERT OR IGNORE INTO trip_repair_pending(entityType, entityId) SELECT 'trip_luggage', id FROM trip_luggage")
+        // Remove the old active-key indexes before normalizing keys. Legacy databases
+        // can contain duplicates that would otherwise fail during the UPDATE.
+        db.execSQL("DROP INDEX IF EXISTS index_trip_preparation_tripId_activeCatalogKey")
+        db.execSQL("DROP INDEX IF EXISTS index_trip_luggage_tripId_activeSourceKey")
         db.execSQL("UPDATE trip_preparation SET activeCatalogKey = NULL WHERE deleted = 1")
         db.execSQL("UPDATE trip_luggage SET activeSourceKey = NULL WHERE deleted = 1")
         db.execSQL("UPDATE trip_preparation SET deleted = 1, activeCatalogKey = NULL, version = version + 1 WHERE deleted = 0 AND EXISTS (SELECT 1 FROM trips WHERE trips.id = trip_preparation.tripId AND trips.deleted = 1)")

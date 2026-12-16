@@ -1,6 +1,7 @@
 package com.majyd.casa.ui.economy
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -30,8 +31,10 @@ class EconomyResponsiveTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, currentFontScale)) {
                 CasaTheme {
-                    Box(Modifier.width(currentWidth.dp)) {
-                        EconomyEntryButtons(onSelect = {})
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.width(currentWidth.dp)) {
+                            EconomyEntryButtons(onSelect = {})
+                        }
                     }
                 }
             }

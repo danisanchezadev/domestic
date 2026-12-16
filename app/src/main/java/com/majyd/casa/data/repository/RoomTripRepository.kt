@@ -192,15 +192,18 @@ class RoomTripRepository @Inject constructor(
     override suspend fun reconcileMigrationRepairs() = database.withTransaction {
         val device = deviceManager.ensureDevice()
         database.tripRepairPendingDao().all().forEach { pending ->
-            when (pending.entityType) {
+            val published = when (pending.entityType) {
                 "trip_preparation" -> dao.getPreparation(pending.entityId)?.let { item ->
-                    if (dao.getTripForHousehold(item.tripId, device.householdId) != null) enqueuePreparation(item, "REPAIR")
-                }
+                    if (dao.getTripForHousehold(item.tripId, device.householdId) == null) false
+                    else { enqueuePreparation(item, "REPAIR"); true }
+                } ?: true
                 "trip_luggage" -> dao.getLuggage(pending.entityId)?.let { item ->
-                    if (dao.getTripForHousehold(item.tripId, device.householdId) != null) enqueueLuggage(item, "REPAIR")
-                }
+                    if (dao.getTripForHousehold(item.tripId, device.householdId) == null) false
+                    else { enqueueLuggage(item, "REPAIR"); true }
+                } ?: true
+                else -> true
             }
-            database.tripRepairPendingDao().delete(pending.entityType, pending.entityId)
+            if (published) database.tripRepairPendingDao().delete(pending.entityType, pending.entityId)
         }
     }
 
