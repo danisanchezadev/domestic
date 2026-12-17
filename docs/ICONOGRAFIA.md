@@ -1,0 +1,57 @@
+# Iconografía de Domestic
+
+[Phosphor Icons](https://phosphoricons.com/), [core, commit 2b75f3ad12b420c9504ef05df8d2564a28f8500e](https://github.com/phosphor-icons/core/tree/2b75f3ad12b420c9504ef05df8d2564a28f8500e). MIT, copyright (c) 2023 Phosphor Icons. [Licencia original distribuida en el APK](../app/src/main/assets/licenses/phosphor-icons-LICENSE.txt).
+
+En app/src/main/java/com/majyd/casa/ui/icons, el enum DomesticIcons limita los recursos válidos y DomesticIcon usa el pintor local de Compose. AppDestination.icon define una asociación por destino. Mis platos comparte Recetario. Appliances es Hogar, distinto de Inicio. Trash permanece por compatibilidad, excluido del tablero; Delete es una acción.
+
+| Identificador | Símbolo oficial | Variante | XML en app/src/main/res/drawable | Uso |
+|---|---|---|---|---|
+| Home | house | duotone | ic_ph_house_duotone.xml | Inicio |
+| Shopping | shopping-cart | duotone | ic_ph_shopping_cart_duotone.xml | Compra |
+| Tasks | list-checks | duotone | ic_ph_list_checks_duotone.xml | Tareas |
+| Calendar | calendar-dots | duotone | ic_ph_calendar_dots_duotone.xml | Agenda y fecha |
+| WeeklyMenu | fork-knife | duotone | ic_ph_fork_knife_duotone.xml | Menú semanal |
+| RecipeBook | book-open-text | duotone | ic_ph_book_open_text_duotone.xml | Recetario y platos |
+| Plans | ticket | duotone | ic_ph_ticket_duotone.xml | Planes |
+| Trips | suitcase-rolling | duotone | ic_ph_suitcase_rolling_duotone.xml | Viajes |
+| Household | house-line | duotone | ic_ph_house_line_duotone.xml | Hogar y mantenimiento |
+| Contacts | address-book | duotone | ic_ph_address_book_duotone.xml | Contactos |
+| Economy | wallet | duotone | ic_ph_wallet_duotone.xml | Economía |
+| Lunch | fork-knife | duotone | ic_ph_fork_knife_duotone.xml | Comida |
+| Dinner | moon | duotone | ic_ph_moon_duotone.xml | Cena |
+| Settings | gear | regular | ic_ph_gear_regular.xml | Ajustes |
+| Sync | arrows-clockwise | regular | ic_ph_arrows_clockwise_regular.xml | Sincronizar |
+| ChevronRight | caret-right | regular | ic_ph_caret_right_regular.xml | Abrir detalle |
+| Back | arrow-left | regular | ic_ph_arrow_left_regular.xml | Volver |
+| Add | plus | regular | ic_ph_plus_regular.xml | Añadir |
+| Edit | pencil-simple | regular | ic_ph_pencil_simple_regular.xml | Editar |
+| Delete | trash | regular | ic_ph_trash_regular.xml | Eliminar un elemento |
+| Save | floppy-disk | regular | ic_ph_floppy_disk_regular.xml | Guardar |
+| Cancel | x | regular | ic_ph_x_regular.xml | Cancelar |
+| Confirm | check | regular | ic_ph_check_regular.xml | Confirmar |
+| Search | magnifying-glass | regular | ic_ph_magnifying_glass_regular.xml | Buscar |
+| Information | info | regular | ic_ph_info_regular.xml | Información |
+| Help | question | regular | ic_ph_question_regular.xml | Ayuda |
+| Restore | arrow-counter-clockwise | regular | ic_ph_arrow_counter_clockwise_regular.xml | Restaurar |
+| Camera | camera | regular | ic_ph_camera_regular.xml | Hacer foto |
+| Share | share-network | regular | ic_ph_share_network_regular.xml | Compartir |
+| Filter | funnel | regular | ic_ph_funnel_regular.xml | Filtrar |
+
+## Uso y ampliación
+
+```kotlin
+DomesticIcon(AppDestination.Settings.icon, "Ajustes", Modifier.size(30.dp), headerInk)
+DomesticIcon(DomesticIcons.ChevronRight, null, tint = palette.accent)
+```
+
+Usar LocalContentColor o la paleta activa. En Inicio se mantienen HomePalette y los roles MaterialTheme existentes. Aplicar size y rotate al Modifier sin reducir el botón. Describir las acciones sin texto; usar null junto a una etiqueta equivalente. Revisar contraste en los tres temas claros y oscuros.
+
+1. Reutilizar el identificador si existe. Para uno nuevo fijar el commit y revisar LICENSE. Tomar solo `assets/regular/<nombre>.svg` para acciones o `assets/duotone/<nombre>-duotone.svg` para símbolos representativos.
+2. Usar `ic_ph_<nombre_con_guiones_bajos>_<variante>.xml`. Para estos SVG de relleno currentColor copiar cada d a pathData en orden, opacity a fillAlpha (0.2 en el fondo Duotone), viewport 256 por 256, tamaño intrínseco 24 dp. El relleno negro es una máscara: el tinte SrcIn conserva el alfa. No descartar transformaciones ni trazos si un SVG futuro usa otros atributos.
+3. Registrar en DomesticIcons y en la tabla. Comparar geometría, capas, tamaño y contraste con el original. Ejecutar verifyStringEncoding, verifyIconography, check y las pruebas instrumentadas.
+
+## Transición ICO02 e ICO03
+
+Excepciones actuales: CalendarScreen.kt, CalendarSettingsScreen.kt, RecipeCard.kt, ContactsScreen.kt, DishesScreen.kt, EconomyHistoryScreen.kt, EconomyMovementScreens.kt, EconomyScreen.kt, EconomySettingsScreens.kt, SettingsScreen.kt, ShoppingScreen.kt, SyncScreen.kt, TasksScreen.kt, TripsScreen.kt, WeeklyMenuScreen.kt. Se mantiene material-icons-extended mientras queden consumidores. No iniciar ICO02 hasta la aprobación visual del usuario.
+
+app/iconography.gradle.kts compara por ruta, símbolo y cantidad los usos e importaciones de Material y las llamadas a Icon con app/iconography-baseline.txt. Rechaza alias Material, excepciones en Inicio y recursos ic_ph_ fuera del catálogo. Al migrar un archivo reducir o retirar solo sus filas; no regenerar las excepciones para admitir usos nuevos. La tarea verifyIconography forma parte de check. Es un análisis léxico, no sustituye la revisión de recursos externos ni cambios de contexto con idéntico recuento.

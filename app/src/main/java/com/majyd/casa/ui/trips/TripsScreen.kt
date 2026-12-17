@@ -546,7 +546,10 @@ private fun TripEditorScreen(
                         DateChoice("Ida", start, { start = it; error = if (end != null && end!! < it) "La vuelta no puede ser anterior a la ida" else null }, { start = null; error = null }, Modifier.weight(1f))
                         DateChoice("Vuelta", end, { end = it; error = if (start != null && it < start!!) "La vuelta no puede ser anterior a la ida" else null }, { end = null; error = null }, Modifier.weight(1f))
                     }
-                    if (start != null && end != null && end!! >= start!!) Text("Duración: ${end!! - start!! + 1} días", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    if (start != null && end != null && end!! >= start!!) {
+                        val durationDays = end!! - start!! + 1
+                        Text("Duración: $durationDays ${if (durationDays == 1L) "día" else "días"}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
                     error?.takeIf { it.contains("fecha") || it.contains("vuelta") }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     Text("Puedes decidir las fechas más adelante.", style = MaterialTheme.typography.bodySmall)
                 }

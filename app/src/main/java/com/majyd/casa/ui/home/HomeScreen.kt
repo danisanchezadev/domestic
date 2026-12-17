@@ -31,21 +31,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.RestaurantMenu
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -75,6 +62,8 @@ import com.majyd.casa.data.model.AppPreferences
 import com.majyd.casa.data.model.ColorTheme
 import com.majyd.casa.data.model.EconomyCalculations
 import com.majyd.casa.R
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import com.majyd.casa.ui.navigation.AppDestination
 import com.majyd.casa.ui.navigation.toDestination
 import java.text.NumberFormat
@@ -132,6 +121,16 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val summary by viewModel.state.collectAsStateWithLifecycle()
+    HomeContent(preferences, summary, onNavigate) { viewModel.synchronizeNow() }
+}
+
+@Composable
+internal fun HomeContent(
+    preferences: AppPreferences,
+    summary: HomeSummaryState,
+    onNavigate: (String) -> Unit,
+    onSyncRequest: () -> Unit,
+) {
     val palette = homePalette(preferences.colorTheme, MaterialTheme.colorScheme.background.luminance() < 0.5f)
     var syncing by remember { mutableStateOf(false) }
     var syncRequested by remember { mutableStateOf(false) }
@@ -179,10 +178,11 @@ fun HomeScreen(
         HomeHeader(
             homeName = preferences.homeName,
             theme = preferences.colorTheme,
-            palette = palette,
+            // Header artwork remains light even when the rest of Home is dark.
+            palette = homePalette(preferences.colorTheme, dark = false),
             syncing = syncing,
             feedback = syncFeedback,
-            onSync = { syncRequested = true; syncFeedback = null; syncing = true; viewModel.synchronizeNow() },
+            onSync = { syncRequested = true; syncFeedback = null; syncing = true; onSyncRequest() },
             onSettings = { onNavigate(AppDestination.Settings.route) },
         )
         TodayPanel(summary, palette, onMenu = { onNavigate(AppDestination.WeeklyMenu.route) })
@@ -222,16 +222,16 @@ private fun HomeHeader(homeName: String, theme: ColorTheme, palette: HomePalette
             contentScale = ContentScale.Crop,
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Filled.Home, contentDescription = "Hogar", tint = headerInk, modifier = Modifier.size(42.dp))
+            DomesticIcon(AppDestination.Home.icon, contentDescription = "Hogar", tint = headerInk, modifier = Modifier.size(42.dp))
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(homeName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = headerInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("Domestic", style = MaterialTheme.typography.titleMedium, color = headerInk)
             }
             IconButton(onClick = onSync, enabled = !syncing) {
                 val rotation = if (syncing) rememberInfiniteTransition(label = "sync").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "rotation").value else 0f
-                Icon(Icons.Filled.Sync, contentDescription = if (syncing) "Sincronizando" else "Sincronizar", tint = headerInk, modifier = Modifier.size(30.dp).rotate(rotation))
+                DomesticIcon(AppDestination.Sync.icon, contentDescription = if (syncing) "Sincronizando" else "Sincronizar", tint = headerInk, modifier = Modifier.size(30.dp).rotate(rotation))
             }
-            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Ajustes", tint = headerInk, modifier = Modifier.size(30.dp)) }
+            IconButton(onClick = onSettings) { DomesticIcon(AppDestination.Settings.icon, contentDescription = "Ajustes", tint = headerInk, modifier = Modifier.size(30.dp)) }
         }
         if (feedback != null) {
             Text(
@@ -264,7 +264,7 @@ private fun TodayPanel(summary: HomeSummaryState, palette: HomePalette, modifier
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.CalendarMonth, contentDescription = "Fecha actual", tint = palette.accent, modifier = Modifier.size(36.dp))
+                DomesticIcon(AppDestination.Calendar.icon, contentDescription = "Fecha actual", tint = palette.accent, modifier = Modifier.size(36.dp))
                 Text(
                     formatHomeDate(summary.today),
                     Modifier.weight(1f).padding(start = 12.dp),
@@ -273,14 +273,14 @@ private fun TodayPanel(summary: HomeSummaryState, palette: HomePalette, modifier
                     textAlign = TextAlign.Center,
                 )
             }
-            MealCard("Comida", summary.lunch, Icons.Filled.Restaurant, palette, onMenu)
-            MealCard("Cena", summary.dinner, Icons.Filled.DarkMode, palette, onMenu)
+            MealCard("Comida", summary.lunch, DomesticIcons.Lunch, palette, onMenu)
+            MealCard("Cena", summary.dinner, DomesticIcons.Dinner, palette, onMenu)
         }
     }
 }
 
 @Composable
-private fun MealCard(label: String, meal: HomeMenuSlot?, icon: androidx.compose.ui.graphics.vector.ImageVector, palette: HomePalette, onClick: () -> Unit) {
+private fun MealCard(label: String, meal: HomeMenuSlot?, icon: DomesticIcons, palette: HomePalette, onClick: () -> Unit) {
     val tint = if (label == "Cena") palette.secondary else palette.accent
     val container = if (label == "Cena") palette.secondarySoft else palette.accentSoft
     Card(
@@ -295,7 +295,7 @@ private fun MealCard(label: String, meal: HomeMenuSlot?, icon: androidx.compose.
             Box(Modifier.fillMaxHeight().width(8.dp).background(tint))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(28.dp))
+                    DomesticIcon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(28.dp))
                     Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                 }
                 Text(meal?.title ?: "Sin planificar", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -316,13 +316,13 @@ private fun MealCard(label: String, meal: HomeMenuSlot?, icon: androidx.compose.
 @Composable
 private fun PendingPanel(summary: HomeSummaryState, palette: HomePalette, configuredOrder: List<AppDestination>, onNavigate: (String) -> Unit) {
     val cards = listOf(
-        PendingItem(AppDestination.Shopping, "Compra", summary.pendingShopping, Icons.Filled.ShoppingCart, palette.accent, palette.accentSoft),
-        PendingItem(AppDestination.Tasks, "Tareas", summary.pendingTasks, Icons.Filled.TaskAlt, palette.accent, palette.accentMuted),
-        PendingItem(AppDestination.Calendar, "Agenda", summary.upcomingEvents, Icons.Filled.CalendarMonth, palette.secondary, palette.secondarySoft),
+        PendingItem(AppDestination.Shopping, "Compra", summary.pendingShopping, palette.accent, palette.accentSoft),
+        PendingItem(AppDestination.Tasks, "Tareas", summary.pendingTasks, palette.accent, palette.accentMuted),
+        PendingItem(AppDestination.Calendar, "Agenda", summary.upcomingEvents, palette.secondary, palette.secondarySoft),
     ).filter { it.destination in configuredOrder }.sortedBy { configuredOrder.indexOf(it.destination) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         cards.forEach { card ->
-            PendingCard(card.title, card.count, card.icon, card.tint, card.countBackground, Modifier.weight(1f)) {
+            PendingCard(card.title, card.count, card.destination.icon, card.tint, card.countBackground, Modifier.weight(1f)) {
                 onNavigate(card.destination.route)
             }
         }
@@ -333,16 +333,15 @@ private data class PendingItem(
     val destination: AppDestination,
     val title: String,
     val count: Int,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val tint: Color,
     val countBackground: Color,
 )
 
 @Composable
-private fun PendingCard(title: String, count: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, countBackground: Color, modifier: Modifier, onClick: () -> Unit) {
+private fun PendingCard(title: String, count: Int, icon: DomesticIcons, tint: Color, countBackground: Color, modifier: Modifier, onClick: () -> Unit) {
     Card(onClick = onClick, modifier = modifier.height(108.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, tint.copy(alpha = 0.3f)), elevation = CardDefaults.cardElevation(2.dp)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(56.dp))
+            DomesticIcon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(56.dp))
             if (count > 0) {
                 Box(
                     Modifier
@@ -366,12 +365,12 @@ private fun EconomyHomeCard(economy: HomeEconomyState, palette: HomePalette, onC
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Box(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "Economía", tint = MaterialTheme.colorScheme.primary)
+                DomesticIcon(AppDestination.Economy.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text("Economía del mes", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 Text("Ver detalle", color = palette.accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = palette.accent)
+                DomesticIcon(DomesticIcons.ChevronRight, contentDescription = null, tint = palette.accent)
             }
             }
             val trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
@@ -404,7 +403,7 @@ private fun MoneyInline(label: String, cents: Long, color: Color) {
 private fun CompactAccessCard(destination: AppDestination, palette: HomePalette, onClick: () -> Unit) {
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = palette.surface), border = BorderStroke(1.dp, palette.border)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(destination.icon, contentDescription = destination.title, tint = MaterialTheme.colorScheme.primary)
+            DomesticIcon(destination.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text("Abrir ${destination.title}", Modifier.padding(start = 10.dp), fontWeight = FontWeight.Bold)
         }
     }
@@ -432,7 +431,7 @@ private fun FunctionCard(destination: AppDestination, palette: HomePalette, modi
     Card(onClick = onClick, modifier = modifier.height(76.dp), colors = CardDefaults.cardColors(containerColor = palette.surface), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, palette.border.copy(alpha = 0.7f)), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
         Row(Modifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(destinationTint(destination, palette)), contentAlignment = Alignment.Center) {
-                Icon(destination.icon, contentDescription = destination.title, tint = destinationIconTint(destination, palette), modifier = Modifier.size(23.dp))
+                DomesticIcon(destination.icon, contentDescription = null, tint = destinationIconTint(destination, palette), modifier = Modifier.size(23.dp))
             }
             Text(destination.title, Modifier.padding(start = 5.dp).weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

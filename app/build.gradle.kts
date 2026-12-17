@@ -60,8 +60,10 @@ val verifyStringEncoding = tasks.register("verifyStringEncoding") {
     }
 }
 
+apply(from = "iconography.gradle.kts")
+
 tasks.named("check") {
-    dependsOn(verifyStringEncoding)
+    dependsOn(verifyStringEncoding, "verifyIconography")
 }
 
 android {
