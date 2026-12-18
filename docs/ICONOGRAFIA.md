@@ -69,9 +69,9 @@ Usar LocalContentColor o la paleta activa. En Inicio se mantienen HomePalette y 
 2. Usar `ic_ph_<nombre_con_guiones_bajos>_<variante>.xml`. Para estos SVG de relleno currentColor copiar cada d a pathData en orden, opacity a fillAlpha (0.2 en el fondo Duotone), viewport 256 por 256, tamaño intrínseco 24 dp. El relleno negro es una máscara: el tinte SrcIn conserva el alfa. No descartar transformaciones ni trazos si un SVG futuro usa otros atributos.
 3. Registrar en DomesticIcons y en la tabla. Comparar geometría, capas, tamaño y contraste con el original. Ejecutar verifyStringEncoding, verifyIconography, check y las pruebas instrumentadas.
 
-## Estado tras ICO02
+## Estado tras ICO03
 
-Migrados los 15 archivos de Compra, Tareas, Agenda, Recetario, Menú, Economía, Contactos, Viajes, Ajustes y Sincronización, incluida RecipeCard. Línea base sin excepciones (antes: 192 entradas). Se conservan el control de Gradle y las dependencias para ICO03. No iniciar esa fase sin autorización.
+Migrados los 15 archivos de ICO02. Se retiraron la línea base y material-icons-extended. No se admiten nuevas excepciones. Material 3 permanece para componentes y temas.
 
 El catálogo contiene 49 identificadores y 48 vectores. La versión fijada no incluye image-plus: AttachImage usa camera-plus tanto para cámara como para galería cuando un botón abre la selección de origen. Camera sigue reservado para la acción de hacer una foto. Back y los dos chevrones horizontales se reflejan en RTL. Se mantienen los indicadores internos de Material 3, los gráficos, los signos de importes, las viñetas de texto, las imágenes y los recursos de Android.
 
@@ -79,4 +79,35 @@ Las flechas de mes de Agenda y Movimientos usan ChevronLeft y ChevronRight. Ajus
 
 Reutilizaciones: Tasks para preparación de viaje, Trips para equipaje, Map para itinerario, Calendar para fechas, Location para lugares, People para comensales y participantes, Lunch para platos sin foto, Household para gestión del hogar y Home para su nombre. Los controles de despliegue de Tareas usan Expand y Collapse; el catálogo de Viajes usa Add y Remove. El control de guardar categoría usa Save, aunque antes mostraba un signo de suma.
 
-app/iconography.gradle.kts compara por ruta, símbolo y cantidad los usos e importaciones de Material y las llamadas a Icon con app/iconography-baseline.txt. Rechaza alias Material, excepciones en Inicio y recursos ic_ph_ fuera del catálogo. Al migrar un archivo reducir o retirar solo sus filas; no regenerar las excepciones para admitir usos nuevos. La tarea verifyIconography forma parte de check. Es un análisis léxico, no sustituye la revisión de recursos externos ni cambios de contexto con idéntico recuento.
+## Uso obligatorio
+
+En todos los módulos, incluido Viajes, consultar primero la tabla. Si no existe un identificador apropiado, seguir el procedimiento de incorporación anterior y actualizar la tabla. Preferir Duotone en módulos y Regular en acciones. Conservar tamaño, contraste, descripción, estados y área táctil. Usar roles del tema o colores semánticos y comprobar verde, morado y ultramar en claro y oscuro.
+
+Ejemplo válido para un componente reutilizable:
+
+```kotlin
+@Composable
+fun Action(icon: DomesticIcons, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        DomesticIcon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
+    }
+}
+// En un botón que ya contiene el texto equivalente:
+DomesticIcon(DomesticIcons.Add, contentDescription = null)
+```
+
+Ejemplos prohibidos fuera del sistema:
+
+```kotlin
+Icon(Icons.Default.Add, contentDescription = "Añadir")
+Icon(painterResource(R.drawable.ic_ph_plus_regular), "Añadir")
+Text("＋") // Como sustituto de un control de añadir
+```
+
+La prohibición de emojis, símbolos decorativos y otras familias como controles no afecta a texto legítimo, fotos, fondos, ilustraciones de cabecera, imágenes de recetas, logotipos ni contenido del usuario. Mantener indicadores nativos de Material 3 y recursos exigidos por Android.
+
+## Protección
+
+Ejecutar `gradlew verifyIconography verifyStringEncoding`. El control se ejecuta en preBuild y check. Incluye testIconographyPolicy con casos positivos y negativos en memoria. Analiza Kotlin y Java bajo app/src, incluidos tests y variantes, y referencias de recursos XML. Distingue comentarios y literales del código de las plantillas Kotlin. Solo DomesticIcon.kt puede renderizar con Icon y solo DomesticIcons.kt puede asociar ic_ph_*. Se comprueban las dependencias directas de las configuraciones de app, sin excluir transitivas.
+
+Mantener la forma Nombre(R.drawable.ic_ph_nombre_variante) en el enum. El control admite recursos compartidos; exige vector base, nombres coherentes, trazados, capas Duotone, reflejo RTL de controles direccionales y licencia. Al añadir otra flecha direccional incluirla en directional y en la prueba RTL. Ejecutar connectedDebugAndroidTest para comprobar la carga real. La revisión humana sigue siendo necesaria para semántica, contraste, accesibilidad y usos indirectos que no se deducen léxicamente.

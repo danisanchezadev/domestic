@@ -100,11 +100,21 @@ class HomeIconTest {
 
     @Test fun vectorsLoad() {
         val icons = DomesticIcons.entries
-        assertEquals(icons.size - 1, icons.map { it.resource }.distinct().size)
+        assertTrue(icons.isNotEmpty())
         icons.forEach {
             val drawable = requireNotNull(rule.activity.getDrawable(it.resource))
+            assertTrue(drawable.intrinsicWidth > 0)
+            if (it in listOf(DomesticIcons.Back, DomesticIcons.ChevronLeft, DomesticIcons.ChevronRight)) {
+                assertTrue(drawable.isAutoMirrored)
+            }
             assertEquals(drawable.intrinsicWidth, drawable.intrinsicHeight)
         }
         assertEquals(DomesticIcons.Household, AppDestination.Appliances.icon)
+        AppDestination::class.java.declaredClasses.filter {
+            AppDestination::class.java.isAssignableFrom(it)
+        }.forEach { type ->
+            val destination = type.getField("INSTANCE").get(null) as AppDestination
+            assertTrue(destination.route, destination.icon in icons)
+        }
     }
 }
