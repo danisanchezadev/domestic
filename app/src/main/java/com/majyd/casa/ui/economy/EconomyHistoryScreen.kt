@@ -119,10 +119,10 @@ internal fun EconomyHistoryScreen(
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        EconomySummaryRow("Ingresos", income, Color(0xFF3B7A4A))
-                        EconomySummaryRow("Gastos", expense, Color(0xFFC44646))
-                        EconomySummaryRow("Inversiones", investment, Color(0xFF8E55B8))
-                        EconomySummaryRow("Ahorro", savings, if (savings >= 0) Color(0xFF3B7A4A) else Color(0xFFC44646))
+                        EconomySummaryRow("Ingresos", income, finance.income)
+                        EconomySummaryRow("Gastos", expense, finance.expense)
+                        EconomySummaryRow("Inversiones", investment, finance.investment)
+                        EconomySummaryRow("Ahorro", savings, if (savings >= 0) finance.income else finance.expense)
                     }
                 }
             }
@@ -198,7 +198,7 @@ private fun MonthlyEconomyTable(groups: Map<YearMonth, List<EconomyMovement>>) {
                 TableCell(compactAmount(income), 132.dp, textAlign = TextAlign.End)
                 TableCell(compactAmount(expense), 132.dp, textAlign = TextAlign.End)
                 TableCell(compactAmount(investment), 132.dp, textAlign = TextAlign.End)
-                TableCell(compactAmount(savings), 132.dp, color = when { savings > 0L -> Color(0xFF1976FF); savings < 0L -> Color(0xFFC44646); else -> MaterialTheme.colorScheme.onSurface }, textAlign = TextAlign.End)
+                TableCell(compactAmount(savings), 132.dp, color = when { savings > 0L -> finance.savings; savings < 0L -> finance.expense; else -> MaterialTheme.colorScheme.onSurface }, textAlign = TextAlign.End)
             }
         }
         Row(Modifier.width(620.dp)) {
@@ -206,7 +206,7 @@ private fun MonthlyEconomyTable(groups: Map<YearMonth, List<EconomyMovement>>) {
             TableCell(compactAmount(totalIncome), 132.dp, true, TextAlign.End)
             TableCell(compactAmount(totalExpense), 132.dp, true, TextAlign.End)
             TableCell(compactAmount(totalInvestment), 132.dp, true, TextAlign.End)
-            TableCell(compactAmount(totalSavings), 132.dp, true, TextAlign.End, when { totalSavings > 0L -> Color(0xFF1976FF); totalSavings < 0L -> Color(0xFFC44646); else -> MaterialTheme.colorScheme.onSurface })
+            TableCell(compactAmount(totalSavings), 132.dp, true, TextAlign.End, when { totalSavings > 0L -> finance.savings; totalSavings < 0L -> finance.expense; else -> MaterialTheme.colorScheme.onSurface })
         }
     }
 }
@@ -245,31 +245,33 @@ private fun MonthlySavingsChart(groups: Map<YearMonth, List<EconomyMovement>>, t
     fun fractionFor(value: Long): Float = (baselineFraction - value.toDouble() / totalRange).toFloat().coerceIn(0f, 1f)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ReferenceLegend("0", Color.Gray)
-            if (target == minimum && target != 0L) ReferenceLegend("Objetivo/mínimo ${EconomyViewModel.formatCents(target)}", Color(0xFF244C35))
+            ReferenceLegend("0", MaterialTheme.colorScheme.onSurfaceVariant)
+            if (target == minimum && target != 0L) ReferenceLegend("Objetivo/mínimo ${EconomyViewModel.formatCents(target)}", finance.goal)
             else {
-                if (target != 0L) ReferenceLegend("Objetivo ${EconomyViewModel.formatCents(target)}", Color(0xFF244C35))
-                if (minimum != 0L) ReferenceLegend("Mínimo ${EconomyViewModel.formatCents(minimum)}", Color(0xFFD39A2C))
+                if (target != 0L) ReferenceLegend("Objetivo ${EconomyViewModel.formatCents(target)}", finance.goal)
+                if (minimum != 0L) ReferenceLegend("Mínimo ${EconomyViewModel.formatCents(minimum)}", finance.minimum)
             }
         }
         Row(Modifier.fillMaxWidth()) {
             Box(Modifier.weight(1f).horizontalScroll(scrollState)) {
                 Column(Modifier.width(plotWidth)) {
+                val tones = finance
+                val axis = MaterialTheme.colorScheme.onSurfaceVariant
                 Canvas(Modifier.width(plotWidth).height(plotHeight)) {
                     val baseline = size.height * baselineFraction.toFloat()
                     val slot = size.width / groups.size.coerceAtLeast(1)
                     val barWidth = (slot * 0.55f).coerceAtLeast(8f)
                     fun yFor(value: Long): Float = size.height * fractionFor(value)
-                    drawLine(Color.Gray, androidx.compose.ui.geometry.Offset(0f, baseline), androidx.compose.ui.geometry.Offset(size.width, baseline), 2f)
-                    if (target != 0L) drawLine(Color(0xFF244C35), androidx.compose.ui.geometry.Offset(0f, yFor(target)), androidx.compose.ui.geometry.Offset(size.width, yFor(target)), 2f)
-                    if (minimum != 0L && minimum != target) drawLine(Color(0xFFD39A2C), androidx.compose.ui.geometry.Offset(0f, yFor(minimum)), androidx.compose.ui.geometry.Offset(size.width, yFor(minimum)), 2f)
+                    drawLine(axis, androidx.compose.ui.geometry.Offset(0f, baseline), androidx.compose.ui.geometry.Offset(size.width, baseline), 2f)
+                    if (target != 0L) drawLine(tones.goal, androidx.compose.ui.geometry.Offset(0f, yFor(target)), androidx.compose.ui.geometry.Offset(size.width, yFor(target)), 2f)
+                    if (minimum != 0L && minimum != target) drawLine(tones.minimum, androidx.compose.ui.geometry.Offset(0f, yFor(minimum)), androidx.compose.ui.geometry.Offset(size.width, yFor(minimum)), 2f)
                     groups.entries.forEachIndexed { index, entry ->
                         if (entry.key > YearMonth.now() && entry.value.isEmpty()) return@forEachIndexed
                         val amount = monthlySavings(entry.value)
                         val barHeight = size.height * kotlin.math.abs(amount.toDouble() / totalRange).toFloat()
                         val x = slot * index + (slot - barWidth) / 2f
                         val top = if (amount >= 0) baseline - barHeight else baseline
-                        drawRect(if (amount >= 0) Color(0xFFB33A3A) else Color.Black, androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Size(barWidth, barHeight))
+                        drawRect(if (amount >= 0) tones.expense else axis, androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Size(barWidth, barHeight))
                     }
                 }
                 Row(Modifier.width(plotWidth)) {
@@ -390,6 +392,7 @@ private fun CategoryExpenseChart(
             Text("Comparativa de gastos", fontWeight = FontWeight.ExtraBold)
             Row(Modifier.fillMaxWidth().horizontalScroll(scrollState)) {
                 Column(Modifier.width(chartWidth)) {
+                    val tones = finance
                     Canvas(Modifier.width(chartWidth).height(chartHeight)) {
                         val slot = size.width / expenseByCategory.size.coerceAtLeast(1)
                         val barWidth = (slot * 0.58f).coerceAtLeast(22f)
@@ -398,7 +401,7 @@ private fun CategoryExpenseChart(
                             val x = slot * index + (slot - barWidth) / 2f
                             val top = size.height - height
                             drawRoundRect(
-                                color = Color(0xFFC44646),
+                                color = tones.expense,
                                 topLeft = androidx.compose.ui.geometry.Offset(x, top),
                                 size = androidx.compose.ui.geometry.Size(barWidth, height),
                                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(14f, 14f),

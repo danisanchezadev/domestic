@@ -297,7 +297,7 @@ fun ShoppingScreen(
                             viewModel.deleteCatalogItem(suggestion.displayName)
                             editingCatalogItem = null
                         },
-                    ) { Text("Eliminar", color = Color(0xFFD32F2F)) }
+                    ) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
                     TextButton(onClick = { editingCatalogItem = null }) { Text("Cancelar") }
                 }
             },
@@ -331,7 +331,7 @@ private fun ShoppingItem(product: ShoppingProduct, onDelete: () -> Unit) {
                 Text(product.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimary)
                 if (product.purchased) Text("Comprado", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimary)
             }
-            CompactDeleteButton(onClick = onDelete)
+            CompactDeleteButton(onClick = onDelete, tint = MaterialTheme.colorScheme.errorContainer)
         }
         product.imageBase64?.let { encoded ->
             decodeBase64Image(encoded)?.let { bitmap ->
@@ -352,6 +352,7 @@ private fun ShoppingItem(product: ShoppingProduct, onDelete: () -> Unit) {
 @Composable
 private fun CompactDeleteButton(
     contentDescription: String = "Eliminar",
+    tint: Color = MaterialTheme.colorScheme.error,
     onClick: () -> Unit,
 ) {
     Box(
@@ -363,7 +364,7 @@ private fun CompactDeleteButton(
         DomesticIcon(
             DomesticIcons.Delete,
             contentDescription = contentDescription,
-            tint = Color(0xFFD32F2F),
+            tint = tint,
             modifier = Modifier.size(24.dp),
         )
     }

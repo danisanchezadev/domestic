@@ -168,7 +168,7 @@ private fun ContactFormDialog(form: ContactForm, categories: List<ContactCategor
         confirmButton = { Button(onClick = onSave, enabled = form.name.isNotBlank() && form.phone.isNotBlank()) { Text("Guardar") } },
         dismissButton = {
             Row {
-                if (onDelete != null) TextButton(onClick = { confirmDelete = true }) { Text("Eliminar", color = androidx.compose.ui.graphics.Color(0xFFD32F2F)) }
+                if (onDelete != null) TextButton(onClick = { confirmDelete = true }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = onDismiss) { Text("Cancelar") }
             }
         },
@@ -178,7 +178,7 @@ private fun ContactFormDialog(form: ContactForm, categories: List<ContactCategor
             onDismissRequest = { confirmDelete = false },
             title = { Text("Eliminar contacto") },
             text = { Text("Se eliminara este telefono de la lista. Quieres continuar?") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete?.invoke() }) { Text("Eliminar", color = androidx.compose.ui.graphics.Color(0xFFD32F2F)) } },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete?.invoke() }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
         )
     }

@@ -16,6 +16,8 @@ import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -94,7 +96,7 @@ fun CalendarScreen(
             containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
-                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             DomesticIcon(DomesticIcons.Back, contentDescription = "Volver", tint = MaterialTheme.colorScheme.onSurface)
@@ -130,7 +132,7 @@ fun CalendarScreen(
                     NextEventCard(occurrence = occurrence, onClick = { selectedOccurrence = occurrence })
                 }
                 item {
-                    FilledTonalButton(
+                    Button(
                         onClick = { viewModel.newEvent(); draftOpen = true },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -213,7 +215,7 @@ private fun NextEventCard(
     occurrence: com.majyd.casa.data.model.CalendarOccurrence,
     onClick: () -> Unit,
 ) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color(0xFFFFF8EE).copy(alpha = 0.94f))) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Próximo evento", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             Text(occurrence.source.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -233,7 +235,7 @@ private fun CalendarDayDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFFFFF8EE),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         title = { Text("${date.dayOfMonth} de ${spanishMonth(date.month.value)}", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold) },
         text = {
             if (occurrences.isEmpty()) {
@@ -241,7 +243,7 @@ private fun CalendarDayDialog(
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(occurrences) { occurrence ->
-                        Card(onClick = { onOpen(occurrence) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color(0xFFFFF8EE))) {
+                        Card(onClick = { onOpen(occurrence) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(occurrence.source.title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                                 Text(if (occurrence.source.allDay) "Todo el día" else formatOccurrenceTime(occurrence), fontWeight = FontWeight.Bold)
@@ -277,13 +279,13 @@ private fun CalendarDraftDialog(
             androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
                 Image(painterResource(R.drawable.agenda_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (state.draft.eventId == null) "Nuevo evento" else "Editar evento", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (state.draft.eventId == null) "Nuevo evento" else "Editar evento", Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                     FilledTonalButton(onClick = onDismiss) { Text("Volver", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) }
                 }
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item {
-                        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        state.error?.let { Text(it, Modifier.background(MaterialTheme.colorScheme.surface), color = MaterialTheme.colorScheme.error) }
                         CalendarDraftCard(
                             draft = state.draft,
                             onTitleChange = viewModel::updateTitle,
@@ -322,7 +324,7 @@ private fun CalendarEventDetailDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFFFFF8EE),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         title = { Text(occurrence.source.title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -353,16 +355,17 @@ private fun CalendarMonthCard(
     onLongPressDate: (LocalDate) -> Unit,
 ) {
     val first = state.displayedMonth.atDay(1)
+    val today = LocalDate.now()
     val gridStart = first.minusDays((first.dayOfWeek.value - DayOfWeek.MONDAY.value).toLong())
     Card(
         shape = RoundedCornerShape(24.dp),
-        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color(0xFFFFF8EE).copy(alpha = 0.92f)),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onPrevious) { DomesticIcon(DomesticIcons.ChevronLeft, "Mes anterior") }
-                Text("${spanishMonth(state.displayedMonth.month.value)} ${state.displayedMonth.year}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                TextButton(onClick = onNext) { DomesticIcon(DomesticIcons.ChevronRight, "Mes siguiente") }
+                IconButton(onClick = onPrevious) { DomesticIcon(DomesticIcons.ChevronLeft, "Mes anterior") }
+                Text("${spanishMonth(state.displayedMonth.month.value)} ${state.displayedMonth.year}", Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                IconButton(onClick = onNext) { DomesticIcon(DomesticIcons.ChevronRight, "Mes siguiente") }
             }
             Row(Modifier.fillMaxWidth()) {
                 listOf("L", "M", "X", "J", "V", "S", "D").forEach { Text(it, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold) }
@@ -377,11 +380,14 @@ private fun CalendarMonthCard(
                         Column(
                             Modifier
                                 .weight(1f)
-                                .padding(2.dp)
+                                .heightIn(min = 48.dp)
+                                .then(if (date == today || selected) Modifier.border(
+                                    if (selected) 2.dp else 1.dp, MaterialTheme.colorScheme.primary,
+                                ) else Modifier)
                                 .background(
                                     when {
                                         count > 0 -> MaterialTheme.colorScheme.errorContainer
-                                        selected -> MaterialTheme.colorScheme.primaryContainer
+                                        selected -> MaterialTheme.colorScheme.primary
                                         else -> androidx.compose.ui.graphics.Color.Transparent
                                     },
                                 )
@@ -392,8 +398,8 @@ private fun CalendarMonthCard(
                                 .padding(vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(date.dayOfMonth.toString(), color = if (count > 0) MaterialTheme.colorScheme.onErrorContainer else if (inMonth) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, fontWeight = FontWeight.Bold)
-                            Text(if (count == 0) " " else "$count", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            Text(date.dayOfMonth.toString(), color = if (count > 0) MaterialTheme.colorScheme.onErrorContainer else if (selected) MaterialTheme.colorScheme.onPrimary else if (inMonth) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text(if (count == 0) " " else "$count", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -411,7 +417,7 @@ private fun spanishMonth(month: Int): String = listOf(
 @Composable
 private fun CalendarParticipantFilters(state: CalendarUiState, onToggle: (String) -> Unit, onClear: () -> Unit) {
     if (state.household.people.isEmpty()) return
-    Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color(0xFFFFF8EE).copy(alpha = 0.84f)), shape = RoundedCornerShape(22.dp)) {
+    Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)), shape = RoundedCornerShape(22.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Filtrar por persona", fontWeight = FontWeight.SemiBold)
@@ -447,7 +453,7 @@ private fun CalendarDraftCard(
     onRecurrenceUntilChange: (String) -> Unit,
     onRecurrenceCustomUnitChange: (String) -> Unit,
 ) {
-    Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color(0xFFFFF8EE).copy(alpha = 0.90f)), shape = RoundedCornerShape(22.dp)) {
+    Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)), shape = RoundedCornerShape(22.dp)) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Nuevo evento", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
             OutlinedTextField(

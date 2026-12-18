@@ -138,14 +138,14 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
     val balance = totals.liquidityCents
     val isFutureMonth = isFutureEconomyMonth(month, YearMonth.from(today))
     val daysRemaining = month.lengthOfMonth() - today.dayOfMonth + 1
-    val status = when { balance >= state.target.targetCents -> Color(0xFF3B7A4A); balance >= state.target.minimumCents -> Color(0xFFD39A2C); balance >= 0L -> Color(0xFFD66A24); else -> Color(0xFFC44646) }
+    val status = when { balance >= state.target.targetCents -> finance.income; balance >= state.target.minimumCents -> finance.minimum; balance >= 0L -> finance.warning; else -> finance.expense }
     Scaffold(
         containerColor = Color.Transparent,
         topBar = { TopAppBar(title = { Text("Economía", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp) }, navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } }, actions = { IconButton(onClick = { showSettings = true }) { DomesticIcon(DomesticIcons.Settings, "Ajustes") } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) },
     ) { padding ->
         EconomyBackground {
             LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = { selectedMonth = selectedMonth.minusMonths(1) }) { DomesticIcon(DomesticIcons.ChevronLeft, "Mes anterior") }; Text(EconomyViewModel.formatMonth(month), Modifier.clickable { showPeriodPicker = true }.padding(horizontal = 12.dp), fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis); IconButton(onClick = { selectedMonth = selectedMonth.plusMonths(1) }) { DomesticIcon(DomesticIcons.ChevronRight, "Mes siguiente") } } }
+            item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = { selectedMonth = selectedMonth.minusMonths(1) }) { DomesticIcon(DomesticIcons.ChevronLeft, "Mes anterior") }; Text(EconomyViewModel.formatMonth(month), Modifier.weight(1f, fill = false).clickable { showPeriodPicker = true }.padding(horizontal = 12.dp), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center); IconButton(onClick = { selectedMonth = selectedMonth.plusMonths(1) }) { DomesticIcon(DomesticIcons.ChevronRight, "Mes siguiente") } } }
             item { if (isFutureMonth) EconomyFutureSummary(month) else EconomyMonthlySummary(month, balance, income, expense, investment, status, movementsLoaded) }
             if (movementsLoaded && !isFutureMonth) {
                 item { Text("Margen hasta el objetivo: ${EconomyViewModel.formatCents(balance - state.target.targetCents)}", Modifier.fillMaxWidth(), fontWeight = FontWeight.Bold, color = status) }
@@ -182,20 +182,23 @@ internal fun isFutureEconomyMonth(selected: YearMonth, current: YearMonth): Bool
 private fun EconomyLiquidityBar(income: Long, balance: Long, target: Long, minimum: Long, status: Color, onHelp: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val tones = finance
             Canvas(Modifier.weight(1f).height(42.dp)) {
                 val safeIncome = income.coerceAtLeast(1L).toFloat()
                 val positiveScale = (balance.coerceAtLeast(0L).toFloat() / safeIncome).coerceIn(0f, 1f)
                 val negativeScale = EconomyCalculations.negativeLiquidityScale(balance)
                 if (balance >= 0L) {
-                    drawRoundRect(Color(0xFFE3E8E2), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f, 12f))
+                    drawRoundRect(tones.track, cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f, 12f))
                     drawRoundRect(status, size = androidx.compose.ui.geometry.Size(size.width * positiveScale, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f, 12f))
                     val targetX = (target.coerceIn(0L, income).toFloat() / safeIncome) * size.width
                     val minimumX = (minimum.coerceIn(0L, income).toFloat() / safeIncome) * size.width
-                    drawLine(Color(0xFF244C35), androidx.compose.ui.geometry.Offset(targetX, 0f), androidx.compose.ui.geometry.Offset(targetX, size.height), strokeWidth = 4f)
-                    drawLine(Color(0xFFD39A2C), androidx.compose.ui.geometry.Offset(minimumX, 0f), androidx.compose.ui.geometry.Offset(minimumX, size.height), strokeWidth = 4f)
+                    drawLine(tones.track, androidx.compose.ui.geometry.Offset(targetX, 0f), androidx.compose.ui.geometry.Offset(targetX, size.height), strokeWidth = 9f)
+                    drawLine(tones.goal, androidx.compose.ui.geometry.Offset(targetX, 0f), androidx.compose.ui.geometry.Offset(targetX, size.height), strokeWidth = 4f)
+                    drawLine(tones.track, androidx.compose.ui.geometry.Offset(minimumX, 0f), androidx.compose.ui.geometry.Offset(minimumX, size.height), strokeWidth = 9f)
+                    drawLine(tones.minimum, androidx.compose.ui.geometry.Offset(minimumX, 0f), androidx.compose.ui.geometry.Offset(minimumX, size.height), strokeWidth = 4f)
                 } else {
                     drawRoundRect(Color.Black, cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f, 12f))
-                    drawRoundRect(Color(0xFFC44646), size = androidx.compose.ui.geometry.Size(size.width * negativeScale, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f, 12f))
+                    drawRoundRect(tones.expense, size = androidx.compose.ui.geometry.Size(size.width * negativeScale, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f, 12f))
                 }
             }
             IconButton(onClick = onHelp) { DomesticIcon(DomesticIcons.Help, "Ayuda sobre liquidez") }
@@ -213,7 +216,7 @@ private fun EconomyMonthlySummary(
     status: Color,
     loaded: Boolean,
 ) {
-    Card(colors = CardDefaults.cardColors(containerColor = status.copy(alpha = 0.16f)), shape = RoundedCornerShape(22.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = status.copy(alpha = 0.10f)), shape = RoundedCornerShape(22.dp)) {
         Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(EconomyViewModel.formatMonth(month), Modifier.padding(horizontal = 18.dp), fontWeight = FontWeight.Bold)
             if (loaded) {
@@ -274,15 +277,15 @@ private fun EconomySummaryAmounts(income: Long, expense: Long, investment: Long,
         val compact = maxWidth < 380.dp || fontScale > 1.25f
         if (compact) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SummaryAmount("Ingresos", income, Color(0xFF3B7A4A), Modifier.weight(1f))
-                SummaryAmount("Gastos", expense, Color(0xFFC44646), Modifier.weight(1f))
-                SummaryAmount("Inversión", investment, Color(0xFF8E55B8), Modifier.weight(1f))
+                SummaryAmount("Ingresos", income, finance.income)
+                SummaryAmount("Gastos", expense, finance.expense)
+                SummaryAmount("Inversión", investment, finance.investment)
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                SummaryAmount("Ingresos", income, Color(0xFF3B7A4A))
-                SummaryAmount("Gastos", expense, Color(0xFFC44646))
-                SummaryAmount("Inversión", investment, Color(0xFF8E55B8))
+                SummaryAmount("Ingresos", income, finance.income)
+                SummaryAmount("Gastos", expense, finance.expense)
+                SummaryAmount("Inversión", investment, finance.investment)
             }
         }
     }
@@ -422,7 +425,7 @@ private fun EconomyLiquidityHelpDialog(onDismiss: () -> Unit) {
 @Composable
 internal fun MovementRow(movement: EconomyMovement, categories: List<EconomyCategory>, onEdit: () -> Unit, onDelete: () -> Unit) {
     val category = categories.firstOrNull { it.id == movement.categoryId }?.name ?: "Categoría archivada"
-    val amountColor = when (movement.type) { EconomyMovementType.INCOME -> Color(0xFF3B7A4A); EconomyMovementType.INVESTMENT -> Color(0xFF8E55B8); EconomyMovementType.EXPENSE -> Color(0xFFC44646) }
+    val amountColor = when (movement.type) { EconomyMovementType.INCOME -> finance.income; EconomyMovementType.INVESTMENT -> finance.investment; EconomyMovementType.EXPENSE -> finance.expense }
     var menuExpanded by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {

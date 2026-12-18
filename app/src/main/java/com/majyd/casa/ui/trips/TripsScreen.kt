@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
-import com.majyd.casa.ui.theme.Ink
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -520,11 +519,13 @@ private fun TripEditorScreen(
                 }
                 Box(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(24.dp))) {
                     Image(painterResource(header), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-                        IconButton(onClick = ::requestBack, enabled = !saving, colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(contentColor = Ink)) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f), RoundedCornerShape(16.dp))
+                        .padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = ::requestBack, enabled = !saving, colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
                             DomesticIcon(DomesticIcons.Back, "Volver")
                         }
-                        Text(title, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                        Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -111,7 +112,7 @@ fun CalendarSettingsScreen(
             containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             DomesticIcon(DomesticIcons.Back, contentDescription = "Volver")
@@ -141,7 +142,7 @@ fun CalendarSettingsScreen(
                     }
                 }
                 item {
-                    Text("Antelación de próximos eventos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                    Text("Antelación de próximos eventos", Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(8.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                 }
                 item {
                     Card(
@@ -159,17 +160,17 @@ fun CalendarSettingsScreen(
                                     Text(option.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                 }
                                 if (option.value == "CUSTOM" && preferences.agendaHorizonOption == "CUSTOM") {
+                                    Text("Número de días", Modifier.padding(start = 16.dp), fontWeight = FontWeight.Bold)
                                     Row(
-                                        Modifier.fillMaxWidth().padding(start = 54.dp, end = 16.dp, bottom = 12.dp),
+                                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center,
                                     ) {
-                                        Text("Número de días", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                         IconButton(onClick = { viewModel.changeCustomDays(-1) }) { DomesticIcon(DomesticIcons.Remove, contentDescription = "Reducir días") }
                                         TextField(
                                             value = preferences.agendaCustomDays.toString(),
                                             onValueChange = viewModel::updateCustomDays,
-                                            modifier = Modifier.size(width = 78.dp, height = 56.dp),
+                                            modifier = Modifier.weight(1f),
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         )
@@ -184,7 +185,7 @@ fun CalendarSettingsScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     ) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
                             DomesticIcon(DomesticIcons.Information, contentDescription = null, tint = MaterialTheme.colorScheme.primary)

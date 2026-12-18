@@ -2,6 +2,12 @@
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -68,19 +74,7 @@ fun TasksScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        DomesticIcon(DomesticIcons.Back, contentDescription = "Volver")
-                    }
-                },
-                title = { Text("Tareas") },
-                actions = {
-                    TextButton(onClick = viewModel::archiveCompleted) {
-                        Text("Archivar completadas")
-                    }
-                },
-            )
+            TasksHeader(onBack, viewModel::archiveCompleted)
         },
     ) { padding ->
         LazyColumn(
@@ -178,73 +172,103 @@ fun TasksScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TasksHeader(onBack: () -> Unit, onArchive: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < 370.dp * LocalDensity.current.fontScale
+        val archive: @Composable () -> Unit = {
+            TextButton(onClick = onArchive) { Text("Archivar completadas") }
+        }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") }
+                },
+                title = { Text("Tareas", maxLines = 1) },
+                actions = { if (!stacked) archive() },
+            )
+            if (stacked) archive()
+        }
+    }
+}
+
 private enum class TaskScreen { SUMMARY, FORM, LIST }
 
 @Composable
-private fun TaskOverview(
+internal fun TaskOverview(
     state: TasksUiState,
     onSelect: (TaskFilter) -> Unit,
     onPersonSelect: (String) -> Unit,
     onGroupSelect: (String) -> Unit,
 ) {
-    Card {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Resumen de tareas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            FlowRow(
-                maxItemsInEachRow = 2,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TaskOverviewButton(
-                    label = "Mis tareas",
-                    count = state.minePending,
-                    selected = state.filter == TaskFilter.MINE,
-                    onClick = { onSelect(TaskFilter.MINE) },
-                )
-                if (state.household.assignedPersonId == null) {
-                    Text(
-                        "Asocia este dispositivo a una persona desde Ajustes para personalizar este bloque.",
-                        modifier = Modifier.fillMaxWidth(0.47f),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                state.household.people
-                    .filterNot { it.id == state.household.assignedPersonId }
-                    .forEach { person ->
-                        TaskOverviewButton(
-                            label = person.name,
-                            count = state.personPendingCounts[person.id] ?: 0,
-                            selected = state.filter == TaskFilter.PERSON && state.selectedPersonId == person.id,
-                            onClick = { onPersonSelect(person.id) },
-                        )
-                    }
-                TaskOverviewButton("Sin dueño", state.unassignedPending, state.filter == TaskFilter.UNASSIGNED) { onSelect(TaskFilter.UNASSIGNED) }
-                TaskOverviewButton("Ver todas", state.totalPending, selected = false) { onSelect(TaskFilter.ALL) }
-            }
-            Text("Grupos", style = MaterialTheme.typography.titleSmall)
-            FlowRow(
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val twoColumns = maxWidth >= 350.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        Card(Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Resumen de tareas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                FlowRow(
                     maxItemsInEachRow = 2,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    state.household.groups.forEach { group ->
-                        TaskOverviewButton(
-                            label = group.name.take(MAX_GROUP_NAME_LENGTH),
-                            count = state.groupPendingCounts[group.id] ?: 0,
-                            selected = state.filter == TaskFilter.GROUP && state.selectedGroupId == group.id,
-                            onClick = { onGroupSelect(group.id) },
+                    TaskOverviewButton(twoColumns,
+                        label = "Mis tareas",
+                        count = state.minePending,
+                        selected = state.filter == TaskFilter.MINE,
+                        onClick = { onSelect(TaskFilter.MINE) },
+                    )
+                    if (state.household.assignedPersonId == null) {
+                        Text(
+                            "Asocia este dispositivo a una persona desde Ajustes para personalizar este bloque.",
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    TaskOverviewButton("Todos", state.everyonePending, state.filter == TaskFilter.EVERYONE) { onSelect(TaskFilter.EVERYONE) }
+                    state.household.people
+                        .filterNot { it.id == state.household.assignedPersonId }
+                        .forEach { person ->
+                            TaskOverviewButton(twoColumns,
+                                label = person.name,
+                                count = state.personPendingCounts[person.id] ?: 0,
+                                selected = state.filter == TaskFilter.PERSON && state.selectedPersonId == person.id,
+                                onClick = { onPersonSelect(person.id) },
+                            )
+                        }
+                    TaskOverviewButton(twoColumns, "Sin dueño", state.unassignedPending, state.filter == TaskFilter.UNASSIGNED) { onSelect(TaskFilter.UNASSIGNED) }
+                    TaskOverviewButton(twoColumns, "Ver todas", state.totalPending, selected = false) { onSelect(TaskFilter.ALL) }
+                }
+                Text("Grupos", style = MaterialTheme.typography.titleSmall)
+                FlowRow(
+                        maxItemsInEachRow = 2,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        state.household.groups.forEach { group ->
+                            TaskOverviewButton(twoColumns,
+                                label = group.name.take(MAX_GROUP_NAME_LENGTH),
+                                count = state.groupPendingCounts[group.id] ?: 0,
+                                selected = state.filter == TaskFilter.GROUP && state.selectedGroupId == group.id,
+                                onClick = { onGroupSelect(group.id) },
+                            )
+                        }
+                        TaskOverviewButton(twoColumns, "Todos", state.everyonePending, state.filter == TaskFilter.EVERYONE) { onSelect(TaskFilter.EVERYONE) }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TaskOverviewButton(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
-    Button(onClick = onClick, modifier = Modifier.fillMaxWidth(0.47f), colors = ButtonDefaults.buttonColors()) {
-        Text("$label    $count")
+private fun TaskOverviewButton(twoColumns: Boolean, label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(if (twoColumns) 0.48f else 1f)
+            .heightIn(min = 48.dp).semantics { this.selected = selected },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(label, Modifier.weight(1f).padding(end = 6.dp))
+        Text(count.toString(), maxLines = 1, fontWeight = FontWeight.Bold)
     }
 }
 

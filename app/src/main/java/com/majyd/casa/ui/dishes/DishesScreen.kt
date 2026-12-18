@@ -55,6 +55,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.TopAppBar
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -146,16 +148,24 @@ fun DishesScreen(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
-                title = { Text(if (collection == DishCollection.RECIPE_BOOK) "Recetario" else "Catalogo de platos") },
-                actions = {
-                    androidx.compose.material3.TextButton(onClick = viewModel::openNew) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val book = collection == DishCollection.RECIPE_BOOK
+                val stacked = maxWidth < (if (book) 340.dp else 410.dp) * LocalDensity.current.fontScale
+                val create: @Composable () -> Unit = {
+                    TextButton(onClick = viewModel::openNew) {
                         DomesticIcon(DomesticIcons.Add, contentDescription = null)
-                        Text(if (collection == DishCollection.RECIPE_BOOK) "Nueva receta" else "Nuevo plato")
+                        Text(if (book) "Nueva receta" else "Nuevo plato")
                     }
-                },
-            )
+                }
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface), horizontalAlignment = Alignment.End) {
+                    TopAppBar(
+                        navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
+                        title = { Text(if (book) "Recetario" else "Catalogo de platos") },
+                        actions = { if (!stacked) create() },
+                    )
+                    if (stacked) create()
+                }
+            }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize()) {
@@ -184,24 +194,34 @@ fun DishesScreen(
                     value = state.query,
                     onValueChange = viewModel::updateQuery,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Buscar en tus platos") },
+                    label = { Text("Buscar en tus platos", style = MaterialTheme.typography.labelLarge) },
                     placeholder = { Text("Nombre del plato") },
                     leadingIcon = { DomesticIcon(DomesticIcons.Search, contentDescription = null, tint = Ink) },
                     shape = RoundedCornerShape(18.dp),
                     textStyle = MaterialTheme.typography.bodyLarge,
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Ink,
+                        unfocusedTextColor = Ink,
+                        focusedLabelColor = Ink,
+                        unfocusedLabelColor = Ink,
+                        focusedPlaceholderColor = Ink,
+                        unfocusedPlaceholderColor = Ink,
+                        cursorColor = Ink,
                         focusedContainerColor = Color(0xFFFFF9EE),
                         unfocusedContainerColor = Color(0xFFFFF9EE),
                         focusedBorderColor = Color(0xFF557A5D),
-                        unfocusedBorderColor = Color(0xFFC99C76),
+                        unfocusedBorderColor = Color(0xFF886044),
                     ),
                     singleLine = true,
                 )
             }
             if (visibleDishes.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    if (state.dishes.isEmpty()) "Todavía no hay platos guardados." else "No hay platos en esta categoría.",
-                    modifier = Modifier.fillMaxWidth(),
+                    if (state.query.isNotBlank()) "No hay platos que coincidan con la búsqueda."
+                    else if (state.dishes.isEmpty()) "Todavía no hay platos guardados."
+                    else "No hay platos en esta categoría.",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(10.dp),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -211,7 +231,7 @@ fun DishesScreen(
                 .toSortedMap(String.CASE_INSENSITIVE_ORDER)
                 .forEach { (category, categoryDishes) ->
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text(category, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
+                        Text(category, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(8.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
                     }
                     gridItems(categoryDishes.sortedBy { it.name.lowercase() }, key = { it.id }) { dish ->
                         DishCard(
