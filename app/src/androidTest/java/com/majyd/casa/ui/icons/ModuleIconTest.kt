@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.platform.app.InstrumentationRegistry
-import com.majyd.casa.MainActivity
+import com.majyd.casa.test.TestComposeActivity
 import com.majyd.casa.data.model.AppPreferences
 import com.majyd.casa.data.model.ColorTheme
 import com.majyd.casa.ui.navigation.CasaNavHost
@@ -27,7 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class ModuleIconTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule val rule = createAndroidComposeRule<TestComposeActivity>()
 
     private fun capture(name: String, dialog: Boolean = false) {
         if (InstrumentationRegistry.getArguments().getString("ico02") != "true") return
