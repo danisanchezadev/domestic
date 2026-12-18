@@ -19,18 +19,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Phone
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -94,10 +90,10 @@ fun ContactsScreen(onBack: () -> Unit, viewModel: ContactsViewModel = hiltViewMo
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Contactos") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") } },
+            navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
             actions = {
-                IconButton(onClick = { managingCategories = true }) { Icon(Icons.Filled.Edit, "Gestionar categorias") }
-                IconButton(onClick = { editing = ContactForm(category = selectedCategory ?: categories.firstOrNull()?.name ?: "Otros") }) { Icon(Icons.Filled.Add, "Anadir contacto") }
+                IconButton(onClick = { managingCategories = true }) { DomesticIcon(DomesticIcons.Edit, "Gestionar categorias") }
+                IconButton(onClick = { editing = ContactForm(category = selectedCategory ?: categories.firstOrNull()?.name ?: "Otros") }) { DomesticIcon(DomesticIcons.Add, "Anadir contacto") }
             },
         )
     }) { padding ->
@@ -143,8 +139,8 @@ private fun ContactCard(contact: ContactItem, onEdit: () -> Unit, onCall: (Strin
                     Text(contact.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text(contact.phone, style = MaterialTheme.typography.bodyLarge)
                 }
-                IconButton(onClick = { onCall(contact.phone) }) { Icon(Icons.Filled.Phone, "Llamar", tint = MaterialTheme.colorScheme.primary) }
-                IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "Editar", tint = MaterialTheme.colorScheme.primary) }
+                IconButton(onClick = { onCall(contact.phone) }) { DomesticIcon(DomesticIcons.Phone, "Llamar", tint = MaterialTheme.colorScheme.primary) }
+                IconButton(onClick = onEdit) { DomesticIcon(DomesticIcons.Edit, "Editar", tint = MaterialTheme.colorScheme.primary) }
             }
         }
     }

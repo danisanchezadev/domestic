@@ -17,15 +17,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -103,7 +100,7 @@ internal fun EconomyHistoryScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Histórico y estadísticas", fontWeight = FontWeight.ExtraBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") } },
+                navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -114,9 +111,9 @@ internal fun EconomyHistoryScreen(
         ) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    IconButton(onClick = { onFiscalYearChange(selectedFiscalYear - 1) }) { Icon(Icons.Filled.ChevronLeft, "Ejercicio anterior") }
+                    IconButton(onClick = { onFiscalYearChange(selectedFiscalYear - 1) }) { DomesticIcon(DomesticIcons.ChevronLeft, "Ejercicio anterior") }
                     Text("Ejercicio $fiscalTitle", Modifier.padding(horizontal = 10.dp), fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                    IconButton(onClick = { onFiscalYearChange(selectedFiscalYear + 1) }) { Icon(Icons.Filled.ChevronRight, "Ejercicio siguiente") }
+                    IconButton(onClick = { onFiscalYearChange(selectedFiscalYear + 1) }) { DomesticIcon(DomesticIcons.ChevronRight, "Ejercicio siguiente") }
                 }
             }
             item {
@@ -164,7 +161,7 @@ private fun EconomyHistoryLoadingScreen(onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("Histórico y estadísticas", fontWeight = FontWeight.ExtraBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") } },
+                navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -319,7 +316,7 @@ private fun EconomyCategoryExpensesScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Gastos por categoría", fontWeight = FontWeight.ExtraBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") } },
+                navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },

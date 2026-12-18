@@ -29,27 +29,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Luggage
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.TaskAlt
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FlightTakeoff
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.People
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
+import com.majyd.casa.ui.theme.Ink
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -144,13 +132,13 @@ fun TripsScreen(preferences: AppPreferences, onBack: () -> Unit, viewModel: Trip
                         else if (current != null) selected = null
                         else onBack()
                     }) {
-                        Icon(Icons.Filled.ArrowBack, "Volver")
+                        DomesticIcon(DomesticIcons.Back, "Volver")
                     }
                 },
                 actions = {
                     if (current == null) {
                         IconButton(onClick = { editing = TripItem("", "", "", null, null, emptySet(), "") }) {
-                            Icon(Icons.Filled.Add, "Nuevo viaje")
+                            DomesticIcon(DomesticIcons.Add, "Nuevo viaje")
                         }
                     }
                 },
@@ -195,10 +183,10 @@ fun TripsScreen(preferences: AppPreferences, onBack: () -> Unit, viewModel: Trip
 @Composable private fun TripCard(trip: TripItem, onOpen: (TripItem) -> Unit, onEdit: (TripItem) -> Unit, onDelete: (TripItem) -> Unit) {
     Card(onClick = { onOpen(trip) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Map, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
+            DomesticIcon(DomesticIcons.Map, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(trip.displayName(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text(trip.dateLabel()) }
-            IconButton(onClick = { onEdit(trip) }) { Icon(Icons.Filled.Edit, "Editar") }
-            IconButton(onClick = { onDelete(trip) }) { Icon(Icons.Filled.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
+            IconButton(onClick = { onEdit(trip) }) { DomesticIcon(DomesticIcons.Edit, "Editar") }
+            IconButton(onClick = { onDelete(trip) }) { DomesticIcon(DomesticIcons.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
         }
     }
 }
@@ -206,8 +194,8 @@ fun TripsScreen(preferences: AppPreferences, onBack: () -> Unit, viewModel: Trip
 @Composable private fun TripDetail(trip: TripItem, modifier: Modifier, onPreparation: () -> Unit, onItinerary: () -> Unit) {
     LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text(trip.destination.ifBlank { "Destino pendiente" }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text(trip.dateLabel()); Text("Estado: ${tripStatusLabel(trip)}") }
-        item { Button(onClick = onPreparation, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Filled.TaskAlt, null); Text("Preparación", Modifier.padding(start = 8.dp)) } }
-        item { Button(onClick = onItinerary, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Filled.Map, null); Text("Itinerario", Modifier.padding(start = 8.dp)) } }
+        item { Button(onClick = onPreparation, modifier = Modifier.fillMaxWidth()) { DomesticIcon(DomesticIcons.Tasks, null); Text("Preparación", Modifier.padding(start = 8.dp)) } }
+        item { Button(onClick = onItinerary, modifier = Modifier.fillMaxWidth()) { DomesticIcon(DomesticIcons.Map, null); Text("Itinerario", Modifier.padding(start = 8.dp)) } }
         item { Text("La información general del viaje se muestra arriba. Reservas y servicios aún no están disponibles.", style = MaterialTheme.typography.bodyMedium) }
     }
 }
@@ -222,7 +210,7 @@ fun TripsScreen(preferences: AppPreferences, onBack: () -> Unit, viewModel: Trip
         item { Text("Preparativos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         if (preparation.isEmpty()) item { Text("No hay preparativos todavía.") }
         items(preparation, key = { it.id }) { item -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Checkbox(item.completed, { viewModel.togglePreparation(item) }); Text(item.name, Modifier.weight(1f)); Text(item.category, style = MaterialTheme.typography.labelMedium) } }
-        item { Button(onClick = onLuggage, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Filled.Luggage, contentDescription = null); Text("Equipaje", Modifier.padding(start = 8.dp)) } }
+        item { Button(onClick = onLuggage, modifier = Modifier.fillMaxWidth()) { DomesticIcon(DomesticIcons.Trips, contentDescription = null); Text("Equipaje", Modifier.padding(start = 8.dp)) } }
         item { Spacer(Modifier.size(20.dp)) }
     }
     if (custom) CustomPreparationDialog { name, category -> if (name.isNotBlank()) viewModel.addPreparation(trip.id, name, category); custom = false }
@@ -247,8 +235,8 @@ fun TripsScreen(preferences: AppPreferences, onBack: () -> Unit, viewModel: Trip
         items(luggage, key = { it.id }) { item -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(item.prepared, { viewModel.toggleLuggage(item) })
             Text("${item.name} x${item.quantity}", Modifier.weight(1f))
-            IconButton(onClick = { editing = item }) { Icon(Icons.Filled.Edit, "Editar") }
-            IconButton(onClick = { viewModel.deleteLuggage(item) }) { Icon(Icons.Filled.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
+            IconButton(onClick = { editing = item }) { DomesticIcon(DomesticIcons.Edit, "Editar") }
+            IconButton(onClick = { viewModel.deleteLuggage(item) }) { DomesticIcon(DomesticIcons.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
         } }
     }
     if (custom) SimpleAddDialog("Añadir articulo", "Nombre", { custom = false }) { name -> viewModel.addLuggage(trip.id, name, 1); custom = false }
@@ -282,7 +270,11 @@ fun TripsScreen(preferences: AppPreferences, onBack: () -> Unit, viewModel: Trip
             listOf("ALL" to "Todas", TripCatalogStates.UNREVIEWED to "Sin revisar", TripCatalogStates.REQUIRED to "Necesarias", TripCatalogStates.NOT_REQUIRED to "No necesarias").forEach { (value, label) -> TextButton(onClick = { filter = value }) { Text(label) } }
         } }
         grouped.forEach { (category, entries) ->
-            item { TextButton(onClick = { expanded = if (category in expanded) expanded - category else expanded + category }, modifier = Modifier.fillMaxWidth()) { Text("${if (category in expanded) "−" else "+"} $category", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) } }
+            item { TextButton(onClick = { expanded = if (category in expanded) expanded - category else expanded + category }, modifier = Modifier.fillMaxWidth()) {
+                val open = category in expanded
+                DomesticIcon(if (open) DomesticIcons.Remove else DomesticIcons.Add, if (open) "Contraer" else "Desplegar", Modifier.size(16.dp))
+                Text(category, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            } }
             if (category in expanded) items(entries, key = { it.id }) { entry -> CatalogEntryRow(trip, entry, decisionMap[entry.id]?.state ?: TripCatalogStates.UNREVIEWED, preparation, viewModel) }
         }
     }
@@ -297,7 +289,7 @@ fun TripsScreen(preferences: AppPreferences, onBack: () -> Unit, viewModel: Trip
             if (linkedPreparation == null) viewModel.addPreparation(trip.id, entry.name, entry.category, entry.id)
         }, enabled = state != TripCatalogStates.REQUIRED) { Text("Necesaria") }
         TextButton(onClick = { viewModel.setCatalogDecision(trip.id, entry.id, TripCatalogStates.NOT_REQUIRED) }, enabled = state != TripCatalogStates.NOT_REQUIRED || linkedPreparation == null) { Text("No") }
-        TextButton(onClick = { viewModel.setCatalogDecision(trip.id, entry.id, TripCatalogStates.UNREVIEWED) }, enabled = state != TripCatalogStates.UNREVIEWED) { Text("?") }
+        TextButton(onClick = { viewModel.setCatalogDecision(trip.id, entry.id, TripCatalogStates.UNREVIEWED) }, enabled = state != TripCatalogStates.UNREVIEWED) { DomesticIcon(DomesticIcons.Restore, "Marcar sin revisar", Modifier.size(18.dp)) }
     }
 }
 
@@ -332,9 +324,9 @@ fun TripsScreen(preferences: AppPreferences, onBack: () -> Unit, viewModel: Trip
                 } catch (_: ActivityNotFoundException) {
                     Toast.makeText(context, "No hay una aplicacion de mapas instalada", Toast.LENGTH_SHORT).show()
                 }
-            }) { Icon(Icons.Filled.Place, "Abrir ubicacion") }
-            IconButton(onClick = { editing = activity }) { Icon(Icons.Filled.Edit, "Editar") }
-            IconButton(onClick = { viewModel.deleteActivity(activity) }) { Icon(Icons.Filled.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
+            }) { DomesticIcon(DomesticIcons.Location, "Abrir ubicacion") }
+            IconButton(onClick = { editing = activity }) { DomesticIcon(DomesticIcons.Edit, "Editar") }
+            IconButton(onClick = { viewModel.deleteActivity(activity) }) { DomesticIcon(DomesticIcons.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
         } } }
         item { Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Añadir actividad") } }
     }
@@ -475,12 +467,11 @@ private fun TripEditorScreen(
                 }
                 Image(painterResource(header), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = ::requestBack, enabled = !saving) { Icon(Icons.Filled.ArrowBack, "Volver") }
+                IconButton(onClick = ::requestBack, enabled = !saving) { DomesticIcon(DomesticIcons.Back, "Volver") }
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                     Text("Tu próxima aventura empieza aquí", style = MaterialTheme.typography.bodySmall)
                 }
-                Icon(Icons.Filled.FlightTakeoff, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
                 }
             }
             */
@@ -508,7 +499,7 @@ private fun TripEditorScreen(
                         shape = RoundedCornerShape(14.dp),
                     ) {
                         if (saving) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                        else Icon(Icons.Filled.Check, null)
+                        else DomesticIcon(DomesticIcons.Confirm, null)
                         Text(if (trip.id.isBlank()) "Crear viaje" else "Guardar cambios", Modifier.padding(start = 8.dp))
                     }
                     TextButton(onClick = ::requestBack, enabled = !saving) { Text("Volver") }
@@ -530,7 +521,9 @@ private fun TripEditorScreen(
                 Box(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(24.dp))) {
                     Image(painterResource(header), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-                        IconButton(onClick = ::requestBack, enabled = !saving) { Icon(Icons.Filled.ArrowBack, "Volver") }
+                        IconButton(onClick = ::requestBack, enabled = !saving, colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(contentColor = Ink)) {
+                            DomesticIcon(DomesticIcons.Back, "Volver")
+                        }
                         Text(title, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                     }
                 }
@@ -541,7 +534,7 @@ private fun TripEditorScreen(
                 }
             }
             item {
-                EditorCard(Icons.Filled.CalendarMonth, "Fechas del viaje") {
+                EditorCard(DomesticIcons.Calendar, "Fechas del viaje") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DateChoice("Ida", start, { start = it; error = if (end != null && end!! < it) "La vuelta no puede ser anterior a la ida" else null }, { start = null; error = null }, Modifier.weight(1f))
                         DateChoice("Vuelta", end, { end = it; error = if (start != null && it < start!!) "La vuelta no puede ser anterior a la ida" else null }, { end = null; error = null }, Modifier.weight(1f))
@@ -555,7 +548,7 @@ private fun TripEditorScreen(
                 }
             }
             item {
-                EditorCard(Icons.Filled.People, "Participantes") {
+                EditorCard(DomesticIcons.People, "Participantes") {
                     if (people.isEmpty()) Text("No hay personas configuradas en el hogar.")
                     else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         people.forEach { person ->
@@ -564,7 +557,7 @@ private fun TripEditorScreen(
                                 Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     Box(Modifier.size(46.dp).clip(CircleShape).background(if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) { Text(person.name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary) }
                                     Text(person.name, maxLines = 1, textAlign = TextAlign.Center)
-                                    if (chosen) Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    if (chosen) DomesticIcon(DomesticIcons.Confirm, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                                     else Spacer(Modifier.size(18.dp))
                                 }
                             }
@@ -577,11 +570,11 @@ private fun TripEditorScreen(
 }
 
 @Composable
-private fun EditorCard(icon: androidx.compose.ui.graphics.vector.ImageVector?, title: String, trailing: String? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun EditorCard(icon: DomesticIcons?, title: String, trailing: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (icon != null) Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                if (icon != null) DomesticIcon(icon, null, tint = MaterialTheme.colorScheme.primary)
                 Text(title, Modifier.padding(start = if (icon == null) 0.dp else 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (trailing != null) Text(trailing, Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
             }
@@ -609,7 +602,7 @@ private fun DateChoice(label: String, epochDay: Long?, onSelect: (Long) -> Unit,
             if (date == null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text("+", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                    DomesticIcon(DomesticIcons.Add, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
                     Text("Elegir fecha", style = MaterialTheme.typography.bodySmall)
                 }
             } else {

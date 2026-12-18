@@ -14,15 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Sync
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -128,7 +125,7 @@ fun SyncScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Sincronización") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") } },
+                navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -187,19 +184,19 @@ fun SyncScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Button(onClick = viewModel::synchronizeAll, enabled = !state.running, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Default.Sync, null)
+                                DomesticIcon(DomesticIcons.Sync, null)
                                 Text(if (state.running) "Sincronizando..." else "Sincronizar ahora", Modifier.padding(start = 8.dp))
                             }
                             OutlinedButton(onClick = { linkedDevice?.deviceId?.let { unlinkDevice = it } }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Desvincular dispositivo")
                             }
                             OutlinedButton(onClick = { showOptions = !showOptions }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Default.Link, null)
+                                DomesticIcon(DomesticIcons.Link, null)
                                 Text("Vincular otro móvil", Modifier.padding(start = 8.dp))
                             }
                         } else {
                             Button(onClick = { showOptions = !showOptions }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Default.Link, null)
+                                DomesticIcon(DomesticIcons.Link, null)
                                 Text("Vincular otro móvil", Modifier.padding(start = 8.dp))
                             }
                         }

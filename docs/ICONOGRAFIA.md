@@ -36,6 +36,25 @@ En app/src/main/java/com/majyd/casa/ui/icons, el enum DomesticIcons limita los r
 | Camera | camera | regular | ic_ph_camera_regular.xml | Hacer foto |
 | Share | share-network | regular | ic_ph_share_network_regular.xml | Compartir |
 | Filter | funnel | regular | ic_ph_funnel_regular.xml | Filtrar |
+| Phone | phone | regular | ic_ph_phone_regular.xml | Llamar |
+| AttachImage | camera-plus | regular | ic_ph_camera_plus_regular.xml | Adjuntar imagen |
+| Timer | timer | duotone | ic_ph_timer_duotone.xml | Tiempo de preparación |
+| People | users | duotone | ic_ph_users_duotone.xml | Personas y raciones |
+| Groups | users-three | duotone | ic_ph_users_three_duotone.xml | Grupos |
+| Wifi | wifi-high | duotone | ic_ph_wifi_high_duotone.xml | Red doméstica |
+| Appearance | palette | duotone | ic_ph_palette_duotone.xml | Apariencia |
+| Dashboard | sliders-horizontal | duotone | ic_ph_sliders_horizontal_duotone.xml | Configuración de tarjetas |
+| Link | link | regular | ic_ph_link_regular.xml | Vincular |
+| Copy | copy | regular | ic_ph_copy_regular.xml | Copiar identificador |
+| MoveUp | arrow-up | regular | ic_ph_arrow_up_regular.xml | Subir tarjeta |
+| MoveDown | arrow-down | regular | ic_ph_arrow_down_regular.xml | Bajar tarjeta |
+| Remove | minus | regular | ic_ph_minus_regular.xml | Reducir cantidad |
+| Map | map-trifold | duotone | ic_ph_map_trifold_duotone.xml | Mapa e itinerario |
+| Location | map-pin | duotone | ic_ph_map_pin_duotone.xml | Ubicación |
+| ChevronLeft | caret-left | regular | ic_ph_caret_left_regular.xml | Anterior |
+| More | dots-three-vertical | regular | ic_ph_dots_three_vertical_regular.xml | Menú de acciones |
+| Expand | caret-down | regular | ic_ph_caret_down_regular.xml | Desplegar |
+| Collapse | caret-up | regular | ic_ph_caret_up_regular.xml | Contraer |
 
 ## Uso y ampliación
 
@@ -50,8 +69,14 @@ Usar LocalContentColor o la paleta activa. En Inicio se mantienen HomePalette y 
 2. Usar `ic_ph_<nombre_con_guiones_bajos>_<variante>.xml`. Para estos SVG de relleno currentColor copiar cada d a pathData en orden, opacity a fillAlpha (0.2 en el fondo Duotone), viewport 256 por 256, tamaño intrínseco 24 dp. El relleno negro es una máscara: el tinte SrcIn conserva el alfa. No descartar transformaciones ni trazos si un SVG futuro usa otros atributos.
 3. Registrar en DomesticIcons y en la tabla. Comparar geometría, capas, tamaño y contraste con el original. Ejecutar verifyStringEncoding, verifyIconography, check y las pruebas instrumentadas.
 
-## Transición ICO02 e ICO03
+## Estado tras ICO02
 
-Excepciones actuales: CalendarScreen.kt, CalendarSettingsScreen.kt, RecipeCard.kt, ContactsScreen.kt, DishesScreen.kt, EconomyHistoryScreen.kt, EconomyMovementScreens.kt, EconomyScreen.kt, EconomySettingsScreens.kt, SettingsScreen.kt, ShoppingScreen.kt, SyncScreen.kt, TasksScreen.kt, TripsScreen.kt, WeeklyMenuScreen.kt. Se mantiene material-icons-extended mientras queden consumidores. No iniciar ICO02 hasta la aprobación visual del usuario.
+Migrados los 15 archivos de Compra, Tareas, Agenda, Recetario, Menú, Economía, Contactos, Viajes, Ajustes y Sincronización, incluida RecipeCard. Línea base sin excepciones (antes: 192 entradas). Se conservan el control de Gradle y las dependencias para ICO03. No iniciar esa fase sin autorización.
+
+El catálogo contiene 49 identificadores y 48 vectores. La versión fijada no incluye image-plus: AttachImage usa camera-plus tanto para cámara como para galería cuando un botón abre la selección de origen. Camera sigue reservado para la acción de hacer una foto. Back y los dos chevrones horizontales se reflejan en RTL. Se mantienen los indicadores internos de Material 3, los gráficos, los signos de importes, las viñetas de texto, las imágenes y los recursos de Android.
+
+Las flechas de mes de Agenda y Movimientos usan ChevronLeft y ChevronRight. Ajustes usa Back. El estado «sin revisar» del catálogo de Viajes se restablece con Restore. No se incluye airplane-takeoff: solo aparecía en una cabecera comentada.
+
+Reutilizaciones: Tasks para preparación de viaje, Trips para equipaje, Map para itinerario, Calendar para fechas, Location para lugares, People para comensales y participantes, Lunch para platos sin foto, Household para gestión del hogar y Home para su nombre. Los controles de despliegue de Tareas usan Expand y Collapse; el catálogo de Viajes usa Add y Remove. El control de guardar categoría usa Save, aunque antes mostraba un signo de suma.
 
 app/iconography.gradle.kts compara por ruta, símbolo y cantidad los usos e importaciones de Material y las llamadas a Icon con app/iconography-baseline.txt. Rechaza alias Material, excepciones en Inicio y recursos ic_ph_ fuera del catálogo. Al migrar un archivo reducir o retirar solo sus filas; no regenerar las excepciones para admitir usos nuevos. La tarea verifyIconography forma parte de check. Es un análisis léxico, no sustituye la revisión de recursos externos ni cambios de contexto con idéntico recuento.

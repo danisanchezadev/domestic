@@ -10,13 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Restore
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -28,7 +26,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -74,7 +71,7 @@ fun TasksScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Volver")
+                        DomesticIcon(DomesticIcons.Back, contentDescription = "Volver")
                     }
                 },
                 title = { Text("Tareas") },
@@ -528,7 +525,11 @@ private fun TaskSection(
                         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(sectionSummary(title, tasks.size), style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(if (expanded) "▲" else "▼")
+                    DomesticIcon(
+                        if (expanded) DomesticIcons.Collapse else DomesticIcons.Expand,
+                        if (expanded) "Contraer" else "Desplegar",
+                        Modifier.size(20.dp),
+                    )
                 }
             }
             if (expanded && tasks.isNotEmpty()) {
@@ -605,10 +606,10 @@ private fun TaskRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = { onRestore?.invoke(task) }) {
-                        Icon(Icons.Filled.Restore, contentDescription = "Restaurar", tint = MaterialTheme.colorScheme.primary)
+                        DomesticIcon(DomesticIcons.Restore, contentDescription = "Restaurar", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = { onDelete(task) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar definitivamente", tint = MaterialTheme.colorScheme.error)
+                        DomesticIcon(DomesticIcons.Delete, contentDescription = "Eliminar definitivamente", tint = MaterialTheme.colorScheme.error)
                     }
                 }
             } else {
@@ -666,14 +667,14 @@ private fun TaskRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = { onEdit(task) }) {
-                        Icon(
-                            Icons.Filled.Edit,
+                        DomesticIcon(
+                            DomesticIcons.Edit,
                             contentDescription = "Editar",
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
                     IconButton(onClick = { onDelete(task) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                        DomesticIcon(DomesticIcons.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
                     }
                 }
             }

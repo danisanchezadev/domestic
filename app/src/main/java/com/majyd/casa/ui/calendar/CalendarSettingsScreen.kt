@@ -15,15 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.ArrowBack
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -119,7 +114,7 @@ fun CalendarSettingsScreen(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.Filled.ArrowBack, contentDescription = "Volver")
+                            DomesticIcon(DomesticIcons.Back, contentDescription = "Volver")
                         }
                     },
                     title = { Text("Ajustes de agenda", fontWeight = FontWeight.ExtraBold) },
@@ -137,7 +132,7 @@ fun CalendarSettingsScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
                     ) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary)
+                            DomesticIcon(DomesticIcons.Calendar, contentDescription = null, modifier = Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary)
                             Column(Modifier.padding(start = 14.dp)) {
                                 Text("Pantalla principal", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                                 Text("Configura cuántos días se tienen en cuenta para el contador de Agenda")
@@ -170,7 +165,7 @@ fun CalendarSettingsScreen(
                                         horizontalArrangement = Arrangement.Center,
                                     ) {
                                         Text("Número de días", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                        IconButton(onClick = { viewModel.changeCustomDays(-1) }) { Icon(Icons.Filled.Remove, contentDescription = "Reducir días") }
+                                        IconButton(onClick = { viewModel.changeCustomDays(-1) }) { DomesticIcon(DomesticIcons.Remove, contentDescription = "Reducir días") }
                                         TextField(
                                             value = preferences.agendaCustomDays.toString(),
                                             onValueChange = viewModel::updateCustomDays,
@@ -178,7 +173,7 @@ fun CalendarSettingsScreen(
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         )
-                                        IconButton(onClick = { viewModel.changeCustomDays(1) }) { Icon(Icons.Filled.Add, contentDescription = "Aumentar días") }
+                                        IconButton(onClick = { viewModel.changeCustomDays(1) }) { DomesticIcon(DomesticIcons.Add, contentDescription = "Aumentar días") }
                                     }
                                 }
                             }
@@ -192,7 +187,7 @@ fun CalendarSettingsScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f)),
                     ) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-                            Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            DomesticIcon(DomesticIcons.Information, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text("Esta configuración solo afecta al contador de Agenda de la pantalla principal. El calendario seguirá mostrando todos tus eventos.", Modifier.padding(start = 12.dp))
                         }
                     }

@@ -34,15 +34,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.Search
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
+import com.majyd.casa.ui.theme.Ink
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,7 +45,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -154,11 +147,11 @@ fun DishesScreen(
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") } },
+                navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
                 title = { Text(if (collection == DishCollection.RECIPE_BOOK) "Recetario" else "Catalogo de platos") },
                 actions = {
                     androidx.compose.material3.TextButton(onClick = viewModel::openNew) {
-                        Icon(Icons.Filled.Add, contentDescription = null)
+                        DomesticIcon(DomesticIcons.Add, contentDescription = null)
                         Text(if (collection == DishCollection.RECIPE_BOOK) "Nueva receta" else "Nuevo plato")
                     }
                 },
@@ -193,7 +186,7 @@ fun DishesScreen(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Buscar en tus platos") },
                     placeholder = { Text("Nombre del plato") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    leadingIcon = { DomesticIcon(DomesticIcons.Search, contentDescription = null, tint = Ink) },
                     shape = RoundedCornerShape(18.dp),
                     textStyle = MaterialTheme.typography.bodyLarge,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -291,7 +284,7 @@ private fun RecipeCategoryDialog(
                             Modifier.weight(1f).clickable { onSelect(category.name) },
                         )
                         TextButton(onClick = { editing = category; name = category.name }) { Text("Editar") }
-                        IconButton(onClick = { onDelete(category) }) { Icon(Icons.Filled.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
+                        IconButton(onClick = { onDelete(category) }) { DomesticIcon(DomesticIcons.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
                     }
                 }
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(if (editing == null) "Nueva categoria" else "Renombrar categoria") }, singleLine = true)
@@ -356,7 +349,7 @@ private fun DishDetailScreen(
                                 Image(image.asImageBitmap(), detail.dish.name, Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
                             } else {
                                 Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Restaurant, "Sin imagen", tint = Color(0xFF24352F), modifier = Modifier.size(48.dp))
+                                    DomesticIcon(DomesticIcons.Lunch, "Sin imagen", tint = Color(0xFF24352F), modifier = Modifier.size(48.dp))
                                 }
                             }
                         }
@@ -446,8 +439,8 @@ private fun DishDetailDialog(
                                         .clip(RoundedCornerShape(16.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        Icons.Filled.Restaurant,
+                                    DomesticIcon(
+                                        DomesticIcons.Lunch,
                                         contentDescription = "Sin imagen",
                                         tint = Color(0xFF24352F),
                                         modifier = Modifier.size(42.dp),
@@ -674,7 +667,7 @@ private fun DishEditorSimple(
                     onClick = { sourceDialogOpen = true },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 ) {
-                    Icon(Icons.Filled.CameraAlt, contentDescription = null)
+                    DomesticIcon(DomesticIcons.AttachImage, contentDescription = null)
                     Text("Elegir foto")
                 }
                 EditorSectionLabel("Receta (opcional)", filled = false)
@@ -736,7 +729,7 @@ private fun DishEditorSimple(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(ingredientLabel(ingredient), Modifier.weight(1f))
                         IconButton(onClick = { viewModel.removeIngredient(index) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Eliminar ingrediente")
+                            DomesticIcon(DomesticIcons.Delete, contentDescription = "Eliminar ingrediente")
                         }
                     }
                 }
@@ -769,10 +762,10 @@ private fun DishEditorSimple(
                                 editingStepIndex = index
                                 editingStepText = step
                             }) {
-                                Icon(Icons.Filled.Edit, contentDescription = "Editar paso")
+                                DomesticIcon(DomesticIcons.Edit, contentDescription = "Editar paso")
                             }
                             IconButton(onClick = { viewModel.removeStep(index) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Eliminar paso")
+                                DomesticIcon(DomesticIcons.Delete, contentDescription = "Eliminar paso")
                             }
                         }
                     }
@@ -812,7 +805,7 @@ private fun DishEditorSimple(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(variant.name, Modifier.weight(1f))
                         IconButton(onClick = { viewModel.removeVariant(index) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Eliminar variante")
+                            DomesticIcon(DomesticIcons.Delete, contentDescription = "Eliminar variante")
                         }
                     }
                 }
@@ -833,13 +826,13 @@ private fun DishEditorSimple(
                         val people = (draft.servings.toIntOrNull() ?: 2).coerceAtLeast(1) - 1
                         viewModel.updateServings(people.coerceAtLeast(1).toString())
                     }) {
-                        Icon(Icons.Filled.Remove, contentDescription = "Quitar persona")
+                        DomesticIcon(DomesticIcons.Remove, contentDescription = "Quitar persona")
                     }
                     IconButton(onClick = {
                         val people = (draft.servings.toIntOrNull() ?: 2).coerceAtLeast(1) + 1
                         viewModel.updateServings(people.toString())
                     }) {
-                        Icon(Icons.Filled.Add, contentDescription = "Añadir persona")
+                        DomesticIcon(DomesticIcons.Add, contentDescription = "Añadir persona")
                     }
                 }
             }
@@ -969,12 +962,12 @@ private fun DishEditor(draft: DishDraft, viewModel: DishesViewModel) {
                         ingredientName = ""
                         ingredientQuantity = ""
                         ingredientUnit = ""
-                    }) { Icon(Icons.Filled.Add, "Añadir ingrediente") }
+                    }) { DomesticIcon(DomesticIcons.Add, "Añadir ingrediente") }
                 }
                 draft.ingredients.forEachIndexed { index, ingredient ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(listOf(ingredient.name, ingredient.quantity, ingredient.unit).filter { it.isNotBlank() }.joinToString(" "), Modifier.weight(1f))
-                        IconButton(onClick = { viewModel.removeIngredient(index) }) { Icon(Icons.Filled.Delete, "Eliminar ingrediente") }
+                        IconButton(onClick = { viewModel.removeIngredient(index) }) { DomesticIcon(DomesticIcons.Delete, "Eliminar ingrediente") }
                     }
                 }
                 Text("Variantes", style = MaterialTheme.typography.labelLarge)
@@ -999,7 +992,7 @@ private fun DishEditor(draft: DishDraft, viewModel: DishesViewModel) {
                     decodeImage(value)?.let { bitmap -> Image(bitmap.asImageBitmap(), "Vista previa", Modifier.fillMaxWidth().size(140.dp), contentScale = ContentScale.Crop) }
                     TextButton(onClick = { viewModel.updateImage(null) }) { Text("Quitar foto") }
                 }
-                Button(onClick = { attachmentOptions = true }) { Icon(Icons.Filled.CameraAlt, null); Text("Foto") }
+                Button(onClick = { attachmentOptions = true }) { DomesticIcon(DomesticIcons.AttachImage, null); Text("Foto") }
             }
         },
         confirmButton = { TextButton(onClick = viewModel::save, enabled = draft.name.isNotBlank()) { Text("Guardar") } },
@@ -1126,7 +1119,7 @@ private fun VariantEditor(
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(variant.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                IconButton(onClick = onRemove) { Icon(Icons.Filled.Delete, "Eliminar variante") }
+                IconButton(onClick = onRemove) { DomesticIcon(DomesticIcons.Delete, "Eliminar variante") }
             }
             Text("Ingredientes de la variante", style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1138,12 +1131,12 @@ private fun VariantEditor(
                     ingredientName = ""
                     ingredientQuantity = ""
                     ingredientUnit = ""
-                }) { Icon(Icons.Filled.Add, "Añadir ingrediente de variante") }
+                }) { DomesticIcon(DomesticIcons.Add, "Añadir ingrediente de variante") }
             }
             variant.ingredients.forEachIndexed { index, ingredient ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(listOf(ingredient.name, ingredient.quantity, ingredient.unit).filter { it.isNotBlank() }.joinToString(" "), Modifier.weight(1f))
-                    IconButton(onClick = { onRemoveIngredient(index) }) { Icon(Icons.Filled.Delete, "Eliminar ingrediente") }
+                    IconButton(onClick = { onRemoveIngredient(index) }) { DomesticIcon(DomesticIcons.Delete, "Eliminar ingrediente") }
                 }
             }
         }

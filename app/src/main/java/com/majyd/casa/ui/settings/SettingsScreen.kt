@@ -13,18 +13,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Wifi
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,7 +22,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -92,7 +81,7 @@ fun SettingsScreen(
             title = { Text(section.title) },
             navigationIcon = {
                 IconButton(onClick = { if (section == SettingsSection.MENU) onBack() else section = SettingsSection.MENU }) {
-                    Text("‹", style = MaterialTheme.typography.headlineSmall)
+                    DomesticIcon(DomesticIcons.Back, "Volver")
                 }
             },
         )
@@ -174,17 +163,17 @@ private fun SettingsMenu(onSelect: (SettingsSection) -> Unit, onOpenSync: () -> 
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SettingMenuCard("Grupos", "Organizar personas", Icons.Filled.Group) { onSelect(SettingsSection.GROUPS) }
-        SettingMenuCard("Hogar", "Gestionar personas", Icons.Filled.Home) { onSelect(SettingsSection.HOUSEHOLD) }
-        SettingMenuCard("Union de dispositivos", "Wi-Fi y vinculacion", Icons.Filled.Wifi) { onOpenSync() }
-        SettingMenuCard("Nombre de la casa", "Identidad del hogar", Icons.Filled.Home) { onSelect(SettingsSection.HOME_NAME) }
-        SettingMenuCard("Apariencia", "Colores y modo oscuro", Icons.Filled.Palette) { onSelect(SettingsSection.APPEARANCE) }
-        SettingMenuCard("Tarjetas resumen", "Orden y visibilidad", Icons.Filled.Tune) { onSelect(SettingsSection.DASHBOARD) }
+        SettingMenuCard("Grupos", "Organizar personas", DomesticIcons.Groups) { onSelect(SettingsSection.GROUPS) }
+        SettingMenuCard("Hogar", "Gestionar personas", DomesticIcons.Household) { onSelect(SettingsSection.HOUSEHOLD) }
+        SettingMenuCard("Union de dispositivos", "Wi-Fi y vinculacion", DomesticIcons.Wifi) { onOpenSync() }
+        SettingMenuCard("Nombre de la casa", "Identidad del hogar", DomesticIcons.Home) { onSelect(SettingsSection.HOME_NAME) }
+        SettingMenuCard("Apariencia", "Colores y modo oscuro", DomesticIcons.Appearance) { onSelect(SettingsSection.APPEARANCE) }
+        SettingMenuCard("Tarjetas resumen", "Orden y visibilidad", DomesticIcons.Dashboard) { onSelect(SettingsSection.DASHBOARD) }
     }
 }
 
 @Composable
-private fun SettingMenuCard(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+private fun SettingMenuCard(title: String, subtitle: String, icon: DomesticIcons, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(0.48f),
@@ -192,7 +181,7 @@ private fun SettingMenuCard(title: String, subtitle: String, icon: androidx.comp
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            DomesticIcon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(8.dp))
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
@@ -274,13 +263,13 @@ private fun HouseholdSection(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     IconButton(onClick = { editingPersonId = person.id }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Editar ${person.name}")
+                        DomesticIcon(DomesticIcons.Edit, contentDescription = "Editar ${person.name}")
                     }
                     IconButton(onClick = { onAssignDevice(person.id) }) {
-                        Icon(Icons.Filled.Link, contentDescription = "Asociar este móvil a ${person.name}")
+                        DomesticIcon(DomesticIcons.Link, contentDescription = "Asociar este móvil a ${person.name}")
                     }
                     IconButton(onClick = { pendingDeletePersonId = person.id }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar ${person.name}", tint = MaterialTheme.colorScheme.error)
+                        DomesticIcon(DomesticIcons.Delete, contentDescription = "Eliminar ${person.name}", tint = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -363,7 +352,7 @@ private fun HouseholdSection(
             text = { Text(id) },
             confirmButton = {
                 TextButton(onClick = { clipboard.setText(AnnotatedString(id)) }) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copiar identificador")
+                    DomesticIcon(DomesticIcons.Copy, contentDescription = "Copiar identificador")
                     Text("Copiar", modifier = Modifier.padding(start = 6.dp))
                 }
             },
@@ -487,8 +476,8 @@ private fun DashboardCardRow(
         Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = visible, onCheckedChange = { onToggle() })
             Text(card.toDestination().title, modifier = Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodyMedium)
-            IconButton(onClick = onMoveUp, enabled = visible) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Subir") }
-            IconButton(onClick = onMoveDown, enabled = visible) { Icon(Icons.Filled.ArrowDownward, contentDescription = "Bajar") }
+            IconButton(onClick = onMoveUp, enabled = visible) { DomesticIcon(DomesticIcons.MoveUp, contentDescription = "Subir") }
+            IconButton(onClick = onMoveDown, enabled = visible) { DomesticIcon(DomesticIcons.MoveDown, contentDescription = "Bajar") }
         }
     }
 }

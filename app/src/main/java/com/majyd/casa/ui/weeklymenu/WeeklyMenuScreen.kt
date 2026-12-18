@@ -23,10 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import android.graphics.BitmapFactory
 import android.util.Base64
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Restaurant
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,7 +34,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -85,13 +82,13 @@ fun WeeklyMenuScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Volver")
+                        DomesticIcon(DomesticIcons.Back, contentDescription = "Volver")
                     }
                 },
                 title = { Text("Menú") },
                 actions = {
                     TextButton(onClick = onOpenDishes) {
-                        Icon(Icons.Filled.Restaurant, contentDescription = null)
+                        DomesticIcon(DomesticIcons.Lunch, contentDescription = null)
                         Text("Catalogo de platos")
                     }
                 },
@@ -363,7 +360,7 @@ private fun RecipeDetailScreen(
                     item {
                         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)).border(BorderStroke(1.dp, MaterialTheme.colorScheme.primary), RoundedCornerShape(16.dp))) {
                             if (bitmap != null) Image(bitmap.asImageBitmap(), detail.dish.name, Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
-                            else Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Restaurant, "Sin imagen", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp)) }
+                            else Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) { DomesticIcon(DomesticIcons.Lunch, "Sin imagen", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp)) }
                         }
                     }
                     item { RecipeSection("Ingredientes") { if (detail.ingredients.isEmpty()) Text("Sin ingredientes") else detail.ingredients.forEach { Text(listOfNotNull(it.name, it.quantity?.toString(), it.unit.takeIf { unit -> unit.isNotBlank() }).joinToString(" ")) } } }
@@ -441,7 +438,7 @@ private fun RecipeDetailDialog(
                                     modifier = Modifier.fillMaxWidth().height(120.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Filled.Restaurant, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    DomesticIcon(DomesticIcons.Lunch, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }

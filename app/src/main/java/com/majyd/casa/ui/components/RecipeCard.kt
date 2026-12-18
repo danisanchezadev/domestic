@@ -15,17 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.Timer
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -95,7 +90,7 @@ fun RecipeCard(
                         modifier = Modifier.fillMaxWidth().height(imageHeight).clip(RoundedCornerShape(13.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Restaurant, contentDescription = "Sin imagen", tint = RecipeCardText)
+                        DomesticIcon(DomesticIcons.Lunch, contentDescription = "Sin imagen", tint = RecipeCardText)
                     }
                 }
                 Text(
@@ -116,7 +111,7 @@ fun RecipeCard(
                         modifier = Modifier.weight(1f),
                         contentAlignment = Alignment.Center,
                     ) {
-                        RecipeCardInfo(Icons.Filled.Timer, dish.preparationMinutes?.let { "$it min" } ?: "—", compact)
+                        RecipeCardInfo(DomesticIcons.Timer, dish.preparationMinutes?.let { "$it min" } ?: "—", compact)
                     }
                     androidx.compose.foundation.Canvas(Modifier.width(1.dp).height(28.dp)) {
                         drawLine(
@@ -130,7 +125,7 @@ fun RecipeCard(
                         modifier = Modifier.weight(1f),
                         contentAlignment = Alignment.Center,
                     ) {
-                        RecipeCardInfo(Icons.Filled.People, dish.servings?.let { "$it raciones" } ?: "—", compact)
+                        RecipeCardInfo(DomesticIcons.People, dish.servings?.let { "$it raciones" } ?: "—", compact)
                     }
                 }
             }
@@ -140,14 +135,14 @@ fun RecipeCard(
                 onEdit?.let { edit ->
                     DropdownMenuItem(
                         text = { Text("Editar") },
-                        leadingIcon = { Icon(Icons.Filled.Edit, "Editar") },
+                        leadingIcon = { DomesticIcon(DomesticIcons.Edit, "Editar") },
                         onClick = { actionsOpen = false; edit() },
                     )
                 }
                 onDelete?.let { delete ->
                     DropdownMenuItem(
                         text = { Text("Eliminar") },
-                        leadingIcon = { Icon(Icons.Filled.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { DomesticIcon(DomesticIcons.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) },
                         onClick = { actionsOpen = false; delete() },
                     )
                 }
@@ -157,7 +152,7 @@ fun RecipeCard(
 }
 
 @Composable
-private fun RecipeCardInfo(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, compact: Boolean) {
+private fun RecipeCardInfo(icon: DomesticIcons, text: String, compact: Boolean) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -165,7 +160,7 @@ private fun RecipeCardInfo(icon: androidx.compose.ui.graphics.vector.ImageVector
             .wrapContentWidth()
             .padding(horizontal = if (compact) 1.dp else 3.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = RecipeCardText, modifier = Modifier.size(if (compact) 16.dp else 20.dp))
+        DomesticIcon(icon, contentDescription = null, tint = RecipeCardText, modifier = Modifier.size(if (compact) 16.dp else 20.dp))
         Text(text, color = RecipeCardText, style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium, maxLines = 1)
     }
 }

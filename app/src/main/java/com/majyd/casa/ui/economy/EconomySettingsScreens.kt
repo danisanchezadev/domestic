@@ -10,18 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -50,7 +46,7 @@ internal fun EconomySettingsScreen(state: EconomyUiState, viewModel: EconomyView
     var minimum by remember(state.target) { mutableStateOf("%.2f".format(java.util.Locale.US, state.target.minimumCents / 100.0)) }
     var fiscalStartMonth by remember(state.settings) { mutableStateOf(state.settings.fiscalStartMonth) }
     var monthMenuOpen by remember { mutableStateOf(false) }
-    Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(title = { Text("Ajustes de economía", fontWeight = FontWeight.ExtraBold) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFFF8F1E8).copy(alpha = 0.94f))) }) { padding ->
+    Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(title = { Text("Ajustes de economía", fontWeight = FontWeight.ExtraBold) }, navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFFF8F1E8).copy(alpha = 0.94f))) }) { padding ->
         EconomyBackground {
             Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Text("Objetivos mensuales", fontWeight = FontWeight.ExtraBold)
@@ -90,7 +86,7 @@ internal fun EconomyCategorySettingsScreen(state: EconomyUiState, viewModel: Eco
         EconomyCategoryTypeScreen(state, viewModel, selectedType!!, onBack = { selectedType = null })
         return
     }
-    Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(title = { Text("Configurar categorías", fontWeight = FontWeight.ExtraBold) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFFF8F1E8).copy(alpha = 0.94f))) }) { padding ->
+    Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(title = { Text("Configurar categorías", fontWeight = FontWeight.ExtraBold) }, navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFFF8F1E8).copy(alpha = 0.94f))) }) { padding ->
         EconomyBackground {
             Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Button(
@@ -120,10 +116,10 @@ private fun EconomyCategoryTypeScreen(state: EconomyUiState, viewModel: EconomyV
     var editingId by remember { mutableStateOf<String?>(null) }
     var pendingArchive by remember { mutableStateOf<EconomyCategory?>(null) }
     val title = when (type) { EconomyMovementType.INCOME -> "Categorías de ingresos"; EconomyMovementType.EXPENSE -> "Categorías de gastos"; EconomyMovementType.INVESTMENT -> "Categorías de inversión" }
-    Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(title = { Text(title, fontWeight = FontWeight.ExtraBold) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFFF8F1E8).copy(alpha = 0.94f))) }) { padding ->
+    Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(title = { Text(title, fontWeight = FontWeight.ExtraBold) }, navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFFF8F1E8).copy(alpha = 0.94f))) }) { padding ->
         EconomyBackground {
             LazyColumn(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color(0xFFF8F1E8).copy(alpha = 0.94f))) { Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text(if (editingId == null) "Nueva categoría" else "Editar categoría") }, singleLine = true); IconButton(onClick = { viewModel.saveCategory(editingId, type, name); name = ""; editingId = null }) { Icon(Icons.Filled.Add, "Guardar categoría") } } } }
+                item { Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color(0xFFF8F1E8).copy(alpha = 0.94f))) { Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text(if (editingId == null) "Nueva categoría" else "Editar categoría") }, singleLine = true); IconButton(onClick = { viewModel.saveCategory(editingId, type, name); name = ""; editingId = null }) { DomesticIcon(DomesticIcons.Save, "Guardar categoría") } } } }
                 items(state.categories.filter { it.type == type }) { category -> CategoryRow(category, onEdit = { editingId = category.id; name = category.name }, onDelete = { pendingArchive = category }) }
             }
         }
@@ -141,5 +137,5 @@ private fun EconomyCategoryTypeScreen(state: EconomyUiState, viewModel: EconomyV
 
 @Composable
 private fun CategoryRow(category: EconomyCategory, onEdit: () -> Unit, onDelete: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Text(category.name, Modifier.weight(1f), fontWeight = FontWeight.Bold); IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "Editar") }; IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "Eliminar") } } }
+    Card(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Text(category.name, Modifier.weight(1f), fontWeight = FontWeight.Bold); IconButton(onClick = onEdit) { DomesticIcon(DomesticIcons.Edit, "Editar") }; IconButton(onClick = onDelete) { DomesticIcon(DomesticIcons.Delete, "Eliminar") } } }
 }

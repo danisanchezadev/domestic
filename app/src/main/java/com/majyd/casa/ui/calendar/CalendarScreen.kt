@@ -11,14 +11,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Settings
+import com.majyd.casa.ui.icons.DomesticIcon
+import com.majyd.casa.ui.icons.DomesticIcons
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -27,7 +21,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -104,13 +97,13 @@ fun CalendarScreen(
                     colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.Filled.ArrowBack, contentDescription = "Volver", tint = MaterialTheme.colorScheme.onSurface)
+                            DomesticIcon(DomesticIcons.Back, contentDescription = "Volver", tint = MaterialTheme.colorScheme.onSurface)
                         }
                     },
                     title = { Text("Agenda", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold) },
                     actions = {
                         IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Ajustes de agenda")
+                            DomesticIcon(DomesticIcons.Settings, contentDescription = "Ajustes de agenda")
                         }
                     },
                 )
@@ -141,7 +134,7 @@ fun CalendarScreen(
                         onClick = { viewModel.newEvent(); draftOpen = true },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = null)
+                        DomesticIcon(DomesticIcons.Add, contentDescription = null)
                         Text("Nuevo evento", Modifier.padding(start = 8.dp), fontWeight = FontWeight.ExtraBold)
                     }
                 }
@@ -255,7 +248,7 @@ private fun CalendarDayDialog(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     FilledTonalButton(onClick = { onEdit(occurrence) }) { Text("Editar", fontWeight = FontWeight.ExtraBold) }
                                     IconButton(onClick = { onDelete(occurrence) }) {
-                                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                                        DomesticIcon(DomesticIcons.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
@@ -367,9 +360,9 @@ private fun CalendarMonthCard(
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onPrevious) { Text("‹") }
+                TextButton(onClick = onPrevious) { DomesticIcon(DomesticIcons.ChevronLeft, "Mes anterior") }
                 Text("${spanishMonth(state.displayedMonth.month.value)} ${state.displayedMonth.year}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                TextButton(onClick = onNext) { Text("›") }
+                TextButton(onClick = onNext) { DomesticIcon(DomesticIcons.ChevronRight, "Mes siguiente") }
             }
             Row(Modifier.fillMaxWidth()) {
                 listOf("L", "M", "X", "J", "V", "S", "D").forEach { Text(it, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold) }
@@ -479,7 +472,7 @@ private fun CalendarDraftCard(
                     singleLine = true,
                 )
                 IconButton(onClick = onManagePlaces) {
-                    Icon(Icons.Filled.Place, contentDescription = "Elegir lugar")
+                    DomesticIcon(DomesticIcons.Location, contentDescription = "Elegir lugar")
                 }
             }
             Text("Inicio", style = MaterialTheme.typography.labelLarge)
@@ -629,14 +622,14 @@ private fun CalendarEventRow(
                 if (!restoreMode) {
                     AssistChip(onClick = { onEdit(event) }, label = { Text("Editar") })
                     IconButton(onClick = { onDelete(event) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                        DomesticIcon(DomesticIcons.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
                     }
                 } else {
                     IconButton(onClick = { onRestore?.invoke(event) }) {
-                        Icon(Icons.Filled.Restore, contentDescription = "Restaurar")
+                        DomesticIcon(DomesticIcons.Restore, contentDescription = "Restaurar")
                     }
                     IconButton(onClick = { onDeletePermanently?.invoke(event) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar definitivamente", tint = MaterialTheme.colorScheme.error)
+                        DomesticIcon(DomesticIcons.Delete, contentDescription = "Eliminar definitivamente", tint = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -741,7 +734,7 @@ private fun PlaceManagerDialog(places: List<CalendarPlace>, onSave: (String?, St
                         TextButton(onClick = { onSelect(place) }, modifier = Modifier.weight(1f)) { Text(place.name) }
                         TextButton(onClick = { editingId = place.id; name = place.name }) { Text("Editar") }
                         IconButton(onClick = { onDelete(place) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Eliminar lugar", tint = MaterialTheme.colorScheme.error)
+                            DomesticIcon(DomesticIcons.Delete, contentDescription = "Eliminar lugar", tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
