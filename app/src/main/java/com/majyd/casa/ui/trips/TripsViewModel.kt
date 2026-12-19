@@ -11,6 +11,8 @@ import com.majyd.casa.data.model.TripPreparationRules
 import com.majyd.casa.data.model.TripCatalogDecisionItem
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.repository.TripRepository
+import com.majyd.casa.data.repository.SettingsRepository
+import com.majyd.casa.data.model.AppPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
@@ -27,6 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 class TripsViewModel @Inject constructor(
     private val repository: TripRepository,
     householdRepository: HouseholdRepository,
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
     val trips: StateFlow<List<TripItem>> = repository.observeTrips()
         .recoverObservation()
@@ -50,6 +53,16 @@ class TripsViewModel @Inject constructor(
     fun catalogDecisions(id: String): StateFlow<List<TripCatalogDecisionItem>> = catalogDecisionFlows.getOrPut(id) { repository.observeCatalogDecisions(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
 
     fun clearOperationError() { _operationError.value = null }
+
+    fun updateTripDashboard(block: (AppPreferences) -> AppPreferences) = viewModelScope.launch {
+        try {
+            settingsRepository.update(block)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudieron guardar los ajustes de viajes."
+        }
+    }
 
     fun saveTrip(id: String?, name: String, destination: String, start: String, end: String, participants: Set<String>, notes: String, onSaved: () -> Unit) = viewModelScope.launch {
         if (!saveTripMutex.tryLock()) return@launch

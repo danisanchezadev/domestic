@@ -10,10 +10,14 @@ class SyncCryptoTest {
     fun encryptsAndDecryptsWithIntegrity() {
         val crypto = SyncCrypto("123456")
         val encrypted = crypto.encrypt("contenido privado")
+        val tampered = encrypted.toCharArray().also { chars ->
+            val index = chars.size / 2
+            chars[index] = if (chars[index] == 'A') 'B' else 'A'
+        }.concatToString()
 
         assertEquals("contenido privado", crypto.decrypt(encrypted))
         assertNotEquals(encrypted, crypto.encrypt("contenido privado"))
-        assertThrows(Exception::class.java) { crypto.decrypt(encrypted.dropLast(2) + "xx") }
+        assertThrows(Exception::class.java) { crypto.decrypt(tampered) }
     }
 
     @Test
