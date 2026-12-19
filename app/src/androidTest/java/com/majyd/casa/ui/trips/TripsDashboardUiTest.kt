@@ -25,6 +25,7 @@ import com.majyd.casa.data.model.Person
 import com.majyd.casa.data.model.PersonDeletionResult
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripCatalogDecisionItem
+import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPreparationItem
@@ -36,6 +37,7 @@ import com.majyd.casa.ui.theme.CasaTheme
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
@@ -306,6 +308,31 @@ class TripsDashboardUiTest {
     }
 
     @Test
+    fun tappingHighlightedActivityCardOpensItsItineraryDay() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 0), ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val active = trip("active-card-navigation", "Active trip", today - 1, today + 2)
+        val fixture = launch(listOf(active), initialTime = now)
+        fixture.repository.activities(active.id).value = listOf(
+            TripActivityItem("tomorrow-activity", active.id, 2, 11 * 60, "Visita de mañana", "CULTURAL_VISIT", "Museo", today + 1),
+        )
+        rule.waitForIdle()
+        rule.onNodeWithText("Active trip").performClick()
+        rule.onNodeWithTag("trip-current-activity-card").performScrollTo().performClick()
+        rule.onNodeWithText("Visita de mañana").assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingTodaySummaryOpensFullItinerary() {
+        val today = LocalDate.now().toEpochDay()
+        val active = trip("today-summary", "Active trip", today - 1, today + 1)
+        launch(listOf(active))
+        rule.onNodeWithText("Active trip").performClick()
+        rule.onNodeWithTag("trip-today-card").performScrollTo().performClick()
+        rule.onNodeWithText("No hay actividades para este día.").assertIsDisplayed()
+    }
+
+    @Test
     fun sharedTestClockRefreshesActivityAndTripStateAtBoundaries() {
         val now = LocalDate.now().atTime(8, 0).atZone(ZoneId.systemDefault())
         val today = now.toLocalDate().toEpochDay()
@@ -432,6 +459,200 @@ class TripsDashboardUiTest {
 
         rule.onNodeWithText(destination).assertIsDisplayed()
         capture("via08r2-narrow-large-font-long-destination")
+    }
+
+    @Test
+    fun planningTripDetailShowsRealProgressAndNavigatesToExistingSections() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 0), ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val planned = trip("detail-planning", "Dublín", today + 4, today + 6)
+            .copy(participantIds = setOf("person-1"), notes = "Confirmar el horario de llegada.")
+        val fixture = launch(listOf(planned), initialTime = now)
+        val required = TripCatalog.entries[0]
+        val notRequired = TripCatalog.entries[1]
+        fixture.repository.setDecisions(planned.id, listOf(
+            TripCatalogDecisionItem(planned.id, required.id, com.majyd.casa.data.model.TripCatalogStates.REQUIRED),
+            TripCatalogDecisionItem(planned.id, notRequired.id, com.majyd.casa.data.model.TripCatalogStates.NOT_REQUIRED),
+        ))
+        fixture.repository.setPreparation(planned.id, listOf(
+            TripPreparationItem("prep-open", planned.id, required.name, required.category, completed = false, catalogId = required.id),
+            TripPreparationItem("prep-done", planned.id, "Revisar ruta", "Personalizado", completed = true),
+        ))
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Dublín").performClick()
+        rule.onNodeWithTag("trip-detail-screen").assertExists()
+        rule.onNodeWithText("Comienza tu viaje en").assertIsDisplayed()
+        rule.onNodeWithText("Revisión de preparativos: 2/${TripCatalog.entries.size}").assertIsDisplayed()
+        rule.onNodeWithText("Tareas completadas: 1/2").assertIsDisplayed()
+        rule.onNodeWithText("Próximo preparativo", substring = true).assertDoesNotExist()
+        capture("via09-detail-planning-green-light")
+
+        rule.onNodeWithTag("trip-information-summary").performClick()
+        rule.onNodeWithTag("trip-information-screen").assertExists()
+        rule.onNodeWithText("Confirmar el horario de llegada.").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Volver").performClick()
+        rule.onNodeWithTag("trip-detail-screen").assertExists()
+
+        rule.onNodeWithTag("trip-itinerary-summary").performScrollTo().performClick()
+        rule.onNodeWithText("No hay actividades para este día.").assertIsDisplayed()
+    }
+
+    @Test
+    fun activeTripDetailUsesSharedClockAndShowsChronologicalTodayTimeline() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 15), ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val active = trip("detail-active", "Reikiavik", today - 1, today + 2)
+        val fixture = launch(listOf(active), initialTime = now)
+        val longTitle = "Recorrido guiado por el centro histórico y sus edificios principales"
+        val longNotes = "La entrada está en la plaza norte; comprobar el acceso y llevar la reserva descargada."
+        fixture.repository.activities(active.id).value = listOf(
+            TripActivityItem("activity-past", active.id, 1, 8 * 60, "Desayuno", "RESTAURANT", "", today, 9 * 60, 60),
+            TripActivityItem("activity-current", active.id, 1, 10 * 60, longTitle, "CULTURAL_VISIT", "Austurvöllur, Reikiavik", today, 11 * 60, 60, longNotes),
+            TripActivityItem("activity-untimed", active.id, 1, null, "Paseo libre", "WALK", "", today),
+            TripActivityItem("activity-tomorrow", active.id, 2, 9 * 60, "Museo", "CULTURAL_VISIT", "", today + 1, 10 * 60, 60),
+        )
+        rule.waitForIdle()
+        rule.onNodeWithText("Reikiavik").performClick()
+        rule.onNodeWithText("Día 2 de 4").assertIsDisplayed()
+        rule.onNodeWithText("Actividad actual").assertIsDisplayed()
+        rule.onAllNodesWithText(longTitle).assertCountEquals(2)
+        rule.onNodeWithTag("trip-today-card").performScrollTo()
+        rule.onNodeWithText("08:00").assertIsDisplayed()
+        rule.onNodeWithText("10:00").assertIsDisplayed()
+        rule.onNodeWithText("Sin hora").assertIsDisplayed()
+        rule.onNodeWithText(longNotes, substring = true).assertExists()
+        capture("via09-detail-active-timeline-long-description")
+
+        rule.onNodeWithTag("trip-day-$today").performClick()
+        rule.onNodeWithTag("itinerary-day-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun completedTripDetailOmitsCountdownAndTemporalProgressButKeepsManagementSections() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.NOON, ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val completed = trip("detail-completed", "Lisboa", today - 8, today - 5)
+        launch(listOf(completed), initialTime = now)
+        rule.onNodeWithText("Lisboa").performClick()
+        rule.onNodeWithText("Viaje realizado").assertIsDisplayed()
+        rule.onNodeWithTag("trip-countdown-card").assertDoesNotExist()
+        rule.onNodeWithTag("trip-today-card").assertDoesNotExist()
+        rule.onNodeWithTag("trip-itinerary-summary").assertExists()
+        rule.onNodeWithTag("trip-information-summary").assertExists()
+        rule.onNodeWithTag("trip-preparation-summary").assertExists()
+        capture("via09-detail-completed-green-light")
+    }
+
+    @Test
+    fun tripWithoutDatesActivitiesParticipantsOrNotesShowsOnlyAvailableInformation() {
+        launch(listOf(trip("detail-undated", "Viaje abierto", null, null)))
+        rule.onNodeWithText("Viaje abierto").performClick()
+        rule.onNodeWithTag("trip-countdown-card").assertDoesNotExist()
+        rule.onNodeWithTag("trip-itinerary-summary").assertIsDisplayed()
+        rule.onNodeWithText("El itinerario se puede consultar aunque todavía no haya fechas asignadas.").assertExists()
+        rule.onNodeWithTag("trip-information-summary").performClick()
+        rule.onNodeWithText("No hay más información guardada para este viaje.").assertExists()
+        rule.onNodeWithText("Participantes").assertDoesNotExist()
+    }
+
+    @Test
+    fun singleTodayActivityRendersTimelineWithoutExtraEntries() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 15), ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val active = trip("detail-single-activity", "Lisboa", today, today)
+        val fixture = createFixture(listOf(active), initialTime = now)
+        fixture.repository.activities(active.id).value = listOf(
+            TripActivityItem("single-activity", active.id, 0, 12 * 60, "Comida familiar", "RESTAURANT", "Casa", today, 13 * 60, 60),
+        )
+        rule.setContent {
+            CasaTheme(false, ColorTheme.GREEN) {
+                Surface {
+                    TripsScreen(AppPreferences(), onBack = {}, viewModel = fixture.viewModel, timeSource = fixture.time)
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Lisboa").performClick()
+        rule.onNodeWithTag("trip-today-card").performScrollTo()
+        rule.onAllNodesWithText("Comida familiar").assertCountEquals(2)
+        capture("via09-timeline-single-green-light")
+    }
+
+    @Test
+    fun openTripDetailReclassifiesAtStartAndEndWithoutNavigationReset() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.NOON, ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val trip = trip("detail-transition", "Oporto", today + 1, today + 2)
+        val fixture = launch(listOf(trip), initialTime = now)
+        rule.onNodeWithText("Oporto").performClick()
+        rule.onNodeWithText("Comienza tu viaje en").assertIsDisplayed()
+
+        rule.runOnIdle { fixture.time.value = now.plusDays(1) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Día 1 de 2").assertIsDisplayed()
+        rule.onNodeWithTag("trip-today-card").assertIsDisplayed()
+
+        rule.runOnIdle { fixture.time.value = now.plusDays(3) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Viaje realizado").assertIsDisplayed()
+        rule.onNodeWithTag("trip-countdown-card").assertDoesNotExist()
+    }
+
+    @Test
+    fun detailScreensCaptureAllStatusesAcrossThemeAndBrightnessMatrix() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 15), ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val planned = trip("matrix-planned", "Dublín", today + 4, today + 6)
+        val active = trip("matrix-active", "Reikiavik", today - 1, today + 2)
+        val completed = trip("matrix-completed", "Lisboa", today - 8, today - 5)
+        val fixture = createFixture(listOf(planned, active, completed), initialTime = now)
+        fixture.repository.activities(active.id).value = listOf(
+            TripActivityItem("matrix-a1", active.id, 1, 8 * 60, "Desayuno", "RESTAURANT", "", today, 9 * 60, 60),
+            TripActivityItem("matrix-a2", active.id, 1, 10 * 60, "Ruta cultural con descripción suficientemente larga para probar saltos de línea", "CULTURAL_VISIT", "Austurvöllur, Reikiavik", today, 11 * 60, 60, "Acceso por la entrada norte y reserva guardada en el teléfono."),
+            TripActivityItem("matrix-a3", active.id, 1, null, "Paseo libre", "WALK", "", today),
+        )
+        rule.setContent {
+            val preferences by fixture.settings.preferences.collectAsState(initial = fixture.initialPreferences)
+            CasaTheme(preferences.darkMode, preferences.colorTheme) {
+                Surface(Modifier.testTag("via09-matrix-root")) {
+                    TripsScreen(preferences, onBack = {}, viewModel = fixture.viewModel, timeSource = fixture.time)
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        val themes = listOf(
+            ColorTheme.GREEN to "green",
+            ColorTheme.PURPLE to "purple",
+            ColorTheme.ULTRAMAR to "ultramar",
+        )
+        for ((theme, themeLabel) in themes) {
+            for (dark in listOf(false, true)) {
+                fixture.settings.updateForTest { it.copy(colorTheme = theme, darkMode = dark) }
+                rule.waitForIdle()
+                val brightness = if (dark) "dark" else "light"
+                for ((tripItem, statusLabel) in listOf(
+                    planned to "planning",
+                    active to "active",
+                    completed to "completed",
+                )) {
+                    rule.onNodeWithTag("via08-trip-list")
+                        .performScrollToNode(hasText(tripItem.destination))
+                    rule.onNodeWithText(tripItem.destination).performClick()
+                    rule.onNodeWithTag("trip-detail-screen").assertExists()
+                    capture("via09-detail-$statusLabel-$themeLabel-$brightness")
+                    if (tripItem.id == active.id) {
+                        rule.onNodeWithTag("trip-today-card").performScrollTo()
+                        rule.onAllNodesWithText("Ruta cultural con descripción suficientemente larga para probar saltos de línea").assertCountEquals(2)
+                        capture("via09-timeline-long-$themeLabel-$brightness")
+                        rule.onNodeWithTag("trip-detail-screen").performScrollToIndex(0)
+                    }
+                    rule.onNodeWithContentDescription("Volver a viajes").performClick()
+                    rule.waitForIdle()
+                }
+            }
+        }
     }
 
     private fun launch(

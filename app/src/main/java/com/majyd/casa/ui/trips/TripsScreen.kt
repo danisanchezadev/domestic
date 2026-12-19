@@ -149,6 +149,7 @@ fun TripsScreen(
     var deleteCandidate by remember { mutableStateOf<TripItem?>(null) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var section by rememberSaveable { mutableStateOf("detail") }
+    var itineraryDayToOpen by rememberSaveable { mutableStateOf<Int?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var showAllPlanning by rememberSaveable { mutableStateOf(false) }
     var showAllCompleted by rememberSaveable { mutableStateOf(false) }
@@ -169,6 +170,13 @@ fun TripsScreen(
         }
     }
     val current = trips.firstOrNull { it.id == selected }
+    LaunchedEffect(selected, trips, tripsLoadState) {
+        if (selected != null && tripsLoadState == TripsViewModel.TripsLoadState.LOADED && current == null) {
+            selected = null
+            section = "detail"
+            itineraryDayToOpen = null
+        }
+    }
     if (editing != null) {
         TripEditorScreen(
             trip = editing!!,
@@ -192,7 +200,7 @@ fun TripsScreen(
     }
     Scaffold(
         topBar = {
-            current?.let { activeTrip ->
+            current?.takeIf { section != "detail" }?.let { activeTrip ->
             TopAppBar(
                 title = { Text(activeTrip.displayName()) },
                 navigationIcon = {
@@ -240,8 +248,8 @@ fun TripsScreen(
                     onBack = onBack,
                     onSettings = { settingsOpen = true },
                     onCreate = { editing = TripItem("", "", "", null, null, emptySet(), "") },
-                    onOpen = { selected = it.id; section = "detail" },
-                    onOpenItinerary = { selected = it.id; section = "itinerary" },
+                    onOpen = { selected = it.id; itineraryDayToOpen = null; section = "detail" },
+                    onOpenItinerary = { selected = it.id; itineraryDayToOpen = null; section = "itinerary" },
                     onEdit = { editing = it },
                     onDelete = { deleteCandidate = it },
                     showAllPlanning = showAllPlanning,
@@ -254,9 +262,22 @@ fun TripsScreen(
             when (section) {
                 "preparation" -> PreparationScreen(current, viewModel, Modifier.fillMaxSize().padding(padding), { section = "catalog" }, { section = "luggage" })
                 "luggage" -> LuggageScreen(current, viewModel, Modifier.fillMaxSize().padding(padding))
-                "itinerary" -> ItineraryScreenV2(current, viewModel, Modifier.fillMaxSize().padding(padding))
+                "itinerary" -> ItineraryScreenV2(current, viewModel, Modifier.fillMaxSize().padding(padding), itineraryDayToOpen)
                 "catalog" -> CatalogScreen(current, viewModel, Modifier.fillMaxSize().padding(padding))
-                else -> TripDetail(current, Modifier.fillMaxSize().padding(padding), { section = "preparation" }, { section = "itinerary" })
+                "information" -> TripInformationScreen(current, household.people, Modifier.fillMaxSize().padding(padding))
+                else -> TripDetailScreen(
+                    trip = current,
+                    colorTheme = preferences.colorTheme,
+                    now = now,
+                    viewModel = viewModel,
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    onBack = { selected = null },
+                    onEdit = { editing = current },
+                    onDelete = { deleteCandidate = current },
+                    onPreparation = { section = "preparation" },
+                    onItinerary = { dayIndex -> itineraryDayToOpen = dayIndex; section = "itinerary" },
+                    onInformation = { section = "information" },
+                )
             }
         }
     }
@@ -581,7 +602,7 @@ private fun NextTripActivity(
 }
 
 @Composable
-private fun ObservationPlaceholder(state: TripsObservation<*>, failedMessage: String) {
+internal fun ObservationPlaceholder(state: TripsObservation<*>, failedMessage: String) {
     if (state == TripsObservation.Failed) {
         Text(failedMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     } else {
@@ -589,7 +610,7 @@ private fun ObservationPlaceholder(state: TripsObservation<*>, failedMessage: St
     }
 }
 
-private fun activityTypeIcon(type: String): DomesticIcons = when (type.uppercase(Locale.ROOT)) {
+internal fun activityTypeIcon(type: String): DomesticIcons = when (type.uppercase(Locale.ROOT)) {
     "RESTAURANT" -> DomesticIcons.WeeklyMenu
     "ACCOMMODATION", "CHECK_IN", "CHECK_OUT" -> DomesticIcons.Household
     "CULTURAL_VISIT", "TOURIST_VISIT", "EXCURSION", "SHOW", "SHOPPING" -> DomesticIcons.Plans
@@ -691,15 +712,6 @@ private fun TripInfoToggle(label: String, checked: Boolean, onChange: (Boolean) 
 
 private fun AppPreferences.updateTripInfo(section: String, key: String, enabled: Boolean): AppPreferences {
     return copy(tripDashboard = tripDashboard.withInfoOption(section, key, enabled))
-}
-
-@Composable private fun TripDetail(trip: TripItem, modifier: Modifier, onPreparation: () -> Unit, onItinerary: () -> Unit) {
-    LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text(trip.destination.ifBlank { "Destino pendiente" }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text(trip.dateLabel()); Text("Estado: ${tripStatusLabel(trip)}") }
-        item { Button(onClick = onPreparation, modifier = Modifier.fillMaxWidth()) { DomesticIcon(DomesticIcons.Tasks, null); Text("Preparación", Modifier.padding(start = 8.dp)) } }
-        item { Button(onClick = onItinerary, modifier = Modifier.fillMaxWidth()) { DomesticIcon(DomesticIcons.Map, null); Text("Itinerario", Modifier.padding(start = 8.dp)) } }
-        item { Text("La información general del viaje se muestra arriba. Reservas y servicios aún no están disponibles.", style = MaterialTheme.typography.bodyMedium) }
-    }
 }
 
 @Composable private fun PreparationScreen(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier, onCatalog: () -> Unit, onLuggage: () -> Unit) {
@@ -812,7 +824,7 @@ private fun AppPreferences.updateTripInfo(section: String, key: String, enabled:
     }
 }
 
-@Composable private fun ItineraryScreenV2(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier) {
+@Composable private fun ItineraryScreenV2(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier, initialDayIndex: Int? = null) {
     val activitiesFlow = remember(trip.id) { viewModel.activities(trip.id) }
     val activitiesObservation = remember(activitiesFlow) { activitiesFlow.observeWithLoading() }
     val activityState by activitiesObservation.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
@@ -824,7 +836,7 @@ private fun AppPreferences.updateTripInfo(section: String, key: String, enabled:
     } else null
     val dayCount = dayCountLong?.takeIf { it <= Int.MAX_VALUE.toLong() }?.toInt() ?: 0
     val intervalTooLarge = dayCountLong != null && dayCountLong > Int.MAX_VALUE.toLong()
-    var selectedDay by rememberSaveable(trip.id) { mutableStateOf(0) }
+    var selectedDay by rememberSaveable(trip.id, initialDayIndex) { mutableStateOf(initialDayIndex ?: 0) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<TripActivityItem?>(null) }
     val context = LocalContext.current
@@ -835,7 +847,7 @@ private fun AppPreferences.updateTripInfo(section: String, key: String, enabled:
         item { Text("Itinerario", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
         if (intervalTooLarge) item { Text("El intervalo del viaje es demasiado grande para mostrarlo por días.") }
         else if (dayCount == 0) item { Text("Añade fechas al viaje para organizar el itinerario por días.") }
-        else item { LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) { items(dayCount) { index -> TextButton(onClick = { selectedDay = index }) { Text(LocalDate.ofEpochDay(startDay!! + index).format(DateTimeFormatter.ofPattern("EEE dd"))) } } } }
+        else item { LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) { items(dayCount) { index -> TextButton(onClick = { selectedDay = index }, modifier = Modifier.testTag("itinerary-day-$index")) { Text(LocalDate.ofEpochDay(startDay!! + index).format(DateTimeFormatter.ofPattern("EEE dd"))) } } } }
         if (activities == null) item { ObservationPlaceholder(activityState, "No se pudieron cargar las actividades") }
         else if (visible.isEmpty()) item { Text("No hay actividades para este día.") }
         items(visible, key = { it.id }) { activity -> Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1148,10 +1160,8 @@ private fun dateFromPicker(dialog: DatePickerDialog): LocalDate = LocalDate.of(
     dialog.datePicker.dayOfMonth,
 )
 
-private fun TripItem.displayName(): String = destination.trim().ifBlank { name.trim().ifBlank { "Viaje sin destino" } }
+internal fun TripItem.displayName(): String = destination.trim().ifBlank { name.trim().ifBlank { "Viaje sin destino" } }
 
-private fun tripStatus(trip: TripItem): TripStatus = TripDashboardRules.status(trip, LocalDate.now().toEpochDay())
-private fun tripStatusLabel(trip: TripItem) = when (tripStatus(trip)) { TripStatus.PLANNING -> "En planificación"; TripStatus.UPCOMING -> "Próximo"; TripStatus.IN_PROGRESS -> "En curso"; TripStatus.COMPLETED -> "Realizado" }
 private fun TripItem.dateLabel(): String {
     return TripDashboardRules.dateLabel(this)
 }
