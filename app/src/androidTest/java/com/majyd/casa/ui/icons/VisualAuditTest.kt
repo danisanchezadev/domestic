@@ -33,10 +33,15 @@ class VisualAuditTest {
     @get:Rule val rule = createAndroidComposeRule<TestComposeActivity>()
 
     private fun capture(name: String, dialog: Boolean = false) {
-        if (InstrumentationRegistry.getArguments().getString("ico04") != "true") return
+        val args = InstrumentationRegistry.getArguments()
+        val captureRequested = args.getString("ico04") == "true" ||
+            (args.getString("ico04DarkDishScreens") == "true" &&
+                (name.startsWith("recipe_book-") || name.startsWith("dishes-")))
+        if (!captureRequested) return
         val node = if (dialog) rule.onNode(isDialog()) else rule.onNodeWithTag("preview")
         val image = node.captureToImage().asAndroidBitmap()
-        File(rule.activity.cacheDir, "ico04-$name.png").outputStream().use {
+        val evidenceDir = rule.activity.getExternalFilesDir(null) ?: rule.activity.cacheDir
+        File(evidenceDir, "ico04-$name.png").outputStream().use {
             check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
     }

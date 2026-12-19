@@ -152,7 +152,10 @@ fun DishesScreen(
                 val book = collection == DishCollection.RECIPE_BOOK
                 val stacked = maxWidth < (if (book) 340.dp else 410.dp) * LocalDensity.current.fontScale
                 val create: @Composable () -> Unit = {
-                    TextButton(onClick = viewModel::openNew) {
+                    TextButton(
+                        onClick = viewModel::openNew,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                    ) {
                         DomesticIcon(DomesticIcons.Add, contentDescription = null)
                         Text(if (book) "Nueva receta" else "Nuevo plato")
                     }

@@ -1,28 +1,48 @@
-# ICO04-A — Informe de auditoría visual
+# ICO04-A - Informe de cierre simplificado
 
-## Continuación R1
+Fecha de validación: 2026-12-19
+Commit de referencia: `4e9fec873c9e671485f8c85b2c556a1f029c01fc`
+Sin commit ni push.
 
-Referencia local: commit f0935a1864cdeb2bf1598a693f160b26db13a11a. Sin commit ni push.
+## Alcance ejecutado
 
-### Estado heredado
+Se aplicó la reducción de alcance acordada. Se conservaron las mejoras anteriores y solo se corrigió un defecto reproducible de contraste en las acciones «Nueva receta» y «Nuevo plato» en tema oscuro.
 
-- Tareas: cabecera adaptable y etiqueta/contador separados. Evidencias guardadas.
-- Recetario: buscador y mensajes de estado con contraste; cabecera con superficie cuando la acción salta de fila.
-- Viajes: protección localizada detrás de título y navegación.
-- Economía: colores financieros semánticos adaptados a claro/oscuro.
-- Agenda: estados de fecha vinculados al tema, selección/hoy y ajustes reorganizados.
-- Pruebas nuevas: ModuleIconTest, VisualAuditTest.
-- Suite instrumentada previa: 48 casos, con 2 pruebas E2E de sincronización omitidas; los 4 métodos de iconografía fallaron con «No compose hierarchies found». El XML conserva los stacktraces.
-- Verificaciones previas: 67 unitarias debug y release; lint 0 errores/85 advertencias al ejecutarse con un trabajador. Una ejecución paralela produjo errores internos FIR/lint que desaparecieron con --max-workers=1.
+En `DishesScreen.kt`, el `TextButton` que presenta ambas acciones ahora usa `MaterialTheme.colorScheme.onSurface` como color de contenido. En el tema oscuro verde, esto evita que el texto y el icono Add queden en verde claro de bajo contraste sobre la imagen de fondo. No se modificaron navegación ni lógica de platos.
 
-### R1.01 — Diagnóstico Compose
+En `VisualAuditTest.kt`, se añadió una opción de instrumentación para capturar exclusivamente las dos pantallas afectadas sin activar la matriz ampliada. Las capturas se escriben en el almacenamiento externo privado de la app de depuración para poder extraerlas del AVD. No altera el comportamiento de producción.
 
-Cambiar ModuleIconTest y VisualAuditTest de MainActivity a TestComposeActivity es una hipótesis en validación. Aún no confirmado. Hay que comprobar aislamiento por clase, ambas juntas, tres ejecuciones consecutivas y suite completa.
+## Comprobaciones visuales
 
-Actualización R1: el comando correcto de filtro ejecutó 2 métodos de ModuleIconTest. themedCatalogue pasó. moduleNavigation falló porque TestComposeActivity no es una actividad Hilt y CasaNavHost obtiene ViewModels Hilt. Se anotó la actividad debug con @AndroidEntryPoint para validar si conserva aislamiento Compose y permite las rutas Hilt; pendiente recompilar y volver a ejecutar antes de aceptar la solución.
+- `VisualAuditTest` aislada: 2 pruebas, 0 fallos.
+- `VisualAuditTest` con captura limitada a Recetario y Catálogo de platos en verde oscuro: 2 pruebas, 0 fallos.
+- Se revisaron visualmente `qa/ico04-a/ico04-recipe_book-GREEN-true.png` y `qa/ico04-a/ico04-dishes-GREEN-true.png` después del cambio. Las acciones son legibles y distinguibles sobre la superficie superior oscura.
+- No se verificaron visualmente otros temas oscuros; no formaban parte de esta intervención simplificada.
 
-### R1.02–R1.06 — Pendiente
+## Suite instrumentada completa
 
-Pendiente verificar cabeceras del catálogo con capturas del APK definitivo, desacoplar tema/ancho/escala en la matriz illustratedRoutes, producir evidencias definitivas y comparativa, revisar regresiones, y ejecutar todas las verificaciones finales.
+Comando: `gradlew.bat connectedDebugAndroidTest --max-workers=1 --console=plain`
+Resultado: BUILD SUCCESSFUL. El XML de resultados registra 48 pruebas, 0 fallos y 2 omitidas (46 aprobadas). Las omitidas son `RealLocalWifiSyncE2eTest.realAppClientReceivesOperationsFromRealPeer` y `RealLocalWifiSyncSeederTest.seedOperationForPeer`.
 
-Capturas históricas originales ICO02: qa/ico04-a/before-*.png. Capturas actuales e intermedias: qa/ico04-a/after-*.png, intermediate-*.png, review.png, resumen.png, transversal.png y matrices. No se declaran definitivas hasta regenerarlas desde el APK final y revisarlas.
+## Verificaciones finales
+
+Ejecutadas conjuntamente con `gradlew.bat assembleDebug testDebugUnitTest verifyIconography verifyStringEncoding lintDebug --max-workers=1 --console=plain`:
+
+- `assembleDebug`: correcto.
+- `testDebugUnitTest`: 67 pruebas, 0 fallos, 0 omitidas.
+- `verifyIconography`: correcto.
+- `verifyStringEncoding`: correcto.
+- `lintDebug`: correcto, sin errores fatales.
+- `git diff --check`: correcto; solo reportó avisos de conversión LF/CRLF de Git para los dos archivos Kotlin editados, sin errores de whitespace.
+
+## Reducción deliberada del alcance
+
+No se ejecutaron ni se consideran superados: la matriz visual exhaustiva de temas/ancho/escala, tres ejecuciones consecutivas, regeneración masiva de capturas, auditoría transversal adicional ni homogeneización general de tamaños y alineaciones. No se inició ICO04-B.
+
+## Archivos cambiados en este cierre
+
+- `app/src/main/java/com/majyd/casa/ui/dishes/DishesScreen.kt`
+- `app/src/androidTest/java/com/majyd/casa/ui/icons/VisualAuditTest.kt`
+- `qa/ico04-a/ico04-recipe_book-GREEN-true.png`
+- `qa/ico04-a/ico04-dishes-GREEN-true.png`
+- `INFORME_ICO04_A.md`
