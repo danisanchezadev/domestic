@@ -38,6 +38,7 @@ data class TripPreparationEntity(
     val updatedAt: Long,
     val version: Long,
     val updatedByDevice: String,
+    val assignedPersonId: String? = null,
 )
 
 @Entity(tableName = "trip_luggage", indices = [Index("tripId"), Index("deleted"), Index(value = ["tripId", "activeSourceKey"], unique = true)])

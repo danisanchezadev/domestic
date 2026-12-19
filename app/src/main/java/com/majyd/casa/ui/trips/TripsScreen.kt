@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -93,6 +94,13 @@ import com.majyd.casa.data.model.TripDashboardSettings
 import com.majyd.casa.data.model.TripDashboardSection
 import com.majyd.casa.data.model.TripActivityDashboardRules
 import com.majyd.casa.data.model.TripActivityPhase
+import com.majyd.casa.data.model.Person
+import com.majyd.casa.data.model.TripPreparationItem
+import com.majyd.casa.data.model.TripPreparationStatusFilter
+import com.majyd.casa.data.model.TripPreparationSort
+import com.majyd.casa.data.model.TripPreparationGrouping
+import com.majyd.casa.data.model.TripCatalogCategory
+import com.majyd.casa.data.model.TripCatalogSubcategory
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -148,15 +156,19 @@ fun TripsScreen(
     var editing by remember { mutableStateOf<TripItem?>(null) }
     var deleteCandidate by remember { mutableStateOf<TripItem?>(null) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var preparationItemToEdit by rememberSaveable { mutableStateOf<String?>(null) }
     var section by rememberSaveable { mutableStateOf("detail") }
     var itineraryDayToOpen by rememberSaveable { mutableStateOf<Int?>(null) }
+    var itineraryNavigationRequestId by rememberSaveable { mutableStateOf(0) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var showAllPlanning by rememberSaveable { mutableStateOf(false) }
     var showAllCompleted by rememberSaveable { mutableStateOf(false) }
+    val tripSectionStateHolder = rememberSaveableStateHolder()
     val lifecycleOwner = LocalLifecycleOwner.current
     val systemTimeSource = remember { MutableStateFlow(ZonedDateTime.now()) }
     val activeTimeSource = timeSource ?: systemTimeSource
     val now by activeTimeSource.collectAsStateWithLifecycle()
+    val todayEpochDay = now.toLocalDate().toEpochDay()
     LaunchedEffect(lifecycleOwner, timeSource) {
         if (timeSource == null) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -249,7 +261,12 @@ fun TripsScreen(
                     onSettings = { settingsOpen = true },
                     onCreate = { editing = TripItem("", "", "", null, null, emptySet(), "") },
                     onOpen = { selected = it.id; itineraryDayToOpen = null; section = "detail" },
-                    onOpenItinerary = { selected = it.id; itineraryDayToOpen = null; section = "itinerary" },
+                    onOpenItinerary = {
+                        selected = it.id
+                        itineraryDayToOpen = itineraryDayIndexFor(it, null, todayEpochDay)
+                        itineraryNavigationRequestId++
+                        section = "itinerary"
+                    },
                     onEdit = { editing = it },
                     onDelete = { deleteCandidate = it },
                     showAllPlanning = showAllPlanning,
@@ -259,11 +276,17 @@ fun TripsScreen(
                 )
             }
         } else {
-            when (section) {
-                "preparation" -> PreparationScreen(current, viewModel, Modifier.fillMaxSize().padding(padding), { section = "catalog" }, { section = "luggage" })
+            tripSectionStateHolder.SaveableStateProvider("${current.id}:$section") { when (section) {
+                "preparation" -> PreparationScreen(current, preferences.colorTheme, household.people, todayEpochDay, preparationItemToEdit, { preparationItemToEdit = null }, viewModel, Modifier.fillMaxSize().padding(padding), { section = "detail" }, { section = "catalog" }, { section = "luggage" })
                 "luggage" -> LuggageScreen(current, viewModel, Modifier.fillMaxSize().padding(padding))
-                "itinerary" -> ItineraryScreenV2(current, viewModel, Modifier.fillMaxSize().padding(padding), itineraryDayToOpen)
-                "catalog" -> CatalogScreen(current, viewModel, Modifier.fillMaxSize().padding(padding))
+                "itinerary" -> ItineraryScreenV2(
+                    current,
+                    viewModel,
+                    Modifier.fillMaxSize().padding(padding),
+                    itineraryDayToOpen,
+                    itineraryNavigationRequestId,
+                )
+                "catalog" -> CatalogScreen(current, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding), { section = "preparation" })
                 "information" -> TripInformationScreen(current, household.people, Modifier.fillMaxSize().padding(padding))
                 else -> TripDetailScreen(
                     trip = current,
@@ -275,10 +298,15 @@ fun TripsScreen(
                     onEdit = { editing = current },
                     onDelete = { deleteCandidate = current },
                     onPreparation = { section = "preparation" },
-                    onItinerary = { dayIndex -> itineraryDayToOpen = dayIndex; section = "itinerary" },
+                    onPreparationItem = { item -> preparationItemToEdit = item.id; section = "preparation" },
+                    onItinerary = { dayIndex ->
+                        itineraryDayToOpen = itineraryDayIndexFor(current, dayIndex, todayEpochDay)
+                        itineraryNavigationRequestId++
+                        section = "itinerary"
+                    },
                     onInformation = { section = "information" },
                 )
-            }
+            } }
         }
     }
     deleteCandidate?.let { trip ->
@@ -714,23 +742,338 @@ private fun AppPreferences.updateTripInfo(section: String, key: String, enabled:
     return copy(tripDashboard = tripDashboard.withInfoOption(section, key, enabled))
 }
 
-@Composable private fun PreparationScreen(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier, onCatalog: () -> Unit, onLuggage: () -> Unit) {
+@Composable private fun PreparationScreen(
+    trip: TripItem,
+    theme: ColorTheme,
+    people: List<Person>,
+    todayEpochDay: Long,
+    editPreparationId: String?,
+    onPreparationEditConsumed: () -> Unit,
+    viewModel: TripsViewModel,
+    modifier: Modifier,
+    onBack: () -> Unit,
+    onCatalog: () -> Unit,
+    onLuggage: () -> Unit,
+) {
     val preparationFlow = remember(trip.id) { viewModel.preparation(trip.id) }
-    val preparationObservation = remember(preparationFlow) { preparationFlow.observeWithLoading() }
-    val preparationState by preparationObservation.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
+    val decisionFlow = remember(trip.id) { viewModel.catalogDecisions(trip.id) }
+    val luggageFlow = remember(trip.id) { viewModel.luggage(trip.id) }
+    val preparationStateFlow = remember(preparationFlow) { preparationFlow.observeWithLoading() }
+    val decisionStateFlow = remember(decisionFlow) { decisionFlow.observeWithLoading() }
+    val luggageStateFlow = remember(luggageFlow) { luggageFlow.observeWithLoading() }
+    val preparationState by preparationStateFlow.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
+    val decisionState by decisionStateFlow.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
+    val luggageState by luggageStateFlow.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
     val preparation = (preparationState as? TripsObservation.Loaded)?.value
-    var custom by remember { mutableStateOf(false) }
-    LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Preparación", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-        item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = onCatalog) { Text("Revisar catálogo") }; Button(onClick = { custom = true }) { Text("Añadir preparativo") } } }
-        item { Text("Preparativos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-        if (preparation == null) item { ObservationPlaceholder(preparationState, "No se pudieron cargar los preparativos") }
-        else if (preparation.isEmpty()) item { Text("No hay preparativos todavía.") }
-        items(preparation.orEmpty(), key = { it.id }) { item -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Checkbox(item.completed, { viewModel.togglePreparation(item) }); Text(item.name, Modifier.weight(1f)); Text(item.category, style = MaterialTheme.typography.labelMedium) } }
-        item { Button(onClick = onLuggage, modifier = Modifier.fillMaxWidth()) { DomesticIcon(DomesticIcons.Trips, contentDescription = null); Text("Equipaje", Modifier.padding(start = 8.dp)) } }
-        item { Spacer(Modifier.size(20.dp)) }
+    val decisions = (decisionState as? TripsObservation.Loaded)?.value
+    val luggage = (luggageState as? TripsObservation.Loaded)?.value
+    var editing by remember { mutableStateOf<TripPreparationItem?>(null) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var status by rememberSaveable { mutableStateOf(TripPreparationStatusFilter.PENDING) }
+    var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var assigneeFilter by rememberSaveable { mutableStateOf("__all__") }
+    var sort by rememberSaveable { mutableStateOf(TripPreparationSort.DUE_DATE) }
+    var grouping by rememberSaveable { mutableStateOf(TripPreparationGrouping.NONE) }
+    var filtersOpen by rememberSaveable { mutableStateOf(false) }
+    var deleteCandidate by remember { mutableStateOf<TripPreparationItem?>(null) }
+    LaunchedEffect(preparation, editPreparationId) {
+        val targetId = editPreparationId ?: return@LaunchedEffect
+        preparation?.firstOrNull { it.id == targetId }?.let { editing = it; onPreparationEditConsumed() }
     }
-    if (custom) CustomPreparationDialog { name, category -> if (name.isNotBlank()) viewModel.addPreparation(trip.id, name, category); custom = false }
+    val progress = if (preparation != null && decisions != null) TripDashboardRules.preparationProgress(
+        preparation, decisions, TripCatalog.entries.mapTo(mutableSetOf()) { it.id }, TripCatalog.entries.size, todayEpochDay,
+    ) else null
+    val activeTasks = preparation.orEmpty().filter { item ->
+        item.catalogId == null || decisions.orEmpty().any { it.catalogId == item.catalogId && it.state == TripCatalogStates.REQUIRED }
+    }.distinctBy { it.catalogId?.let { id -> "catalog:$id" } ?: "custom:${it.id}" }
+    val statusTasks = when (status) {
+        TripPreparationStatusFilter.PENDING -> activeTasks.filterNot { it.completed }
+        TripPreparationStatusFilter.COMPLETED -> activeTasks.filter { it.completed }
+        TripPreparationStatusFilter.ALL -> activeTasks
+    }
+    val assigneeTasks = when (assigneeFilter) {
+        "__unassigned__" -> statusTasks.filter { it.assignedPersonId == null }
+        "__historical__" -> statusTasks.filter { it.assignedPersonId != null && it.assignedPersonId !in trip.participantIds }
+        "__all__" -> statusTasks
+        else -> statusTasks.filter { it.assignedPersonId == assigneeFilter }
+    }
+    val categoryTasks = TripPreparationRules.categoryFilter(assigneeTasks, categoryFilter)
+    val visibleTasks = TripPreparationRules.sort(categoryTasks, sort, todayEpochDay)
+    val personNames = people.associate { it.id to it.name }
+    val tripDates = listOfNotNull(trip.startDate, trip.endDate).mapNotNull { runCatching { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale("es", "ES"))) }.getOrNull() }.distinct().joinToString(" · ")
+    val image = when (theme) {
+        ColorTheme.GREEN -> com.majyd.casa.R.drawable.travel_header_green
+        ColorTheme.PURPLE -> com.majyd.casa.R.drawable.travel_header_purple
+        ColorTheme.ULTRAMAR -> com.majyd.casa.R.drawable.travel_header_ultramar
+    }
+    LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(key = "preparation-header") {
+            Box(Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(24.dp))) {
+                Image(painterResource(image), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .80f)).padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") }
+                        Column {
+                            Text("Preparación", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            if (trip.destination.isNotBlank()) Text(trip.destination, style = MaterialTheme.typography.bodyMedium)
+                            if (tripDates.isNotBlank()) Text(tripDates, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "preparation-progress") {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Estado de preparación", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (progress == null) ObservationPlaceholder(
+                        if (preparationState == TripsObservation.Failed || decisionState == TripsObservation.Failed) TripsObservation.Failed else TripsObservation.Loading,
+                        "No se pudo cargar el progreso",
+                    ) else {
+                        Text("Catálogo revisado: ${progress.reviewedCatalogEntries}/${progress.totalCatalogEntries}", style = MaterialTheme.typography.bodySmall)
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { if (progress.totalCatalogEntries == 0) 0f else progress.reviewedCatalogEntries.toFloat() / progress.totalCatalogEntries },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Tareas completadas: ${progress.completedTasks}/${progress.totalTasks}", style = MaterialTheme.typography.bodySmall)
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { if (progress.totalTasks == 0) 0f else progress.completedTasks.toFloat() / progress.totalTasks },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Pendientes ${progress.pendingTasks}", style = MaterialTheme.typography.labelMedium)
+                            Text("Vencidas ${progress.overdueTasks}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                            Text("Completadas ${progress.completedTasks}", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "catalog-access") {
+            val unreviewed = if (decisions == null) null else TripCatalog.entries.count { entry -> decisions.none { it.catalogId == entry.id && it.state in setOf(TripCatalogStates.REQUIRED, TripCatalogStates.NOT_REQUIRED) } }
+            PreparationAccessCard(DomesticIcons.Tasks, "Catálogo de preparativos", unreviewed?.let { if (it == 0) "Todo revisado · $it sin revisar" else "$it sin revisar" } ?: "", onCatalog)
+        }
+        item(key = "luggage-access") {
+            val preparedCount = luggage?.count { it.prepared }
+            PreparationAccessCard(DomesticIcons.Trips, "Equipaje", if (luggage == null) "" else "$preparedCount/${luggage.size} preparados", onLuggage,
+                luggage?.let { if (it.isEmpty()) 0f else preparedCount!!.toFloat() / it.size })
+        }
+        item(key = "new-preparation") {
+            Card(onClick = { editing = null; creating = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = .15f))) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DomesticIcon(DomesticIcons.Add, null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Nuevo preparativo", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    DomesticIcon(DomesticIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        item(key = "preparation-tasks-heading") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Tareas de preparación", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { filtersOpen = !filtersOpen }) { DomesticIcon(DomesticIcons.Filter, "Filtros", Modifier.size(19.dp)); Text("Filtros", Modifier.padding(start = 5.dp)) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TripPreparationStatusFilter.entries.forEach { option ->
+                    TextButton(onClick = { status = option }, modifier = Modifier.weight(1f)) {
+                        val count = when (option) {
+                            TripPreparationStatusFilter.PENDING -> activeTasks.count { !it.completed }
+                            TripPreparationStatusFilter.COMPLETED -> activeTasks.count { it.completed }
+                            TripPreparationStatusFilter.ALL -> activeTasks.size
+                        }
+                        val label = when (option) { TripPreparationStatusFilter.PENDING -> "Pendientes"; TripPreparationStatusFilter.COMPLETED -> "Completadas"; TripPreparationStatusFilter.ALL -> "Todas" }
+                        Text("$label ($count)",
+                            color = if (status == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (filtersOpen) PreparationFilters(people.filter { it.id in trip.participantIds }, statusTasks.any { it.assignedPersonId != null && it.assignedPersonId !in trip.participantIds }, categoryFilter, assigneeFilter, sort, grouping,
+                onCategory = { categoryFilter = it }, onAssignee = { assigneeFilter = it }, onSort = { sort = it }, onGrouping = { grouping = it },
+                onReset = { categoryFilter = null; assigneeFilter = "__all__"; sort = TripPreparationSort.DUE_DATE; grouping = TripPreparationGrouping.NONE })
+        }
+        if (preparation == null) item { ObservationPlaceholder(preparationState, "No se pudieron cargar los preparativos") }
+        else if (visibleTasks.isEmpty()) item { Text(if (preparation.isEmpty()) "No hay preparativos todavía." else "No hay tareas para estos filtros.", modifier = Modifier.padding(vertical = 14.dp)) }
+        else when (grouping) {
+            TripPreparationGrouping.NONE -> items(visibleTasks, key = { "prep-${it.id}" }) { item ->
+                PreparationTaskCard(item, item.assignedPersonId?.let { personNames[it] ?: "Responsable anterior" }, todayEpochDay,
+                    onToggle = { viewModel.togglePreparation(item) }, onEdit = { editing = item },
+                    onDelete = { deleteCandidate = item }, onMarkNotRequired = { item.catalogId?.let { viewModel.setCatalogDecision(trip.id, it, TripCatalogStates.NOT_REQUIRED) } })
+            }
+            TripPreparationGrouping.CATEGORY -> visibleTasks.groupBy { it.category }.toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (category, rows) ->
+                item(key = "prep-category-$category") { Text(category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                items(rows, key = { "prep-$category-${it.id}" }) { item -> PreparationTaskCard(item, item.assignedPersonId?.let { personNames[it] ?: "Responsable anterior" }, todayEpochDay,
+                    onToggle = { viewModel.togglePreparation(item) }, onEdit = { editing = item }, onDelete = { deleteCandidate = item },
+                    onMarkNotRequired = { item.catalogId?.let { viewModel.setCatalogDecision(trip.id, it, TripCatalogStates.NOT_REQUIRED) } }) }
+            }
+            TripPreparationGrouping.ASSIGNEE -> visibleTasks.groupBy { it.assignedPersonId }.entries.sortedBy { it.key?.let(personNames::get) ?: "" }.forEach { (personId, rows) ->
+                item(key = "prep-assignee-${personId ?: "none"}") { Text(personId?.let(personNames::get) ?: "Sin responsable", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                items(rows, key = { "prep-${personId ?: "none"}-${it.id}" }) { item -> PreparationTaskCard(item, item.assignedPersonId?.let { personNames[it] ?: "Responsable anterior" }, todayEpochDay,
+                    onToggle = { viewModel.togglePreparation(item) }, onEdit = { editing = item }, onDelete = { deleteCandidate = item },
+                    onMarkNotRequired = { item.catalogId?.let { viewModel.setCatalogDecision(trip.id, it, TripCatalogStates.NOT_REQUIRED) } }) }
+            }
+        }
+        item(key = "preparation-bottom-space") { Spacer(Modifier.height(20.dp)) }
+    }
+    if (creating || editing != null) PreparationEditorScreen(
+        trip = trip, people = people, existing = editing, saving = viewModel.savingPreparation.collectAsStateWithLifecycle().value,
+        onCancel = { creating = false; editing = null },
+        onSave = { item, name, dueDate, personId, notes, category ->
+            viewModel.savePreparation(item, trip.id, name, category, dueDate, personId, notes) {
+                creating = false; editing = null
+            }
+        },
+    )
+    deleteCandidate?.let { item ->
+        AlertDialog(onDismissRequest = { deleteCandidate = null }, title = { Text("Eliminar preparativo") },
+            text = { Text("Se eliminará «${item.name}» de este viaje.") },
+            confirmButton = { Button(onClick = { viewModel.deletePreparation(item); deleteCandidate = null }) { Text("Eliminar") } },
+            dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Cancelar") } })
+    }
+}
+
+@Composable private fun PreparationAccessCard(icon: DomesticIcons, title: String, detail: String, onClick: () -> Unit, progress: Float? = null) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DomesticIcon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                Text(title, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                DomesticIcon(DomesticIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
+            }
+            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall)
+            progress?.let { androidx.compose.material3.LinearProgressIndicator(progress = { it.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth()) }
+        }
+    }
+}
+
+@Composable private fun PreparationTaskCard(
+    item: TripPreparationItem, assignee: String?, todayEpochDay: Long,
+    onToggle: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onMarkNotRequired: () -> Unit,
+) {
+    var menu by remember(item.id) { mutableStateOf(false) }
+    val overdue = TripPreparationRules.isOverdue(item, todayEpochDay)
+    Card(onClick = onEdit, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = item.completed, onCheckedChange = { onToggle() }, enabled = item.catalogId != TripCatalog.PACKING_PREPARATION_ID)
+            DomesticIcon(DomesticIcons.Tasks, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                Text(item.name, style = MaterialTheme.typography.bodyLarge, fontWeight = if (item.completed) FontWeight.Normal else FontWeight.SemiBold)
+                Text(item.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val metadata = listOfNotNull(item.dueDate?.let { runCatching { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale("es", "ES"))) }.getOrNull() }, assignee).joinToString(" · ")
+                if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.labelSmall, color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (overdue) Text("Vencida", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                if (item.notes.isNotBlank()) Text("Con notas", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (item.catalogId == TripCatalog.PACKING_PREPARATION_ID) Text("Estado desde Equipaje", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { DomesticIcon(DomesticIcons.More, "Más opciones") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Editar") }, onClick = { menu = false; onEdit() })
+                    if (item.catalogId != null) DropdownMenuItem(text = { Text("Marcar no necesaria") }, onClick = { menu = false; onMarkNotRequired() })
+                    else DropdownMenuItem(text = { Text("Eliminar") }, onClick = { menu = false; onDelete() })
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun PreparationFilters(
+    people: List<Person>, historicalAvailable: Boolean, category: String?, assignee: String, sort: TripPreparationSort, grouping: TripPreparationGrouping,
+    onCategory: (String?) -> Unit, onAssignee: (String) -> Unit, onSort: (TripPreparationSort) -> Unit,
+    onGrouping: (TripPreparationGrouping) -> Unit, onReset: () -> Unit,
+) {
+    var categoryMenu by remember { mutableStateOf(false) }; var assigneeMenu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }; var groupingMenu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            PreparationFilterMenu("Categoría", category?.let { TripCatalog.categoryById[it]?.name } ?: "Todas", categoryMenu, { categoryMenu = it }) {
+                DropdownMenuItem(text = { Text("Todas") }, onClick = { onCategory(null); categoryMenu = false })
+                TripCatalog.categories.forEach { entry -> DropdownMenuItem(text = { Text(entry.name) }, onClick = { onCategory(entry.id); categoryMenu = false }) }
+            }
+            PreparationFilterMenu("Responsable", when (assignee) { "__all__" -> "Todos"; "__unassigned__" -> "Sin responsable"; else -> people.firstOrNull { it.id == assignee }?.name ?: "Todos" }, assigneeMenu, { assigneeMenu = it }) {
+                DropdownMenuItem(text = { Text("Todos") }, onClick = { onAssignee("__all__"); assigneeMenu = false })
+                DropdownMenuItem(text = { Text("Sin responsable") }, onClick = { onAssignee("__unassigned__"); assigneeMenu = false })
+                if (historicalAvailable) DropdownMenuItem(text = { Text("Asignaciones históricas") }, onClick = { onAssignee("__historical__"); assigneeMenu = false })
+                people.forEach { person -> DropdownMenuItem(text = { Text(person.name) }, onClick = { onAssignee(person.id); assigneeMenu = false }) }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            PreparationFilterMenu("Orden", when (sort) { TripPreparationSort.DUE_DATE -> "Vencimiento"; TripPreparationSort.NAME -> "Nombre"; TripPreparationSort.CREATED -> "Creación" }, sortMenu, { sortMenu = it }) {
+                TripPreparationSort.entries.forEach { value -> DropdownMenuItem(text = { Text(when (value) { TripPreparationSort.DUE_DATE -> "Vencimiento"; TripPreparationSort.NAME -> "Nombre"; TripPreparationSort.CREATED -> "Creación" }) }, onClick = { onSort(value); sortMenu = false }) }
+            }
+            PreparationFilterMenu("Agrupar", when (grouping) { TripPreparationGrouping.NONE -> "Ninguno"; TripPreparationGrouping.CATEGORY -> "Categoría"; TripPreparationGrouping.ASSIGNEE -> "Responsable" }, groupingMenu, { groupingMenu = it }) {
+                TripPreparationGrouping.entries.forEach { value -> DropdownMenuItem(text = { Text(when (value) { TripPreparationGrouping.NONE -> "Ninguno"; TripPreparationGrouping.CATEGORY -> "Categoría"; TripPreparationGrouping.ASSIGNEE -> "Responsable" }) }, onClick = { onGrouping(value); groupingMenu = false }) }
+            }
+            TextButton(onClick = onReset) { Text("Restablecer") }
+        }
+    }
+}
+
+@Composable private fun PreparationFilterMenu(label: String, value: String, expanded: Boolean, onExpanded: (Boolean) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Box {
+        TextButton(onClick = { onExpanded(true) }) { Text("$label: $value") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { onExpanded(false) }, content = content)
+    }
+}
+
+@Composable private fun PreparationEditorScreen(
+    trip: TripItem, people: List<Person>, existing: TripPreparationItem?, saving: Boolean,
+    onCancel: () -> Unit, onSave: (TripPreparationItem?, String, Long?, String?, String, String) -> Unit,
+) {
+    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
+    var notes by remember(existing?.id) { mutableStateOf(existing?.notes.orEmpty()) }
+    var dueDate by remember(existing?.id) { mutableStateOf(existing?.dueDate) }
+    var assignee by remember(existing?.id) { mutableStateOf(existing?.assignedPersonId) }
+    val historicalAssigneeId = existing?.assignedPersonId?.takeIf { it !in trip.participantIds }
+    var categoryId by remember(existing?.id) { mutableStateOf(existing?.let { TripCatalog.categoryId(it.category) } ?: TripCatalog.categories.first().id) }
+    var categoryExpanded by remember { mutableStateOf(false) }; var assigneeExpanded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val category = TripCatalog.categoryById[categoryId]?.name ?: TripCatalog.categories.first().name
+    val context = LocalContext.current
+    LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text(if (existing == null) "Nuevo preparativo" else "Editar preparativo", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
+        item { OutlinedTextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), label = { Text("Nombre *") }, singleLine = true) }
+        item {
+            Box {
+                TextButton(onClick = { if (existing?.catalogId == null) categoryExpanded = true }) { Text("Categoría: $category") }
+                DropdownMenu(expanded = categoryExpanded, onDismissRequest = { categoryExpanded = false }) {
+                    TripCatalog.categories.forEach { option -> DropdownMenuItem(text = { Text(option.name) }, onClick = { categoryId = option.id; categoryExpanded = false }) }
+                }
+            }
+            if (existing?.catalogId != null) Text("Comprobación vinculada al catálogo", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            Box {
+                TextButton(onClick = { assigneeExpanded = true }) { Text("Responsable: ${people.firstOrNull { it.id == assignee }?.name ?: if (assignee != null) "Responsable anterior" else "Sin responsable"}") }
+                DropdownMenu(expanded = assigneeExpanded, onDismissRequest = { assigneeExpanded = false }) {
+                    DropdownMenuItem(text = { Text("Sin responsable") }, onClick = { assignee = null; assigneeExpanded = false })
+                    historicalAssigneeId?.let { id ->
+                        DropdownMenuItem(text = { Text("${people.firstOrNull { it.id == id }?.name ?: "Persona eliminada"} (histórico)") }, onClick = { assignee = id; assigneeExpanded = false })
+                    }
+                    people.filter { it.id in trip.participantIds }.forEach { person -> DropdownMenuItem(text = { Text(person.name) }, onClick = { assignee = person.id; assigneeExpanded = false }) }
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(dueDate?.let { "Fecha límite: ${LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale("es", "ES")))}" } ?: "Fecha límite opcional", Modifier.weight(1f))
+                TextButton(onClick = {
+                    val initial = dueDate?.let(LocalDate::ofEpochDay) ?: LocalDate.now()
+                    DatePickerDialog(context, { _, year, month, day -> dueDate = LocalDate.of(year, month + 1, day).toEpochDay() }, initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
+                }) { Text("Elegir") }
+                if (dueDate != null) IconButton(onClick = { dueDate = null }) { DomesticIcon(DomesticIcons.Delete, "Quitar fecha", tint = MaterialTheme.colorScheme.error) }
+            }
+        }
+        item { OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notas") }, minLines = 3) }
+        item { error?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Cancelar") }
+                Button(onClick = { if (name.isBlank()) error = "El nombre es obligatorio" else onSave(existing, name.trim(), dueDate, assignee, notes.trim(), category) }, enabled = !saving && name.isNotBlank(), modifier = Modifier.weight(1f)) {
+                    Text(if (saving) "Guardando…" else "Guardar")
+                }
+            }
+        }
+        item { Spacer(Modifier.height(20.dp)) }
+    }
 }
 
 @Composable private fun LuggageScreen(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier) {
@@ -766,7 +1109,7 @@ private fun AppPreferences.updateTripInfo(section: String, key: String, enabled:
     } }
 }
 
-@Composable private fun CatalogScreen(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier) {
+@Composable private fun CatalogScreen(trip: TripItem, theme: ColorTheme, viewModel: TripsViewModel, modifier: Modifier, onBack: () -> Unit) {
     val preparationFlow = remember(trip.id) { viewModel.preparation(trip.id) }
     val decisionFlow = remember(trip.id) { viewModel.catalogDecisions(trip.id) }
     val preparationObservation = remember(preparationFlow) { preparationFlow.observeWithLoading() }
@@ -777,54 +1120,152 @@ private fun AppPreferences.updateTripInfo(section: String, key: String, enabled:
     val decisions = (decisionState as? TripsObservation.Loaded)?.value
     var filter by rememberSaveable { mutableStateOf("ALL") }
     val decisionMap = decisions.orEmpty().associateBy { it.catalogId }
-    val required = decisions.orEmpty().count { it.state == TripCatalogStates.REQUIRED }
-    val reviewed = decisions.orEmpty().count { it.state != TripCatalogStates.UNREVIEWED }
-    val visible = when (filter) {
-        TripCatalogStates.UNREVIEWED -> TripCatalog.entries.filter { decisionMap[it.id]?.state == null || decisionMap[it.id]?.state == TripCatalogStates.UNREVIEWED }
-        TripCatalogStates.REQUIRED -> TripCatalog.entries.filter { decisionMap[it.id]?.state == TripCatalogStates.REQUIRED }
-        TripCatalogStates.NOT_REQUIRED -> TripCatalog.entries.filter { decisionMap[it.id]?.state == TripCatalogStates.NOT_REQUIRED }
-        else -> TripCatalog.entries
+    val required = TripCatalog.entries.count { decisionMap[it.id]?.state == TripCatalogStates.REQUIRED }
+    val reviewed = TripCatalog.entries.count { decisionMap[it.id]?.state in setOf(TripCatalogStates.REQUIRED, TripCatalogStates.NOT_REQUIRED) }
+    fun summary(entries: List<TripCatalogEntry>): String {
+        val reviewedCount = entries.count { decisionMap[it.id]?.state in setOf(TripCatalogStates.REQUIRED, TripCatalogStates.NOT_REQUIRED) }
+        val requiredCount = entries.count { decisionMap[it.id]?.state == TripCatalogStates.REQUIRED }
+        return "$reviewedCount/${entries.size} revisadas · $requiredCount necesarias"
     }
-    val grouped = visible.groupBy { it.category }
-    var expanded by remember { mutableStateOf(setOf<String>()) }
-    LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        item { Text("Catalogo de comprobaciones", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp)) }
+    val visibleIds = when (filter) {
+        TripCatalogStates.UNREVIEWED -> TripCatalog.entries.filter { decisionMap[it.id]?.state !in setOf(TripCatalogStates.REQUIRED, TripCatalogStates.NOT_REQUIRED) }.mapTo(mutableSetOf()) { it.id }
+        TripCatalogStates.REQUIRED, TripCatalogStates.NOT_REQUIRED -> TripCatalog.entries.filter { decisionMap[it.id]?.state == filter }.mapTo(mutableSetOf()) { it.id }
+        else -> TripCatalog.entries.mapTo(mutableSetOf()) { it.id }
+    }
+    var expandedCategories by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var expandedSubcategories by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var bulkTarget by remember { mutableStateOf<Triple<String, List<TripCatalogEntry>, String>?>(null) }
+    val image = when (theme) { ColorTheme.GREEN -> com.majyd.casa.R.drawable.travel_header_green; ColorTheme.PURPLE -> com.majyd.casa.R.drawable.travel_header_purple; ColorTheme.ULTRAMAR -> com.majyd.casa.R.drawable.travel_header_ultramar }
+    LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Box(Modifier.fillMaxWidth().height(145.dp).clip(RoundedCornerShape(22.dp))) {
+            Image(painterResource(image), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .82f)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") }
+                Column(Modifier.weight(1f)) { Text("Catálogo de preparativos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text(trip.destination, style = MaterialTheme.typography.bodySmall) }
+            }
+        } }
         if (preparation == null || decisions == null) {
             item {
                 val failed = preparationState == TripsObservation.Failed || decisionState == TripsObservation.Failed
                 ObservationPlaceholder(if (failed) TripsObservation.Failed else TripsObservation.Loading, "No se pudo cargar el catálogo")
             }
         } else {
-        item { Text("Revisadas: $reviewed/${TripCatalog.entries.size}  |  Necesarias: $required", fontWeight = FontWeight.Bold) }
+        item { Text("Revisadas: $reviewed/${TripCatalog.entries.size}  ·  Necesarias: $required", fontWeight = FontWeight.Bold) }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("ALL" to "Todas", TripCatalogStates.UNREVIEWED to "Sin revisar", TripCatalogStates.REQUIRED to "Necesarias", TripCatalogStates.NOT_REQUIRED to "No necesarias").forEach { (value, label) -> TextButton(onClick = { filter = value }) { Text(label) } }
         } }
-        grouped.forEach { (category, entries) ->
-            item { TextButton(onClick = { expanded = if (category in expanded) expanded - category else expanded + category }, modifier = Modifier.fillMaxWidth()) {
-                val open = category in expanded
-                DomesticIcon(if (open) DomesticIcons.Remove else DomesticIcons.Add, if (open) "Contraer" else "Desplegar", Modifier.size(16.dp))
-                Text(category, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            } }
-            if (category in expanded) items(entries, key = { it.id }) { entry -> CatalogEntryRow(trip, entry, decisionMap[entry.id]?.state ?: TripCatalogStates.UNREVIEWED, preparation, viewModel) }
+        if (visibleIds.isEmpty()) item { Text("No hay comprobaciones para este filtro.", modifier = Modifier.padding(vertical = 12.dp)) }
+        TripCatalog.categories.forEach { category ->
+            val entries = category.entries.filter { it.id in visibleIds }
+            if (entries.isNotEmpty()) {
+                val categoryOpen = category.id in expandedCategories
+                item(key = "catalog-category-${category.id}") {
+                    CatalogGroupHeader(category.name, category.entries.size, summary(category.entries), categoryOpen,
+                        onToggle = { expandedCategories = if (categoryOpen) expandedCategories - category.id else expandedCategories + category.id },
+                        onBulk = { state -> bulkTarget = Triple(category.name, entries, state) })
+                }
+                if (categoryOpen) {
+                    category.subcategories.forEachIndexed { index, subcategory ->
+                        val subEntries = subcategory.entries.filter { it.id in visibleIds }
+                        if (subEntries.isNotEmpty()) {
+                            val subId = "${category.id}:${subcategory.id ?: "general-$index"}"
+                            if (subcategory.name != null) {
+                                val subOpen = subId in expandedSubcategories
+                                item(key = "catalog-subcategory-$subId") {
+                                    CatalogGroupHeader(subcategory.name, subcategory.entries.size, summary(subcategory.entries), subOpen,
+                                        onToggle = { expandedSubcategories = if (subOpen) expandedSubcategories - subId else expandedSubcategories + subId },
+                                        onBulk = { state -> bulkTarget = Triple(subcategory.name, subEntries, state) }, compact = true)
+                                }
+                                if (subOpen) items(subEntries, key = { "catalog-entry-${it.id}" }) { entry ->
+                                    CatalogEntryRow(trip, entry, decisionMap[entry.id]?.state ?: TripCatalogStates.UNREVIEWED, preparation, viewModel)
+                                }
+                            } else {
+                                items(subEntries, key = { "catalog-entry-${it.id}" }) { entry ->
+                                    CatalogEntryRow(trip, entry, decisionMap[entry.id]?.state ?: TripCatalogStates.UNREVIEWED, preparation, viewModel)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         }
+    }
+    bulkTarget?.let { (label, entries, state) ->
+        val activeTasks = entries.count { entry -> preparation.orEmpty().any { it.catalogId == entry.id } }
+        val pendingTasks = entries.count { entry -> preparation.orEmpty().any { it.catalogId == entry.id && !it.completed } }
+        AlertDialog(onDismissRequest = { bulkTarget = null }, title = { Text("Aplicar a $label") },
+            text = { Text("${entries.size} comprobaciones. Esta acción afecta a $activeTasks tareas vinculadas ($pendingTasks pendientes). Las tareas completadas y sus datos históricos se conservan; al volver a marcar una comprobación como necesaria, se recuperan las tareas retiradas.") },
+            confirmButton = { Button(onClick = { viewModel.setCatalogDecisions(trip.id, entries.map { it.id }, state); bulkTarget = null }) { Text(when (state) { TripCatalogStates.REQUIRED -> "Marcar necesarias"; TripCatalogStates.NOT_REQUIRED -> "Marcar no necesarias"; else -> "Restablecer sin revisar" }) } },
+            dismissButton = { TextButton(onClick = { bulkTarget = null }) { Text("Cancelar") } })
     }
 }
 
 @Composable private fun CatalogEntryRow(trip: TripItem, entry: TripCatalogEntry, state: String, preparation: List<com.majyd.casa.data.model.TripPreparationItem>, viewModel: TripsViewModel) {
     val linkedPreparation = preparation.firstOrNull { it.catalogId == entry.id }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(entry.name, Modifier.weight(1f))
-        TextButton(onClick = {
-            viewModel.setCatalogDecision(trip.id, entry.id, TripCatalogStates.REQUIRED)
-            if (linkedPreparation == null) viewModel.addPreparation(trip.id, entry.name, entry.category, entry.id)
-        }, enabled = state != TripCatalogStates.REQUIRED) { Text("Necesaria") }
-        TextButton(onClick = { viewModel.setCatalogDecision(trip.id, entry.id, TripCatalogStates.NOT_REQUIRED) }, enabled = state != TripCatalogStates.NOT_REQUIRED || linkedPreparation == null) { Text("No") }
-        TextButton(onClick = { viewModel.setCatalogDecision(trip.id, entry.id, TripCatalogStates.UNREVIEWED) }, enabled = state != TripCatalogStates.UNREVIEWED) { DomesticIcon(DomesticIcons.Restore, "Marcar sin revisar", Modifier.size(18.dp)) }
+    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp), shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(entry.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                if (linkedPreparation != null) Text(if (linkedPreparation.completed) "Completada" else "Tarea", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                listOf(TripCatalogStates.UNREVIEWED to "Sin revisar", TripCatalogStates.REQUIRED to "Necesaria", TripCatalogStates.NOT_REQUIRED to "No necesaria").forEach { (option, label) ->
+                    TextButton(onClick = { viewModel.setCatalogDecision(trip.id, entry.id, option) }, modifier = Modifier.weight(1f), enabled = state != option) {
+                        Text(label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+        }
     }
 }
 
-@Composable private fun ItineraryScreenV2(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier, initialDayIndex: Int? = null) {
+@Composable private fun CatalogGroupHeader(title: String, count: Int, statusSummary: String, expanded: Boolean, onToggle: () -> Unit, onBulk: (String) -> Unit, compact: Boolean = false) {
+    var menu by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(if (compact) 14.dp else 18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (compact) .08f else .14f))) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onToggle, modifier = Modifier.weight(1f)) {
+                DomesticIcon(if (expanded) DomesticIcons.Remove else DomesticIcons.Add, if (expanded) "Contraer" else "Desplegar", Modifier.size(16.dp))
+                Column(Modifier.weight(1f).padding(start = 7.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("$title ($count)", textAlign = TextAlign.Start, style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(statusSummary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { DomesticIcon(DomesticIcons.More, "Acciones para $title") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    listOf(TripCatalogStates.REQUIRED to "Marcar necesarias", TripCatalogStates.NOT_REQUIRED to "Marcar no necesarias", TripCatalogStates.UNREVIEWED to "Restablecer sin revisar").forEach { (state, label) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; onBulk(state) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, todayEpochDay: Long): Int {
+    val dayCount = TripDashboardRules.inclusiveDuration(trip.startDate, trip.endDate)
+        ?.takeIf { it in 1..Int.MAX_VALUE.toLong() }
+        ?.toInt()
+        ?: return 0
+    requestedDayIndex?.takeIf { it in 0 until dayCount }?.let { return it }
+    if (TripDashboardRules.status(trip, todayEpochDay) == TripStatus.IN_PROGRESS) {
+        val currentDayIndex = TripDashboardRules.currentDay(trip.startDate, todayEpochDay)
+            ?.minus(1L)
+            ?.takeIf { it in 0 until dayCount.toLong() }
+            ?.toInt()
+        if (currentDayIndex != null) return currentDayIndex
+    }
+    return 0
+}
+
+@Composable private fun ItineraryScreenV2(
+    trip: TripItem,
+    viewModel: TripsViewModel,
+    modifier: Modifier,
+    initialDayIndex: Int? = null,
+    navigationRequestId: Int = 0,
+) {
     val activitiesFlow = remember(trip.id) { viewModel.activities(trip.id) }
     val activitiesObservation = remember(activitiesFlow) { activitiesFlow.observeWithLoading() }
     val activityState by activitiesObservation.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
@@ -836,10 +1277,13 @@ private fun AppPreferences.updateTripInfo(section: String, key: String, enabled:
     } else null
     val dayCount = dayCountLong?.takeIf { it <= Int.MAX_VALUE.toLong() }?.toInt() ?: 0
     val intervalTooLarge = dayCountLong != null && dayCountLong > Int.MAX_VALUE.toLong()
-    var selectedDay by rememberSaveable(trip.id, initialDayIndex) { mutableStateOf(initialDayIndex ?: 0) }
+    var selectedDay by rememberSaveable(trip.id, navigationRequestId) { mutableStateOf(initialDayIndex ?: 0) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<TripActivityItem?>(null) }
     val context = LocalContext.current
+    LaunchedEffect(trip.id, startDay, endDay, navigationRequestId, dayCount) {
+        selectedDay = if (dayCount > 0) selectedDay.coerceIn(0, dayCount - 1) else 0
+    }
     val safeSelectedDay = selectedDay.coerceIn(0, (dayCount - 1).coerceAtLeast(0))
     val selectedDate = if (dayCount > 0 && startDay != null) startDay + safeSelectedDay else null
     val visible = activities.orEmpty().filter { it.dateEpochDay == selectedDate || (it.dateEpochDay == null && it.dayIndex == safeSelectedDay) }.sortedBy { it.startMinutes ?: Int.MAX_VALUE }

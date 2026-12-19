@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -326,10 +327,104 @@ class TripsDashboardUiTest {
     fun tappingTodaySummaryOpensFullItinerary() {
         val today = LocalDate.now().toEpochDay()
         val active = trip("today-summary", "Active trip", today - 1, today + 1)
-        launch(listOf(active))
+        val fixture = launch(listOf(active))
+        fixture.repository.activities(active.id).value = listOf(
+            TripActivityItem("yesterday", active.id, 0, 9 * 60, "Actividad de ayer", "OTHER", "", today - 1),
+            TripActivityItem("today", active.id, 1, 11 * 60, "Actividad de hoy", "OTHER", "", today),
+        )
         rule.onNodeWithText("Active trip").performClick()
         rule.onNodeWithTag("trip-today-card").performScrollTo().performClick()
-        rule.onNodeWithText("No hay actividades para este día.").assertIsDisplayed()
+        rule.onNodeWithText("Actividad de hoy").assertIsDisplayed()
+        rule.onNodeWithText("Actividad de ayer").assertDoesNotExist()
+    }
+
+    @Test
+    fun explicitItineraryDayRemainsSelectedWhenSharedClockAdvances() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.NOON, ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val active = trip("manual-day-selection", "Active trip", today - 1, today + 2)
+        val fixture = launch(listOf(active), initialTime = now)
+        fixture.repository.activities(active.id).value = listOf(
+            TripActivityItem("first-day", active.id, 0, 9 * 60, "Actividad del primer día", "OTHER", "", today - 1),
+            TripActivityItem("current-day", active.id, 1, 13 * 60, "Actividad del día actual", "OTHER", "", today),
+        )
+
+        rule.onNodeWithText("Active trip").performClick()
+        rule.onNodeWithTag("trip-today-card").performScrollTo().performClick()
+        rule.onNodeWithText("Actividad del día actual").assertIsDisplayed()
+        rule.onNodeWithTag("itinerary-day-0").performClick()
+        rule.onNodeWithText("Actividad del primer día").assertIsDisplayed()
+
+        rule.runOnIdle { fixture.time.value = now.plusDays(1) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Actividad del primer día").assertIsDisplayed()
+        rule.onNodeWithText("Actividad del día actual").assertDoesNotExist()
+    }
+
+    @Test
+    fun activeTripItineraryShortcutFromListOpensToday() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 0), ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val active = trip("list-itinerary-today", "Active trip", today - 1, today + 2)
+        val fixture = launch(listOf(active), AppPreferences(
+            tripDashboard = com.majyd.casa.data.model.TripDashboardSettings(
+                planningInfo = emptySet(),
+                inProgressInfo = setOf("nextActivity"),
+                completedInfo = emptySet(),
+            ),
+        ), initialTime = now)
+        fixture.repository.activities(active.id).value = listOf(
+            TripActivityItem("yesterday", active.id, 0, 9 * 60, "Ayer desde resumen", "OTHER", "", today - 1),
+            TripActivityItem("today", active.id, 1, 11 * 60, "Hoy desde resumen", "OTHER", "", today),
+        )
+
+        rule.onNodeWithText("Hoy desde resumen").performClick()
+        rule.onNodeWithText("Hoy desde resumen").assertIsDisplayed()
+        rule.onNodeWithText("Ayer desde resumen").assertDoesNotExist()
+    }
+
+    @Test
+    fun changingOnlyTripEndDateRefreshesActivityDaySummaryWithoutDeletingActivities() {
+        val today = LocalDate.now().toEpochDay()
+        val planned = trip("return-date-refresh", "Planned trip", today + 2, today + 4)
+        val fixture = launch(listOf(planned))
+        val activity = TripActivityItem(
+            "last-day-activity", planned.id, 2, 12 * 60, "Actividad del último día", "OTHER", "", today + 4,
+        )
+        fixture.repository.activities(planned.id).value = listOf(activity)
+        rule.onNodeWithText("Planned trip").performClick()
+
+        rule.onNodeWithText("3 días · 1 con actividades").assertExists()
+        assertDayDescriptionContains(today + 4, "con actividades")
+        rule.runOnIdle { fixture.repository.trips.value = listOf(planned.copy(endDate = today + 3)) }
+        rule.waitForIdle()
+        rule.onNodeWithText("2 días · 0 con actividades").assertExists()
+        assertDayDescriptionContains(today + 3, "sin actividades")
+        rule.onNodeWithTag("trip-day-${today + 4}").assertDoesNotExist()
+        assertEquals(listOf(activity), fixture.repository.activities(planned.id).value)
+
+        rule.runOnIdle { fixture.repository.trips.value = listOf(planned.copy(endDate = today + 4)) }
+        rule.waitForIdle()
+        rule.onNodeWithText("3 días · 1 con actividades").assertExists()
+        assertDayDescriptionContains(today + 4, "con actividades")
+        assertEquals(listOf(activity), fixture.repository.activities(planned.id).value)
+    }
+
+    @Test
+    fun itineraryDayResolutionHandlesInvalidAndIncompleteDateRanges() {
+        val today = LocalDate.now().toEpochDay()
+        assertEquals(0, itineraryDayIndexFor(trip("undated", "Undated", null, null), null, today))
+        assertEquals(0, itineraryDayIndexFor(trip("partial", "Partial", today, null), 4, today))
+        assertEquals(0, itineraryDayIndexFor(trip("invalid", "Invalid", today + 2, today), 1, today))
+        assertEquals(1, itineraryDayIndexFor(trip("active", "Active", today - 1, today + 1), null, today))
+        val future = trip("future", "Future", today + 2, today + 4)
+        assertEquals(0, itineraryDayIndexFor(future, null, today))
+        assertEquals(1, itineraryDayIndexFor(future, 1, today))
+        assertEquals(0, itineraryDayIndexFor(future, 20, today))
+        assertEquals(0, itineraryDayIndexFor(trip("completed", "Completed", today - 4, today - 2), null, today))
+        val boundedTrip = trip("bounded", "Bounded", today - 1, today + 1)
+        assertEquals(2, activityDayIndex(boundedTrip, TripActivityItem("valid", boundedTrip.id, 0, null, "Valid", "OTHER", "", today + 1)))
+        assertEquals(null, activityDayIndex(boundedTrip, TripActivityItem("invalid", boundedTrip.id, 0, null, "Invalid", "OTHER", "", today - 2)))
     }
 
     @Test
@@ -693,6 +788,12 @@ class TripsDashboardUiTest {
         }
     }
 
+    private fun assertDayDescriptionContains(epochDay: Long, expected: String) {
+        val descriptions = rule.onNodeWithTag("trip-day-$epochDay")
+            .fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertTrue(descriptions.any { expected in it })
+    }
+
     private fun trip(id: String, destination: String, start: Long?, end: Long?) =
         TripItem(id, destination, destination, start, end, emptySet(), "")
 
@@ -747,9 +848,9 @@ class TripsDashboardUiTest {
             return item
         }
         override suspend fun deleteTrip(id: String) { trips.value = trips.value.filterNot { it.id == id } }
-        override suspend fun savePreparation(id: String?, tripId: String, name: String, category: String, completed: Boolean, catalogId: String?): Boolean {
+        override suspend fun savePreparation(id: String?, tripId: String, name: String, category: String, completed: Boolean, catalogId: String?, dueDate: Long?, assignedPersonId: String?, notes: String): Boolean {
             val list = preparation(tripId)
-            val item = TripPreparationItem(id ?: UUID.randomUUID().toString(), tripId, name, category, completed, catalogId)
+            val item = TripPreparationItem(id ?: UUID.randomUUID().toString(), tripId, name, category, completed, catalogId, dueDate, assignedPersonId, notes)
             list.value = list.value.filterNot { it.id == item.id || (catalogId != null && it.catalogId == catalogId) } + item
             return true
         }

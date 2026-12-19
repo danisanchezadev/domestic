@@ -13,6 +13,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -28,7 +30,7 @@ class TripSyncApplierTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         database = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
         applier = TripSyncApplier(database, RoomSyncOperationRepository(database.syncOperationDao(), SyncChangeNotifier()))
-        database.tripDao().upsertTrip(TripEntity("trip-1", HOUSEHOLD, "Viaje", "Madrid", 20_000, 20_002, "[]", null, "", false, 1, 1, 1, "local"))
+        database.tripDao().upsertTrip(TripEntity("trip-1", HOUSEHOLD, "Viaje", "Madrid", 20_000, 20_002, "[\"person-1\"]", null, "", false, 1, 1, 1, "local"))
     }
 
     @After
@@ -52,6 +54,31 @@ class TripSyncApplierTest {
         assertTrue(applier.apply(operation))
         assertTrue(applier.apply(operation))
         assertEquals(1, database.tripDao().getAllPreparation("trip-1").size)
+    }
+
+    @Test
+    fun preparationAssigneeSyncSupportsOldPayloadAndExplicitClear() = runTest {
+        val assigned = preparationPayload(1, "Tarea").copy(
+            assignedPersonId = "person-1",
+            assignedPersonIdSpecified = true,
+        )
+        assertTrue(applier.apply(operation("prep-assigned", "trip_preparation", assigned, 1)))
+        assertEquals("person-1", database.tripDao().getPreparation("prep-1")?.assignedPersonId)
+
+        val oldFormatUpdate = preparationPayload(2, "Tarea editada")
+        assertTrue(applier.apply(operation("prep-old-format", "trip_preparation", oldFormatUpdate, 2)))
+        assertEquals("person-1", database.tripDao().getPreparation("prep-1")?.assignedPersonId)
+
+        val clearAssignment = preparationPayload(3, "Tarea editada").copy(assignedPersonId = null, assignedPersonIdSpecified = true)
+        assertTrue(applier.apply(operation("prep-clear-assignee", "trip_preparation", clearAssignment, 3)))
+        assertNull(database.tripDao().getPreparation("prep-1")?.assignedPersonId)
+    }
+
+    @Test
+    fun preparationSyncRejectsAssigneeOutsideTripParticipants() = runTest {
+        val invalid = preparationPayload(1, "Tarea").copy(assignedPersonId = "outside", assignedPersonIdSpecified = true)
+        assertFalse(applier.apply(operation("prep-invalid-assignee", "trip_preparation", invalid, 1)))
+        assertNull(database.tripDao().getPreparation("prep-1"))
     }
 
     @Test

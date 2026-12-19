@@ -98,7 +98,7 @@ import com.majyd.casa.data.local.dao.TripRepairPendingDao
         TripCatalogDecisionEntity::class,
         TripRepairPendingEntity::class,
     ],
-    version = 48,
+    version = 49,
     exportSchema = true,
 )
 abstract class CasaDatabase : RoomDatabase() {

@@ -15,7 +15,19 @@ data class TripItem(
     val notes: String,
 )
 
-data class TripPreparationItem(val id: String, val tripId: String, val name: String, val category: String, val completed: Boolean, val catalogId: String? = null)
+data class TripPreparationItem(
+    val id: String,
+    val tripId: String,
+    val name: String,
+    val category: String,
+    val completed: Boolean,
+    val catalogId: String? = null,
+    val dueDate: Long? = null,
+    val assignedPersonId: String? = null,
+    val notes: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+)
 data class TripLuggageItem(val id: String, val tripId: String, val name: String, val quantity: Int, val prepared: Boolean, val sourceKey: String? = null)
 data class TripActivityItem(val id: String, val tripId: String, val dayIndex: Int, val startMinutes: Int?, val title: String, val type: String, val location: String, val dateEpochDay: Long? = null, val endMinutes: Int? = null, val durationMinutes: Int? = null, val notes: String = "")
 
@@ -32,6 +44,31 @@ object TripPreparationRules {
 
     fun catalogId(category: String, name: String): String =
         "catalog:${category.trim().lowercase()}:${name.trim().lowercase()}"
+
+    fun isOverdue(item: TripPreparationItem, todayEpochDay: Long): Boolean =
+        !item.completed && item.dueDate?.let { it < todayEpochDay } == true
+
+    fun nextDue(items: List<TripPreparationItem>, todayEpochDay: Long): TripPreparationItem? = items
+        .asSequence()
+        .filter { !it.completed && it.dueDate != null }
+        .sortedWith(compareBy<TripPreparationItem> { !isOverdue(it, todayEpochDay) }
+            .thenBy { it.dueDate }
+            .thenBy { it.id })
+        .firstOrNull()
+
+    fun sort(items: List<TripPreparationItem>, order: TripPreparationSort, todayEpochDay: Long): List<TripPreparationItem> = when (order) {
+        TripPreparationSort.DUE_DATE -> items.sortedWith(
+            compareBy<TripPreparationItem> { if (it.completed) 2 else if (isOverdue(it, todayEpochDay)) 0 else 1 }
+                .thenBy { if (it.completed || it.dueDate == null) Long.MAX_VALUE else it.dueDate }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+                .thenBy { it.id },
+        )
+        TripPreparationSort.NAME -> items.sortedWith(compareBy<TripPreparationItem, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.id })
+        TripPreparationSort.CREATED -> items.sortedWith(compareBy<TripPreparationItem> { it.createdAt }.thenBy { it.id })
+    }
+
+    fun categoryFilter(items: List<TripPreparationItem>, categoryId: String?): List<TripPreparationItem> =
+        if (categoryId == null) items else items.filter { TripCatalog.categoryId(it.category) == categoryId }
 }
 
 enum class TripStatus { PLANNING, UPCOMING, IN_PROGRESS, COMPLETED }
@@ -73,7 +110,13 @@ data class TripPreparationProgress(
     val totalCatalogEntries: Int,
     val completedTasks: Int,
     val totalTasks: Int,
+    val pendingTasks: Int = 0,
+    val overdueTasks: Int = 0,
 )
+
+enum class TripPreparationStatusFilter { PENDING, COMPLETED, ALL }
+enum class TripPreparationSort { DUE_DATE, NAME, CREATED }
+enum class TripPreparationGrouping { NONE, CATEGORY, ASSIGNEE }
 
 enum class TripActivityPhase { CURRENT, NEXT }
 
@@ -113,6 +156,7 @@ object TripDashboardRules {
         decisions: List<TripCatalogDecisionItem>,
         validCatalogIds: Set<String>,
         totalCatalogEntries: Int,
+        todayEpochDay: Long = today(),
     ): TripPreparationProgress {
         val validDecisions = decisions
             .asSequence()
@@ -130,6 +174,8 @@ object TripDashboardRules {
             totalCatalogEntries = totalCatalogEntries,
             completedTasks = uniqueTasks.count { it.completed },
             totalTasks = uniqueTasks.size,
+            pendingTasks = uniqueTasks.count { !it.completed },
+            overdueTasks = uniqueTasks.count { TripPreparationRules.isOverdue(it, todayEpochDay) },
         )
     }
 

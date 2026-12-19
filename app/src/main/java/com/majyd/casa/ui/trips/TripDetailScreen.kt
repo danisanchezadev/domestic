@@ -62,6 +62,7 @@ import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripCatalogDecisionItem
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripPreparationItem
+import com.majyd.casa.data.model.TripPreparationRules
 import com.majyd.casa.data.model.TripStatus
 import com.majyd.casa.data.model.TripDashboardRules
 import com.majyd.casa.ui.icons.DomesticIcon
@@ -82,6 +83,7 @@ internal fun TripDetailScreen(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onPreparation: () -> Unit,
+    onPreparationItem: (TripPreparationItem) -> Unit,
     onItinerary: (Int?) -> Unit,
     onInformation: () -> Unit,
 ) {
@@ -109,7 +111,7 @@ internal fun TripDetailScreen(
         activities.orEmpty().groupBy { activity -> activity.dateEpochDay ?: trip.startDate?.plus(activity.dayIndex) }
     }
     val tripDays = duration?.takeIf { it <= Int.MAX_VALUE.toLong() }?.toInt() ?: 0
-    val daysWithActivities = remember(activities, trip.startDate) {
+    val daysWithActivities = remember(activities, trip.startDate, trip.endDate) {
         activities.orEmpty().mapNotNull { it.dateEpochDay ?: trip.startDate?.plus(it.dayIndex) }
             .filter { date -> trip.startDate == null || trip.endDate == null || date in trip.startDate..trip.endDate }
             .toSet()
@@ -149,7 +151,7 @@ internal fun TripDetailScreen(
                 item(key = "trip-countdown") { CountdownCard(days) }
             }
             item(key = "trip-preparation-summary") {
-                PreparationSummaryCard(progress, preparationState, decisionsState, onPreparation)
+                PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, onPreparation, onPreparationItem)
             }
             item(key = "trip-itinerary-summary") {
                 ItinerarySummaryCard(trip, activities, activitiesState, tripDays, daysWithActivities, onItinerary)
@@ -179,7 +181,7 @@ internal fun TripDetailScreen(
             }
             item(key = "trip-information-summary") { InformationSummaryCard(trip, onInformation) }
             item(key = "trip-preparation-summary") {
-                PreparationSummaryCard(progress, preparationState, decisionsState, onPreparation)
+                PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, onPreparation, onPreparationItem)
             }
         } else {
             item(key = "trip-itinerary-summary") {
@@ -187,7 +189,7 @@ internal fun TripDetailScreen(
             }
             item(key = "trip-information-summary") { InformationSummaryCard(trip, onInformation) }
             item(key = "trip-preparation-summary") {
-                PreparationSummaryCard(progress, preparationState, decisionsState, onPreparation)
+                PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, onPreparation, onPreparationItem)
             }
         }
         item(key = "trip-detail-bottom-space") { Spacer(Modifier.height(8.dp)) }
@@ -320,7 +322,9 @@ private fun PreparationSummaryCard(
     progress: com.majyd.casa.data.model.TripPreparationProgress?,
     preparationState: TripsObservation<List<TripPreparationItem>>,
     decisionsState: TripsObservation<List<TripCatalogDecisionItem>>,
+    nextPreparation: TripPreparationItem?,
     onClick: () -> Unit,
+    onPreparationItem: (TripPreparationItem) -> Unit,
 ) {
     SummaryCard(DomesticIcons.Tasks, "Preparación", onClick, Modifier.testTag("trip-preparation-summary")) {
         if (progress == null) {
@@ -345,6 +349,12 @@ private fun PreparationSummaryCard(
                     modifier = Modifier.fillMaxWidth(),
                     trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
                 )
+            }
+            if (nextPreparation != null) {
+                val due = nextPreparation.dueDate?.let { runCatching { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale("es", "ES"))) }.getOrNull() }
+                TextButton(onClick = { onPreparationItem(nextPreparation) }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (due == null) "Próximo preparativo: ${nextPreparation.name}" else "Próximo: ${nextPreparation.name} · $due", maxLines = 2)
+                }
             }
         }
     }
@@ -645,10 +655,14 @@ private fun activityDateTimeLabel(activity: TripActivityItem, activityDate: Long
     return listOfNotNull(time, date).joinToString(" · ")
 }
 
-private fun activityDayIndex(trip: TripItem, activity: TripActivityItem): Int? {
+internal fun activityDayIndex(trip: TripItem, activity: TripActivityItem): Int? {
     val date = activity.dateEpochDay ?: return activity.dayIndex
     val start = trip.startDate ?: return null
-    return (date - start).toInt().coerceAtLeast(0)
+    val duration = TripDashboardRules.inclusiveDuration(start, trip.endDate)
+        ?.takeIf { it in 1..Int.MAX_VALUE.toLong() }
+        ?: return null
+    val offset = date - start
+    return offset.takeIf { it in 0 until duration }?.toInt()
 }
 
 private fun isActivityElapsed(activity: TripActivityItem, tripStart: Long?, now: ZonedDateTime): Boolean {

@@ -9,6 +9,9 @@ import com.majyd.casa.data.local.entities.TripPreparationEntity
 import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.data.model.TripDateRules
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,6 +21,7 @@ class TripSyncApplier @Inject constructor(
     private val operationRepository: SyncOperationRepository,
 ) {
     private val conflictResolver = DeterministicConflictResolver()
+    private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun apply(operation: SyncOperation): Boolean {
         if (operationRepository.get(operation.operationId) != null) return true
@@ -59,8 +63,27 @@ class TripSyncApplier @Inject constructor(
         val trip = dao.getTripForHousehold(payload.tripId, payload.householdId) ?: return false
         if (trip.deleted && !payload.deleted) return false
         val local = dao.getPreparation(payload.id)
+        val assignedPersonId = if (payload.assignedPersonIdSpecified) payload.assignedPersonId else local?.assignedPersonId
+        val participantIds = runCatching { json.decodeFromString(ListSerializer(String.serializer()), trip.participantIdsJson).toSet() }.getOrDefault(emptySet())
+        if (assignedPersonId != null && assignedPersonId != local?.assignedPersonId && assignedPersonId !in participantIds) return false
         if (local == null || (local.tripId == payload.tripId && conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId }))) {
-            dao.upsertPreparation(TripPreparationEntity(payload.id, payload.tripId, payload.name, payload.category, payload.notes, payload.dueDate, payload.completed, payload.catalogId, payload.catalogId?.takeUnless { payload.deleted }, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }))
+            dao.upsertPreparation(TripPreparationEntity(
+                id = payload.id,
+                tripId = payload.tripId,
+                name = payload.name,
+                category = payload.category,
+                description = payload.notes,
+                dueDate = payload.dueDate,
+                completed = payload.completed,
+                catalogId = payload.catalogId,
+                activeCatalogKey = payload.catalogId?.takeUnless { payload.deleted },
+                deleted = payload.deleted,
+                createdAt = payload.createdAt,
+                updatedAt = payload.updatedAt,
+                version = payload.version,
+                updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId },
+                assignedPersonId = assignedPersonId,
+            ))
         }
         return local == null || local.tripId == payload.tripId
     }

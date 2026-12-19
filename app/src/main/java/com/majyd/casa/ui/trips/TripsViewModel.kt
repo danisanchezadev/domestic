@@ -53,6 +53,9 @@ class TripsViewModel @Inject constructor(
     private val _savingTrip = MutableStateFlow(false)
     val savingTrip: StateFlow<Boolean> = _savingTrip
     private val saveTripMutex = Mutex()
+    private val _savingPreparation = MutableStateFlow(false)
+    val savingPreparation: StateFlow<Boolean> = _savingPreparation
+    private val savePreparationMutex = Mutex()
 
     fun preparation(id: String): Flow<List<TripPreparationItem>> = repository.observePreparation(id).recoverObservation()
     fun luggage(id: String): Flow<List<TripLuggageItem>> = repository.observeLuggage(id).recoverObservation()
@@ -104,9 +107,48 @@ class TripsViewModel @Inject constructor(
     }
     fun togglePreparation(item: TripPreparationItem) = operation { repository.setPreparationCompleted(item.id, !item.completed) }
     fun deletePreparation(item: TripPreparationItem) = operation { repository.deletePreparation(item.id) }
+    fun savePreparation(
+        existing: TripPreparationItem?,
+        tripId: String,
+        name: String,
+        category: String,
+        dueDate: Long?,
+        assignedPersonId: String?,
+        notes: String,
+        onSaved: () -> Unit,
+    ) = viewModelScope.launch {
+        if (!savePreparationMutex.tryLock()) return@launch
+        _savingPreparation.value = true
+        try {
+            val saved = repository.savePreparation(
+                id = existing?.id,
+                tripId = tripId,
+                name = name,
+                category = category,
+                completed = existing?.completed ?: false,
+                catalogId = existing?.catalogId,
+                dueDate = dueDate,
+                assignedPersonId = assignedPersonId,
+                notes = notes,
+            )
+            if (saved) onSaved() else fail("No se pudo guardar el preparativo. Comprueba los datos y la persona asignada.")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: OperationRejectedException) {
+            // Keep the form open so its current values can be retried.
+        } catch (error: Exception) {
+            _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudo guardar el preparativo."
+        } finally {
+            _savingPreparation.value = false
+            if (savePreparationMutex.isLocked) savePreparationMutex.unlock()
+        }
+    }
     fun toggleLuggage(item: TripLuggageItem) = operation { repository.setLuggagePrepared(item.id, !item.prepared) }
     fun deleteLuggage(item: TripLuggageItem) = operation { repository.deleteLuggage(item.id) }
     fun setCatalogDecision(tripId: String, catalogId: String, state: String) = operation { if (!repository.setCatalogDecision(tripId, catalogId, state)) fail("No se pudo actualizar el preparativo.") }
+    fun setCatalogDecisions(tripId: String, catalogIds: List<String>, state: String) = operation {
+        if (!repository.setCatalogDecisions(tripId, catalogIds, state)) fail("No se pudo actualizar el grupo de comprobaciones.")
+    }
     fun deleteActivity(item: TripActivityItem) = operation { repository.deleteActivity(item.id) }
 
     private fun operation(block: suspend () -> Unit) = viewModelScope.launch {

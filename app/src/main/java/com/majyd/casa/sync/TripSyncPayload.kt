@@ -36,6 +36,8 @@ data class TripSyncPayload(
     val activityDateEpochDay: Long? = null,
     val activityEndMinutes: Int? = null,
     val activityDurationMinutes: Int? = null,
+    val assignedPersonId: String? = null,
+    val assignedPersonIdSpecified: Boolean = false,
 )
 
 object TripSyncPayloadCodec {
