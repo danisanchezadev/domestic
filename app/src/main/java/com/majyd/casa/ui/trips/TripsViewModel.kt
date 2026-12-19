@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 
@@ -31,8 +33,17 @@ class TripsViewModel @Inject constructor(
     householdRepository: HouseholdRepository,
     private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
+    enum class TripsLoadState { LOADING, LOADED, FAILED }
+    private val _tripsLoadState = MutableStateFlow(TripsLoadState.LOADING)
+    val tripsLoadState: StateFlow<TripsLoadState> = _tripsLoadState
     val trips: StateFlow<List<TripItem>> = repository.observeTrips()
+        .onEach { _tripsLoadState.value = TripsLoadState.LOADED }
         .recoverObservation()
+        .onCompletion { cause ->
+            if (cause == null && _tripsLoadState.value == TripsLoadState.LOADING) {
+                _tripsLoadState.value = TripsLoadState.FAILED
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val household: StateFlow<HouseholdState> = householdRepository.observeState()
         .recoverObservation()

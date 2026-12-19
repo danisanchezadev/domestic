@@ -56,6 +56,33 @@ class TripActivityDashboardRulesTest {
         assertTrue(afterEnd.hasValidActivities)
     }
 
+    @Test fun ignoresUntimedActivitiesFromEarlierDaysWhenSelectingNext() {
+        val yesterdayUntimed = activity("yesterday-untimed", today - 1, null)
+        val todayScheduled = activity("today-scheduled", today, 13 * 60)
+        assertEquals("today-scheduled", evaluate(listOf(yesterdayUntimed, todayScheduled), 10 * 60).highlight?.activity?.id)
+
+        val onlyYesterday = evaluate(listOf(yesterdayUntimed), 10 * 60)
+        assertNull(onlyYesterday.highlight)
+        assertTrue(onlyYesterday.hasValidActivities)
+
+        val severalPastUntimed = evaluate(
+            listOf(activity("old-a", today - 2, null), yesterdayUntimed),
+            10 * 60,
+        )
+        assertNull(severalPastUntimed.highlight)
+        assertTrue(severalPastUntimed.hasValidActivities)
+    }
+
+    @Test fun keepsUntimedTodayAndFutureActivitiesAndSchedulesTimedItemsFirst() {
+        val todayUntimed = activity("today-untimed", today, null)
+        val tomorrowUntimed = activity("tomorrow-untimed", today + 1, null)
+        val todayTimed = activity("today-timed", today, 12 * 60)
+
+        assertEquals("today-untimed", evaluate(listOf(tomorrowUntimed, todayUntimed), 10 * 60).highlight?.activity?.id)
+        assertEquals("tomorrow-untimed", evaluate(listOf(tomorrowUntimed), 23 * 60).highlight?.activity?.id)
+        assertEquals("today-timed", evaluate(listOf(todayUntimed, todayTimed), 10 * 60).highlight?.activity?.id)
+    }
+
     @Test fun distinguishesNoActivitiesFromAllActivitiesAlreadyElapsed() {
         val none = evaluate(emptyList(), minute = 10 * 60)
         assertNull(none.highlight)

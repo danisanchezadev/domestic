@@ -230,7 +230,7 @@ object TripActivityDashboardRules {
             )
         }
         val next = entries.asSequence()
-            .filter { entry -> entry.startAbsoluteMinutes == null || entry.startAbsoluteMinutes >= now }
+            .filter { entry -> entry.startAbsoluteMinutes?.let { it >= now } ?: (entry.dateEpochDay >= todayEpochDay) }
             .sortedWith(
                 compareBy<DashboardActivityEntry> { it.dateEpochDay }
                     .thenBy { it.startMinute ?: Int.MAX_VALUE }
