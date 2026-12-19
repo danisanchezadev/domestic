@@ -1,0 +1,89 @@
+package com.majyd.casa.data.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TripActivityDashboardRulesTest {
+    private val today = 20_000L
+    private val trip = TripItem("trip", "Trip", "Destination", today - 1, today + 2, emptySet(), "")
+
+    @Test fun selectsCurrentActivityOnlyWhenItsDurationCanBeEstablished() {
+        val inProgress = activity("current", today, 9 * 60, end = 11 * 60)
+        val result = evaluate(listOf(inProgress), minute = 10 * 60)
+        assertEquals("current", result.highlight?.activity?.id)
+        assertEquals(TripActivityPhase.CURRENT, result.highlight?.phase)
+
+        val withoutEnd = activity("open-ended", today, 9 * 60)
+        val noLongerUpcoming = evaluate(listOf(withoutEnd), minute = 10 * 60)
+        assertNull(noLongerUpcoming.highlight)
+        assertTrue(noLongerUpcoming.hasValidActivities)
+    }
+
+    @Test fun selectsNextSameDayBeforeLaterDateAndUsesStableOrderForSimultaneousItems() {
+        val laterToday = activity("later", today, 14 * 60)
+        val simultaneousB = activity("b", today, 12 * 60)
+        val simultaneousA = activity("a", today, 12 * 60)
+        val tomorrow = activity("tomorrow", today + 1, 8 * 60)
+        val result = evaluate(listOf(tomorrow, laterToday, simultaneousB, simultaneousA), minute = 10 * 60)
+        assertEquals("a", result.highlight?.activity?.id)
+        assertEquals(TripActivityPhase.NEXT, result.highlight?.phase)
+    }
+
+    @Test fun doesNotConvertMissingTimeToMidnightAndKeepsUntimedActivityDistinct() {
+        val untimed = activity("untimed", today, null)
+        val futureTime = activity("future", today + 1, 8 * 60)
+        val result = evaluate(listOf(futureTime, untimed), minute = 10 * 60)
+        assertEquals("untimed", result.highlight?.activity?.id)
+        assertNull(result.highlight?.activity?.startMinutes)
+    }
+
+    @Test fun identifiesActivityOnAnotherDayAndExcludesDatesOutsideTrip() {
+        val outside = activity("outside", today + 5, 11 * 60)
+        val nextDay = activity("next-day", today + 1, 9 * 60)
+        val result = evaluate(listOf(outside, nextDay), minute = 15 * 60)
+        assertEquals("next-day", result.highlight?.activity?.id)
+        assertEquals(today + 1, result.highlight?.dateEpochDay)
+    }
+
+    @Test fun supportsOvernightActivityAndUsesItsEndExclusively() {
+        val overnight = activity("overnight", today - 1, 23 * 60 + 30, end = 30)
+        assertEquals("overnight", evaluate(listOf(overnight), minute = 15).highlight?.activity?.id)
+        val afterEnd = evaluate(listOf(overnight), minute = 31)
+        assertNull(afterEnd.highlight)
+        assertTrue(afterEnd.hasValidActivities)
+    }
+
+    @Test fun distinguishesNoActivitiesFromAllActivitiesAlreadyElapsed() {
+        val none = evaluate(emptyList(), minute = 10 * 60)
+        assertNull(none.highlight)
+        assertFalse(none.hasValidActivities)
+
+        val passed = activity("passed", today, 8 * 60, end = 9 * 60)
+        val allElapsed = evaluate(listOf(passed), minute = 10 * 60)
+        assertNull(allElapsed.highlight)
+        assertTrue(allElapsed.hasValidActivities)
+    }
+
+    @Test fun recalculatesAtStartAndEndBoundariesWithoutRestarting() {
+        val scheduled = activity("scheduled", today, 10 * 60, end = 11 * 60)
+        assertEquals(TripActivityPhase.NEXT, evaluate(listOf(scheduled), 10 * 60 - 1).highlight?.phase)
+        assertEquals(TripActivityPhase.CURRENT, evaluate(listOf(scheduled), 10 * 60).highlight?.phase)
+        assertNull(evaluate(listOf(scheduled), 11 * 60).highlight)
+    }
+
+    @Test fun invalidTripDatesDoNotProduceUpcomingActivity() {
+        val invalidTrip = trip.copy(endDate = null)
+        val result = TripActivityDashboardRules.evaluate(invalidTrip, listOf(activity("x", today + 1, 10)), today, 0)
+        assertNull(result.highlight)
+        assertFalse(result.hasValidActivities)
+    }
+
+    private fun evaluate(activities: List<TripActivityItem>, minute: Int) =
+        TripActivityDashboardRules.evaluate(trip, activities, today, minute)
+
+    private fun activity(id: String, date: Long, start: Int?, end: Int? = null, duration: Int? = null) =
+        TripActivityItem(id, trip.id, (date - trip.startDate!!).toInt(), start, id, "OTHER", "", date, end, duration)
+}

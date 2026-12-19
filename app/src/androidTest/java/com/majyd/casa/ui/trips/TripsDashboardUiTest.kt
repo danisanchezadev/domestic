@@ -1,71 +1,368 @@
 package com.majyd.casa.ui.trips
 
 import android.graphics.Bitmap
-import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
 import com.majyd.casa.data.model.AppPreferences
 import com.majyd.casa.data.model.ColorTheme
+import com.majyd.casa.data.model.HouseholdGroup
+import com.majyd.casa.data.model.HouseholdState
+import com.majyd.casa.data.model.Person
+import com.majyd.casa.data.model.PersonDeletionResult
+import com.majyd.casa.data.model.TripActivityItem
+import com.majyd.casa.data.model.TripCatalogDecisionItem
+import com.majyd.casa.data.model.TripItem
+import com.majyd.casa.data.model.TripLuggageItem
+import com.majyd.casa.data.model.TripPreparationItem
+import com.majyd.casa.data.repository.HouseholdRepository
+import com.majyd.casa.data.repository.SettingsRepository
+import com.majyd.casa.data.repository.TripRepository
 import com.majyd.casa.test.TestComposeActivity
 import com.majyd.casa.ui.theme.CasaTheme
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.time.LocalDate
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 
 class TripsDashboardUiTest {
     @get:Rule val rule = createAndroidComposeRule<TestComposeActivity>()
 
-    @Test fun dashboardAndTripSettingsRenderAcrossThemes() {
-        var preferences by mutableStateOf(AppPreferences())
-        rule.runOnIdle {
-            rule.activity.setContent {
-                CasaTheme(preferences.darkMode, preferences.colorTheme) {
-                    Surface(Modifier.testTag("via08-screen")) {
-                        TripsScreen(preferences = preferences, onBack = {})
-                    }
-                }
+    @Test
+    fun emptyDashboardOmitsActiveSectionAndRendersAllThemes() {
+        val fixture = launch(emptyList())
+        rule.onNodeWithContentDescription("Nuevo viaje").assertIsDisplayed()
+        rule.onNodeWithText("En curso").assertDoesNotExist()
+        rule.onNodeWithText("No hay viajes en preparación.").assertExists()
+        rule.onNodeWithText("No hay viajes realizados.").assertExists()
+
+        for (theme in ColorTheme.entries) {
+            for (dark in listOf(false, true)) {
+                fixture.settings.updateForTest { it.copy(colorTheme = theme, darkMode = dark) }
+                rule.waitForIdle()
+                capture("via08r1-empty-${theme.name.lowercase()}-${if (dark) "dark" else "light"}")
             }
         }
 
-        rule.onNodeWithContentDescription("Nuevo viaje").assertIsDisplayed()
-        rule.onNodeWithText("En preparación").assertIsDisplayed()
-        rule.onNodeWithText("Realizados").assertIsDisplayed()
-        for (theme in ColorTheme.entries) {
-            rule.runOnIdle { preferences = preferences.copy(colorTheme = theme, darkMode = false) }
-            rule.waitForIdle()
-            capture("via08-trips-${theme.name.lowercase()}")
-        }
-
-        rule.runOnIdle { preferences = preferences.copy(colorTheme = ColorTheme.GREEN, darkMode = false) }
+        fixture.settings.updateForTest { it.copy(colorTheme = ColorTheme.GREEN, darkMode = false) }
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Ajustes de viajes").performClick()
-        rule.onNodeWithText("Ajustes de viajes").assertIsDisplayed()
-        rule.onNodeWithText("En curso · siempre se muestran todos").assertIsDisplayed()
-        capture("via08-settings-green")
-
-        rule.onAllNodesWithText("3")[0].performClick()
+        rule.onNodeWithText("Ajustes de viajes").assertExists()
+        rule.onNodeWithText("En curso · siempre se muestran todos").assertExists()
+        capture("via08r1-settings-green")
+        rule.onAllNodesWithText("3").onFirst().performClick()
         rule.onNodeWithText("Todos").assertIsDisplayed()
-        capture("via08-settings-dropdown-green")
+        capture("via08r1-settings-limit-dropdown")
+    }
+
+    @Test
+    fun allActiveTripsStayVisibleAndCompletedZeroRetainsRealCountAndViewAll() {
+        val today = LocalDate.now().toEpochDay()
+        val trips = listOf(
+            trip("active-one", "Active One", today, today + 2),
+            trip("active-two", "Active Two", today - 1, today),
+            trip("active-three", "Active Three", today - 2, today + 1),
+            trip("planned", "Planned", null, null),
+            trip("past-one", "Past One", today - 5, today - 3),
+            trip("past-two", "Past Two", today - 8, today - 6),
+        )
+        val prefs = AppPreferences(tripDashboard = com.majyd.casa.data.model.TripDashboardSettings(
+            planningLimit = 1,
+            planningInfo = emptySet(),
+            inProgressInfo = emptySet(),
+            completedLimit = 0,
+            completedInfo = emptySet(),
+        ))
+        val fixture = launch(trips, prefs)
+
+        rule.onNodeWithText("En curso").assertExists()
+        rule.onNodeWithText("Active One").assertExists()
+        rule.onNodeWithText("Active Two").assertExists()
+        rule.onNodeWithText("Active Three").assertExists()
+        rule.onNodeWithText("No hay viajes realizados.").assertDoesNotExist()
+        rule.onNodeWithText("Ver todos los viajes realizados (2)").assertExists()
+        capture("via08r1-active-limits-disabled")
+
+        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Ver todos los viajes realizados (2)"))
+        rule.onNodeWithText("Ver todos los viajes realizados (2)").performClick()
+        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Past One"))
+        rule.onNodeWithText("Past One").assertIsDisplayed()
+        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Past Two"))
+        rule.onNodeWithText("Past Two").assertIsDisplayed()
+        rule.onNodeWithText("Mostrar menos").assertExists()
+
+        assert(fixture.repository.preparationObservations.isEmpty())
+        assert(fixture.repository.decisionObservations.isEmpty())
+        assert(fixture.repository.activityObservations.isEmpty())
+    }
+
+    @Test
+    fun datedTripsRenderAcrossThemesAndReclassifyFromRepositoryUpdates() {
+        val today = LocalDate.now().toEpochDay()
+        val active = trip("active-fixture", "Viaje activo", today - 1, today + 2)
+        val planned = trip("planned-fixture", "Viaje futuro", today + 4, today + 6)
+        val completed = trip("completed-fixture", "Viaje realizado", today - 8, today - 5)
+        val fixture = launch(listOf(active, planned, completed))
+        val required = com.majyd.casa.data.model.TripCatalog.entries[0]
+        val notRequired = com.majyd.casa.data.model.TripCatalog.entries[1]
+        fixture.repository.setDecisions(planned.id, listOf(
+            TripCatalogDecisionItem(planned.id, required.id, com.majyd.casa.data.model.TripCatalogStates.REQUIRED),
+            TripCatalogDecisionItem(planned.id, notRequired.id, com.majyd.casa.data.model.TripCatalogStates.NOT_REQUIRED),
+        ))
+        fixture.repository.setPreparation(planned.id, listOf(
+            TripPreparationItem("required-task", planned.id, required.name, required.category, true, required.id),
+            TripPreparationItem("custom-task", planned.id, "Preparativo personalizado", "Personalizado", false),
+        ))
+        rule.waitForIdle()
+
+        rule.onNodeWithText("En curso").assertExists()
+        rule.onNodeWithText("Viaje activo").assertExists()
+        rule.onNodeWithText("Viaje futuro").assertExists()
+        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Viaje realizado"))
+        rule.onNodeWithText("Viaje realizado").assertExists()
+        rule.onNodeWithText("Revisión del catálogo: 2/${com.majyd.casa.data.model.TripCatalog.entries.size}").assertExists()
+        rule.onNodeWithText("Tareas completadas: 1/2").assertExists()
+
+        for (theme in ColorTheme.entries) {
+            for (dark in listOf(false, true)) {
+                fixture.settings.updateForTest { it.copy(colorTheme = theme, darkMode = dark) }
+                rule.waitForIdle()
+                val mode = if (dark) "dark" else "light"
+                rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Viaje activo"))
+                capture("via08r1-fixtures-${theme.name.lowercase()}-$mode-active")
+                rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Viaje futuro"))
+                capture("via08r1-fixtures-${theme.name.lowercase()}-$mode-planning")
+                rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Viaje realizado"))
+                capture("via08r1-fixtures-${theme.name.lowercase()}-$mode-completed")
+            }
+        }
+
+        fixture.repository.trips.value = listOf(
+            trip("active-fixture", "Viaje activo", today, today),
+            planned,
+        )
+        rule.waitForIdle()
+        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("En curso"))
+        rule.onNodeWithText("En curso").assertExists()
+        rule.onNodeWithText("Viaje activo").assertExists()
+
+        fixture.repository.trips.value = listOf(
+            trip("active-fixture", "Viaje finalizado", today - 2, today - 1),
+            planned,
+        )
+        rule.waitForIdle()
+        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Nuevo viaje"))
+        rule.onNodeWithText("En curso").assertDoesNotExist()
+        rule.onNodeWithText("Viaje finalizado").assertExists()
+        rule.onNodeWithText("No hay viajes realizados.").assertDoesNotExist()
+    }
+
+    @Test
+    fun nextActivityCardUsesRealScheduleAndNavigatesToItsItinerary() {
+        val today = LocalDate.now().toEpochDay()
+        val active = trip("active", "Active trip", today - 1, today + 2)
+        val fixture = launch(listOf(active), AppPreferences(
+            tripDashboard = com.majyd.casa.data.model.TripDashboardSettings(
+                planningInfo = emptySet(),
+                inProgressInfo = setOf("nextActivity"),
+                completedInfo = emptySet(),
+            ),
+        ))
+        val futureActivity = TripActivityItem(
+            id = "real-activity",
+            tripId = active.id,
+            dayIndex = 2,
+            startMinutes = 60,
+            title = "Visita del itinerario",
+            type = "CULTURAL_VISIT",
+            location = "Museo",
+            dateEpochDay = today + 1,
+            endMinutes = 120,
+            durationMinutes = 60,
+        )
+        fixture.repository.activities(active.id).value = listOf(futureActivity)
+
+        rule.onNodeWithText("Próxima actividad").assertExists()
+        capture("via08r1-next-activity-green")
+        rule.onNodeWithText("Visita del itinerario").performClick()
+        rule.onNodeWithText("Itinerario").assertIsDisplayed()
+    }
+
+    @Test
+    fun tripCardMenuAndDeleteConfirmationRemainAccessible() {
+        val today = LocalDate.now().toEpochDay()
+        launch(listOf(trip("menu-trip", "Viaje menú", today, today + 1)))
+        rule.onAllNodesWithContentDescription("Opciones del viaje").onFirst().performClick()
+        rule.onNodeWithText("Editar viaje").assertIsDisplayed()
+        rule.onNodeWithText("Eliminar viaje").assertIsDisplayed()
+        capture("via08r1-trip-context-menu")
+        rule.onNodeWithText("Eliminar viaje").performClick()
+        rule.onNodeWithText("Cancelar").performClick()
+        rule.onNodeWithText("Viaje menú").assertExists()
+    }
+
+    @Test
+    fun changingPlanningLimitAfterShowAllReappliesTheSelectedLimit() {
+        val today = LocalDate.now().toEpochDay()
+        val trips = (1..4).map { index ->
+            trip("planning-$index", "Planning $index", today + index, today + index + 1)
+        }
+        launch(trips, AppPreferences(
+            tripDashboard = com.majyd.casa.data.model.TripDashboardSettings(planningLimit = 1),
+        ))
+        rule.onNodeWithText("Ver todos los viajes en preparación (4)").performClick()
+        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Planning 4"))
+        rule.onNodeWithText("Planning 4").assertExists()
+
+        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Viajes"))
+        rule.onNodeWithContentDescription("Ajustes de viajes").performClick()
+        rule.onAllNodesWithText("1").onFirst().performClick()
+        rule.onAllNodesWithText("2").onLast().performClick()
+        rule.onNodeWithContentDescription("Volver").performClick()
+
+        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Ver todos los viajes en preparación (4)"))
+        rule.onNodeWithText("Ver todos los viajes en preparación (4)").assertExists()
+        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Planning 2"))
+        rule.onNodeWithText("Planning 2").assertExists()
+        rule.onNodeWithText("Planning 3").assertDoesNotExist()
+    }
+
+    private fun launch(trips: List<TripItem>, preferences: AppPreferences = AppPreferences()): Fixture {
+        val repository = FakeTripRepository(trips)
+        val settings = FakeSettingsRepository(preferences)
+        val viewModel = TripsViewModel(repository, FakeHouseholdRepository(), settings)
+        rule.setContent {
+            val currentPreferences by settings.preferences.collectAsState(initial = preferences)
+            CasaTheme(currentPreferences.darkMode, currentPreferences.colorTheme) {
+                Surface(Modifier.testTag("via08-screen")) {
+                    TripsScreen(preferences = currentPreferences, onBack = {}, viewModel = viewModel)
+                }
+            }
+        }
+        rule.waitForIdle()
+        return Fixture(repository, settings)
     }
 
     private fun capture(name: String) {
-        val bitmap = rule.onNodeWithTag("via08-screen").captureToImage().asAndroidBitmap()
+        val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         val directory = requireNotNull(rule.activity.getExternalFilesDir(null))
         File(directory, "$name.png").outputStream().use { output ->
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
         }
+    }
+
+    private fun trip(id: String, destination: String, start: Long?, end: Long?) =
+        TripItem(id, destination, destination, start, end, emptySet(), "")
+
+    private data class Fixture(val repository: FakeTripRepository, val settings: FakeSettingsRepository)
+
+    private class FakeTripRepository(initialTrips: List<TripItem>) : TripRepository {
+        val trips = MutableStateFlow(initialTrips)
+        val preparationObservations = mutableSetOf<String>()
+        val decisionObservations = mutableSetOf<String>()
+        val activityObservations = mutableSetOf<String>()
+        private val preparationByTrip = ConcurrentHashMap<String, MutableStateFlow<List<TripPreparationItem>>>()
+        private val decisionsByTrip = ConcurrentHashMap<String, MutableStateFlow<List<TripCatalogDecisionItem>>>()
+        private val activitiesByTrip = ConcurrentHashMap<String, MutableStateFlow<List<TripActivityItem>>>()
+        private val luggageByTrip = ConcurrentHashMap<String, MutableStateFlow<List<TripLuggageItem>>>()
+
+        override fun observeTrips(): Flow<List<TripItem>> = trips
+        override fun observePreparation(tripId: String): Flow<List<TripPreparationItem>> {
+            preparationObservations += tripId
+            return preparation(tripId)
+        }
+        override fun observeLuggage(tripId: String): Flow<List<TripLuggageItem>> = luggageByTrip.getOrPut(tripId) { MutableStateFlow(emptyList()) }
+        override fun observeActivities(tripId: String): Flow<List<TripActivityItem>> {
+            activityObservations += tripId
+            return activities(tripId)
+        }
+        override fun observeCatalogDecisions(tripId: String): Flow<List<TripCatalogDecisionItem>> {
+            decisionObservations += tripId
+            return decisionsByTrip.getOrPut(tripId) { MutableStateFlow(emptyList()) }
+        }
+
+        fun preparation(id: String) = preparationByTrip.getOrPut(id) { MutableStateFlow(emptyList()) }
+        fun activities(id: String) = activitiesByTrip.getOrPut(id) { MutableStateFlow(emptyList()) }
+        fun setPreparation(id: String, items: List<TripPreparationItem>) { preparation(id).value = items }
+        fun setDecisions(id: String, items: List<TripCatalogDecisionItem>) { decisionsByTrip.getOrPut(id) { MutableStateFlow(emptyList()) }.value = items }
+
+        override suspend fun saveTrip(id: String?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String): TripItem {
+            val item = TripItem(id ?: UUID.randomUUID().toString(), name, destination, startDate, endDate, participantIds, notes)
+            trips.value = trips.value.filterNot { it.id == item.id } + item
+            return item
+        }
+        override suspend fun deleteTrip(id: String) { trips.value = trips.value.filterNot { it.id == id } }
+        override suspend fun savePreparation(id: String?, tripId: String, name: String, category: String, completed: Boolean, catalogId: String?): Boolean {
+            val list = preparation(tripId)
+            val item = TripPreparationItem(id ?: UUID.randomUUID().toString(), tripId, name, category, completed, catalogId)
+            list.value = list.value.filterNot { it.id == item.id || (catalogId != null && it.catalogId == catalogId) } + item
+            return true
+        }
+        override suspend fun setPreparationCompleted(id: String, completed: Boolean) {
+            preparationByTrip.values.forEach { state -> state.value = state.value.map { if (it.id == id) it.copy(completed = completed) else it } }
+        }
+        override suspend fun deletePreparation(id: String) {
+            preparationByTrip.values.forEach { state -> state.value = state.value.filterNot { it.id == id } }
+        }
+        override suspend fun saveLuggage(id: String?, tripId: String, name: String, quantity: Int, prepared: Boolean, sourceKey: String?): Boolean = true
+        override suspend fun setLuggagePrepared(id: String, prepared: Boolean) = Unit
+        override suspend fun deleteLuggage(id: String) = Unit
+        override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String) {
+            val state = activities(tripId)
+            val item = TripActivityItem(id ?: UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, title, type, location, dateEpochDay, endMinutes, durationMinutes, notes)
+            state.value = state.value.filterNot { it.id == item.id } + item
+        }
+        override suspend fun deleteActivity(id: String) {
+            activitiesByTrip.values.forEach { state -> state.value = state.value.filterNot { it.id == id } }
+        }
+        override suspend fun setCatalogDecision(tripId: String, catalogId: String, state: String): Boolean {
+            val decisions = decisionsByTrip.getOrPut(tripId) { MutableStateFlow(emptyList()) }
+            decisions.value = decisions.value.filterNot { it.catalogId == catalogId } + TripCatalogDecisionItem(tripId, catalogId, state)
+            return true
+        }
+        override suspend fun reconcileMigrationRepairs() = Unit
+    }
+
+    private class FakeSettingsRepository(initial: AppPreferences) : SettingsRepository {
+        private val state = MutableStateFlow(initial)
+        override val preferences: Flow<AppPreferences> = state
+        override suspend fun update(block: (AppPreferences) -> AppPreferences) { state.value = block(state.value) }
+        fun updateForTest(block: (AppPreferences) -> AppPreferences) { state.value = block(state.value) }
+        override suspend fun setDarkMode(enabled: Boolean) { update { it.copy(darkMode = enabled) } }
+        override suspend fun getPairingCode() = "123456"
+        override suspend fun setPairingCode(code: String) = Unit
+        override suspend fun isPairingCodeUsable() = true
+        override suspend fun recordPairingFailure() = Unit
+        override suspend fun resetPairingAttempts() = Unit
+        override suspend fun getSyncAuthToken() = "01234567890123456789012345678901"
+        override suspend fun setSyncAuthToken(token: String) = Unit
+    }
+
+    private class FakeHouseholdRepository : HouseholdRepository {
+        override fun observeState(): Flow<HouseholdState> = MutableStateFlow(HouseholdState())
+        override suspend fun ensureDefaults() = HouseholdState()
+        override suspend fun addPerson(name: String): Person? = null
+        override suspend fun renamePerson(personId: String, name: String): Person? = null
+        override suspend fun deletePerson(personId: String) = PersonDeletionResult(false, 0)
+        override suspend fun resolvePersonTasks(personId: String, replacementPersonId: String?) = PersonDeletionResult(false, 0)
+        override suspend fun addGroup(name: String, memberIds: Set<String>): HouseholdGroup? = null
+        override suspend fun renameGroup(groupId: String, name: String): HouseholdGroup? = null
+        override suspend fun setGroupMembers(groupId: String, memberIds: Set<String>): HouseholdGroup? = null
+        override suspend fun deleteGroup(groupId: String): HouseholdGroup? = null
     }
 }

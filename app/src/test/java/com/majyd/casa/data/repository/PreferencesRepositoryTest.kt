@@ -1,6 +1,7 @@
 package com.majyd.casa.data.repository
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.majyd.casa.data.model.TripDashboardSettings
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -19,10 +20,24 @@ class PreferencesRepositoryTest {
         )
         val repository = PreferencesRepository(store)
 
-        repository.update { it.copy(homeName = "Mi casa", domesticWifiSsid = "Casa-5G", lastSyncAt = 1234L) }
+        val tripDashboard = TripDashboardSettings(
+            planningLimit = 5,
+            planningInfo = setOf("dates", "countdown"),
+            completedLimit = 0,
+            completedInfo = emptySet(),
+        )
+        repository.update {
+            it.copy(
+                homeName = "Mi casa",
+                domesticWifiSsid = "Casa-5G",
+                lastSyncAt = 1234L,
+                tripDashboard = tripDashboard,
+            )
+        }
 
         assertEquals("Mi casa", repository.preferences.first().homeName)
         assertEquals("Casa-5G", repository.preferences.first().domesticWifiSsid)
         assertEquals(1234L, repository.preferences.first().lastSyncAt)
+        assertEquals(tripDashboard, repository.preferences.first().tripDashboard)
     }
 }

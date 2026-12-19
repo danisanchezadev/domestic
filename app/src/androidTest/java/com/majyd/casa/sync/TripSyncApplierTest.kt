@@ -6,6 +6,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.TripEntity
+import com.majyd.casa.data.model.TripStatus
+import com.majyd.casa.data.model.TripItem
+import com.majyd.casa.data.model.TripDashboardRules
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -62,6 +65,26 @@ class TripSyncApplierTest {
             val trip = TripEntity("trip-independent", HOUSEHOLD, "Viaje", "Madrid", 20_000, 20_002, "[]", null, "", false, 1, 1, 1, "local")
             first.tripDao().upsertTrip(trip)
             second.tripDao().upsertTrip(trip)
+            val activeTripUpdate = operation(
+                "trip-active-update",
+                "trip",
+                tripPayload("trip-independent", 2, 20_001, 20_004),
+                2,
+            )
+            assertTrue(firstApplier.apply(activeTripUpdate))
+            assertTrue(secondApplier.apply(activeTripUpdate))
+            val firstActiveTrip = requireNotNull(first.tripDao().getTrip("trip-independent"))
+            val secondActiveTrip = requireNotNull(second.tripDao().getTrip("trip-independent"))
+            assertEquals(firstActiveTrip.startDate, secondActiveTrip.startDate)
+            assertEquals(firstActiveTrip.endDate, secondActiveTrip.endDate)
+            assertEquals(
+                TripStatus.IN_PROGRESS,
+                TripDashboardRules.status(
+                    TripItem(firstActiveTrip.id, firstActiveTrip.name, firstActiveTrip.destination, firstActiveTrip.startDate, firstActiveTrip.endDate, emptySet(), firstActiveTrip.notes),
+                    todayEpochDay = 20_002,
+                ),
+            )
+
             val old = operation("prep-old-independent", "trip_preparation", preparationPayload(1, "Antiguo").copy(id = "prep-independent", tripId = "trip-independent"), 1)
             val current = operation("prep-current-independent", "trip_preparation", preparationPayload(2, "Actual").copy(id = "prep-independent", tripId = "trip-independent"), 2)
             assertTrue(firstApplier.apply(current))
@@ -69,6 +92,26 @@ class TripSyncApplierTest {
             assertTrue(secondApplier.apply(old))
             assertTrue(secondApplier.apply(current))
             assertEquals(first.tripDao().getPreparation("prep-independent"), second.tripDao().getPreparation("prep-independent"))
+
+            val completedTripUpdate = operation(
+                "trip-completed-update",
+                "trip",
+                tripPayload("trip-independent", 3, 19_990, 19_999),
+                3,
+            )
+            assertTrue(firstApplier.apply(completedTripUpdate))
+            assertTrue(secondApplier.apply(completedTripUpdate))
+            val firstCompletedTrip = requireNotNull(first.tripDao().getTrip("trip-independent"))
+            val secondCompletedTrip = requireNotNull(second.tripDao().getTrip("trip-independent"))
+            assertEquals(firstCompletedTrip.startDate, secondCompletedTrip.startDate)
+            assertEquals(firstCompletedTrip.endDate, secondCompletedTrip.endDate)
+            assertEquals(
+                TripStatus.COMPLETED,
+                TripDashboardRules.status(
+                    TripItem(firstCompletedTrip.id, firstCompletedTrip.name, firstCompletedTrip.destination, firstCompletedTrip.startDate, firstCompletedTrip.endDate, emptySet(), firstCompletedTrip.notes),
+                    todayEpochDay = 20_002,
+                ),
+            )
         } finally {
             first.close()
             second.close()
@@ -88,6 +131,22 @@ class TripSyncApplierTest {
         deviceId = "remote",
         deleted = payload.deleted,
         applied = false,
+    )
+
+    private fun tripPayload(id: String, version: Long, start: Long, end: Long) = TripSyncPayload(
+        kind = "trip",
+        id = id,
+        householdId = HOUSEHOLD,
+        name = "Viaje sincronizado",
+        destination = "Destino",
+        startDate = start,
+        endDate = end,
+        participantIdsJson = "[]",
+        deleted = false,
+        createdAt = 1,
+        updatedAt = version,
+        version = version,
+        updatedByDevice = "remote",
     )
 
     private fun preparationPayload(version: Long, name: String) = TripSyncPayload("preparation", "prep-1", HOUSEHOLD, tripId = "trip-1", name = name, category = "Documentacion", catalogId = "catalog:documentacion:$name", deleted = false, createdAt = 1, updatedAt = version, version = version, updatedByDevice = "remote")

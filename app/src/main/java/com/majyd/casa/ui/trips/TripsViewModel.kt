@@ -16,11 +16,11 @@ import com.majyd.casa.data.model.AppPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -37,26 +37,24 @@ class TripsViewModel @Inject constructor(
     val household: StateFlow<HouseholdState> = householdRepository.observeState()
         .recoverObservation()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HouseholdState())
-    private val preparationFlows = ConcurrentHashMap<String, StateFlow<List<TripPreparationItem>>>()
-    private val luggageFlows = ConcurrentHashMap<String, StateFlow<List<TripLuggageItem>>>()
-    private val activityFlows = ConcurrentHashMap<String, StateFlow<List<TripActivityItem>>>()
-    private val catalogDecisionFlows = ConcurrentHashMap<String, StateFlow<List<TripCatalogDecisionItem>>>()
     private val _operationError = MutableStateFlow<String?>(null)
     val operationError: StateFlow<String?> = _operationError
     private val _savingTrip = MutableStateFlow(false)
     val savingTrip: StateFlow<Boolean> = _savingTrip
     private val saveTripMutex = Mutex()
 
-    fun preparation(id: String): StateFlow<List<TripPreparationItem>> = preparationFlows.getOrPut(id) { repository.observePreparation(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
-    fun luggage(id: String): StateFlow<List<TripLuggageItem>> = luggageFlows.getOrPut(id) { repository.observeLuggage(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
-    fun activities(id: String): StateFlow<List<TripActivityItem>> = activityFlows.getOrPut(id) { repository.observeActivities(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
-    fun catalogDecisions(id: String): StateFlow<List<TripCatalogDecisionItem>> = catalogDecisionFlows.getOrPut(id) { repository.observeCatalogDecisions(id).recoverObservation().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) }
+    fun preparation(id: String): Flow<List<TripPreparationItem>> = repository.observePreparation(id).recoverObservation()
+    fun luggage(id: String): Flow<List<TripLuggageItem>> = repository.observeLuggage(id).recoverObservation()
+    fun activities(id: String): Flow<List<TripActivityItem>> = repository.observeActivities(id).recoverObservation()
+    fun catalogDecisions(id: String): Flow<List<TripCatalogDecisionItem>> = repository.observeCatalogDecisions(id).recoverObservation()
 
     fun clearOperationError() { _operationError.value = null }
 
     fun updateTripDashboard(block: (AppPreferences) -> AppPreferences) = viewModelScope.launch {
         try {
-            settingsRepository.update(block)
+            settingsRepository.update { current ->
+                block(current).let { updated -> updated.copy(tripDashboard = updated.tripDashboard.normalized()) }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

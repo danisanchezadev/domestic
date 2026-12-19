@@ -24,4 +24,23 @@ class TripDashboardSettingsTest {
         )
         assertEquals(configured, json.decodeFromString<AppPreferences>(json.encodeToString(configured)))
     }
+
+    @Test fun unsupportedStoredLimitsNormalizeToValidDefaults() {
+        val settings = TripDashboardSettings(planningLimit = 0, completedLimit = 7).normalized()
+        assertEquals(TripDashboardSettings.DEFAULT_PLANNING_LIMIT, settings.planningLimit)
+        assertEquals(TripDashboardSettings.DEFAULT_COMPLETED_LIMIT, settings.completedLimit)
+    }
+
+    @Test fun successiveCheckboxUpdatesPreserveEarlierChangesInEachSection() {
+        val settings = TripDashboardSettings()
+            .withInfoOption("planning", "dates", false)
+            .withInfoOption("planning", "participants", false)
+            .withInfoOption("active", "timeline", false)
+            .withInfoOption("completed", "duration", false)
+        assertEquals(false, "dates" in settings.planningInfo)
+        assertEquals(false, "participants" in settings.planningInfo)
+        assertEquals(true, "countdown" in settings.planningInfo)
+        assertEquals(false, "timeline" in settings.inProgressInfo)
+        assertEquals(false, "duration" in settings.completedInfo)
+    }
 }

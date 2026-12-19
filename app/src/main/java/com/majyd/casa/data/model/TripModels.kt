@@ -2,6 +2,8 @@ package com.majyd.casa.data.model
 
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 data class TripItem(
     val id: String,
@@ -33,6 +35,7 @@ object TripPreparationRules {
 }
 
 enum class TripStatus { PLANNING, UPCOMING, IN_PROGRESS, COMPLETED }
+enum class TripDashboardSection { HEADER, IN_PROGRESS, NEW_TRIP, PLANNING, COMPLETED }
 
 @Serializable
 data class TripDashboardSettings(
@@ -41,9 +44,101 @@ data class TripDashboardSettings(
     val inProgressInfo: Set<String> = setOf("dates", "participants", "day", "timeline", "nextActivity"),
     val completedLimit: Int = 3,
     val completedInfo: Set<String> = setOf("dates", "duration"),
+) {
+    fun normalized(): TripDashboardSettings = copy(
+        planningLimit = planningLimit.takeIf { it in PLANNING_LIMITS } ?: DEFAULT_PLANNING_LIMIT,
+        completedLimit = completedLimit.takeIf { it in COMPLETED_LIMITS } ?: DEFAULT_COMPLETED_LIMIT,
+    )
+
+    fun withInfoOption(section: String, key: String, enabled: Boolean): TripDashboardSettings {
+        val update: (Set<String>) -> Set<String> = { values -> if (enabled) values + key else values - key }
+        return when (section) {
+            "planning" -> copy(planningInfo = update(planningInfo))
+            "active" -> copy(inProgressInfo = update(inProgressInfo))
+            "completed" -> copy(completedInfo = update(completedInfo))
+            else -> this
+        }
+    }
+
+    companion object {
+        const val DEFAULT_PLANNING_LIMIT = 3
+        const val DEFAULT_COMPLETED_LIMIT = 3
+        val PLANNING_LIMITS = setOf(1, 2, 3, 4, 5, 10, -1)
+        val COMPLETED_LIMITS = setOf(0, 1, 2, 3, 4, 5, 10, -1)
+    }
+}
+
+data class TripPreparationProgress(
+    val reviewedCatalogEntries: Int,
+    val totalCatalogEntries: Int,
+    val completedTasks: Int,
+    val totalTasks: Int,
+)
+
+enum class TripActivityPhase { CURRENT, NEXT }
+
+data class TripActivityHighlight(
+    val activity: TripActivityItem,
+    val dateEpochDay: Long,
+    val phase: TripActivityPhase,
+)
+
+data class TripActivityDashboardState(
+    val highlight: TripActivityHighlight?,
+    val hasValidActivities: Boolean,
 )
 
 object TripDashboardRules {
+    fun visibleSections(hasActiveTrips: Boolean): List<TripDashboardSection> = buildList {
+        add(TripDashboardSection.HEADER)
+        if (hasActiveTrips) add(TripDashboardSection.IN_PROGRESS)
+        add(TripDashboardSection.NEW_TRIP)
+        add(TripDashboardSection.PLANNING)
+        add(TripDashboardSection.COMPLETED)
+    }
+
+    fun <T> applyLimit(items: List<T>, limit: Int, showAll: Boolean, allowedLimits: Set<Int>, defaultLimit: Int): List<T> {
+        val effectiveLimit = limit.takeIf { it in allowedLimits } ?: defaultLimit
+        return if (showAll || effectiveLimit == -1) items else items.take(effectiveLimit)
+    }
+
+    fun canShowAll(totalCount: Int, visibleCount: Int, showAll: Boolean, limit: Int): Boolean =
+        !showAll && limit >= 0 && totalCount > visibleCount
+
+    fun canShowLess(totalCount: Int, showAll: Boolean, limit: Int): Boolean =
+        showAll && limit >= 0 && totalCount > limit
+
+    fun preparationProgress(
+        preparations: List<TripPreparationItem>,
+        decisions: List<TripCatalogDecisionItem>,
+        validCatalogIds: Set<String>,
+        totalCatalogEntries: Int,
+    ): TripPreparationProgress {
+        val validDecisions = decisions
+            .asSequence()
+            .filter { it.catalogId in validCatalogIds }
+            .filter { it.state == TripCatalogStates.REQUIRED || it.state == TripCatalogStates.NOT_REQUIRED }
+            .distinctBy { it.catalogId }
+            .associateBy { it.catalogId }
+        val uniqueTasks = preparations.distinctBy { it.catalogId?.let { id -> "catalog:$id" } ?: "custom:${it.id}" }
+            .filter { item ->
+                if (item.catalogId == null) true
+                else item.catalogId in validCatalogIds && validDecisions[item.catalogId]?.state == TripCatalogStates.REQUIRED
+            }
+        return TripPreparationProgress(
+            reviewedCatalogEntries = validDecisions.size,
+            totalCatalogEntries = totalCatalogEntries,
+            completedTasks = uniqueTasks.count { it.completed },
+            totalTasks = uniqueTasks.size,
+        )
+    }
+
+    fun visiblePlanningLimit(value: Int): Int = value.takeIf { it in TripDashboardSettings.PLANNING_LIMITS }
+        ?: TripDashboardSettings.DEFAULT_PLANNING_LIMIT
+
+    fun visibleCompletedLimit(value: Int): Int = value.takeIf { it in TripDashboardSettings.COMPLETED_LIMITS }
+        ?: TripDashboardSettings.DEFAULT_COMPLETED_LIMIT
+
     fun status(trip: TripItem, todayEpochDay: Long): TripStatus = when {
         trip.endDate != null && trip.endDate < todayEpochDay -> TripStatus.COMPLETED
         trip.startDate != null && trip.endDate != null &&
@@ -72,4 +167,89 @@ object TripDashboardRules {
         start?.let { (it - todayEpochDay).takeIf { days -> days > 0 } }
 
     fun today(): Long = LocalDate.now().toEpochDay()
+
+    fun dateLabel(trip: TripItem): String {
+        val locale = Locale("es", "ES")
+        val full = DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", locale)
+        val dayMonth = DateTimeFormatter.ofPattern("d 'de' MMMM", locale)
+        val start = trip.startDate?.let(LocalDate::ofEpochDay)
+        val end = trip.endDate?.let(LocalDate::ofEpochDay)
+        return when {
+            start == null && end == null -> "Fechas pendientes"
+            start == null -> "Vuelta: ${end!!.format(full)}"
+            end == null -> "Ida: ${start.format(full)}"
+            start == end -> start.format(full)
+            start.year == end.year && start.month == end.month ->
+                "${start.dayOfMonth} – ${end.dayOfMonth} de ${end.month.getDisplayName(java.time.format.TextStyle.FULL, locale)} de ${end.year}"
+            start.year == end.year -> "${start.format(dayMonth)} – ${end.format(full)}"
+            else -> "${start.format(full)} – ${end.format(full)}"
+        }
+    }
+}
+
+object TripActivityDashboardRules {
+    fun evaluate(
+        trip: TripItem,
+        activities: List<TripActivityItem>,
+        todayEpochDay: Long,
+        minuteOfDay: Int,
+    ): TripActivityDashboardState {
+        val startDate = trip.startDate
+        val endDate = trip.endDate
+        if (startDate == null || endDate == null || endDate < startDate || todayEpochDay !in startDate..endDate) {
+            return TripActivityDashboardState(null, false)
+        }
+        val now = (todayEpochDay - startDate) * MINUTES_PER_DAY + minuteOfDay.coerceIn(0, MINUTES_PER_DAY - 1)
+        val entries = activities.mapNotNull { activity ->
+            val date = activity.dateEpochDay ?: startDate + activity.dayIndex
+            if (date !in startDate..endDate) return@mapNotNull null
+            val startMinute = activity.startMinutes?.takeIf { it in 0 until MINUTES_PER_DAY }
+            val startAbsolute = startMinute?.let { (date - startDate) * MINUTES_PER_DAY + it }
+            val duration = activity.durationMinutes?.takeIf { it > 0 }
+                ?: startMinute?.let { start -> activity.endMinutes?.takeIf { it in 0 until MINUTES_PER_DAY }?.let { end ->
+                    when {
+                        end > start -> end - start
+                        end < start -> MINUTES_PER_DAY - start + end
+                        else -> null
+                    }
+                } }
+            DashboardActivityEntry(activity, date, startMinute, startAbsolute, duration)
+        }
+        val current = entries.asSequence()
+            .filter { entry ->
+                val begins = entry.startAbsoluteMinutes ?: return@filter false
+                val duration = entry.durationMinutes ?: return@filter false
+                now >= begins && now < begins + duration
+            }
+            .sortedWith(compareBy<DashboardActivityEntry> { it.startAbsoluteMinutes }.thenBy { it.activity.id })
+            .firstOrNull()
+        if (current != null) {
+            return TripActivityDashboardState(
+                TripActivityHighlight(current.activity, current.dateEpochDay, TripActivityPhase.CURRENT),
+                entries.isNotEmpty(),
+            )
+        }
+        val next = entries.asSequence()
+            .filter { entry -> entry.startAbsoluteMinutes == null || entry.startAbsoluteMinutes >= now }
+            .sortedWith(
+                compareBy<DashboardActivityEntry> { it.dateEpochDay }
+                    .thenBy { it.startMinute ?: Int.MAX_VALUE }
+                    .thenBy { it.activity.id },
+            )
+            .firstOrNull()
+        return TripActivityDashboardState(
+            next?.let { TripActivityHighlight(it.activity, it.dateEpochDay, TripActivityPhase.NEXT) },
+            entries.isNotEmpty(),
+        )
+    }
+
+    private data class DashboardActivityEntry(
+        val activity: TripActivityItem,
+        val dateEpochDay: Long,
+        val startMinute: Int?,
+        val startAbsoluteMinutes: Long?,
+        val durationMinutes: Int?,
+    )
+
+    private const val MINUTES_PER_DAY = 24 * 60
 }
