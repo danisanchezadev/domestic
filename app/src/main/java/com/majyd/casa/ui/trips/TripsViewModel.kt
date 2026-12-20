@@ -7,6 +7,7 @@ import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPreparationItem
+import com.majyd.casa.data.model.TripPreparationSaveResult
 import com.majyd.casa.data.model.TripPreparationRules
 import com.majyd.casa.data.model.TripCatalogDecisionItem
 import com.majyd.casa.data.repository.HouseholdRepository
@@ -96,7 +97,9 @@ class TripsViewModel @Inject constructor(
         }
     }
     fun deleteTrip(id: String) = operation { repository.deleteTrip(id) }
-    fun addPreparation(tripId: String, name: String, category: String, catalogId: String? = null) = operation { if (!repository.savePreparation(null, tripId, name, category, catalogId = catalogId)) fail("No se pudo añadir el preparativo.") }
+    fun addPreparation(tripId: String, name: String, category: String, catalogId: String? = null) = operation {
+        if (repository.savePreparation(null, tripId = tripId, name = name, category = category, catalogId = catalogId) != TripPreparationSaveResult.SAVED) fail("No se pudo añadir el preparativo.")
+    }
     fun addPreparationIfMissing(tripId: String, existing: List<TripPreparationItem>, name: String, category: String, catalogId: String? = null) { if (catalogId == null && TripPreparationRules.canAdd(existing, name) || catalogId != null && TripPreparationRules.canAddCatalog(existing, catalogId)) addPreparation(tripId, name, category, catalogId) }
     fun addLuggage(tripId: String, name: String, quantity: Int, sourceKey: String? = null) = operation { if (!repository.saveLuggage(null, tripId, name, quantity, sourceKey = sourceKey)) fail("No se pudo añadir el artículo de equipaje.") }
     fun editLuggage(item: TripLuggageItem, name: String, quantity: Int) = operation { if (!repository.saveLuggage(item.id, item.tripId, name, quantity, item.prepared, item.sourceKey)) fail("No se pudo guardar el artículo de equipaje.") }
@@ -116,12 +119,14 @@ class TripsViewModel @Inject constructor(
         assignedPersonId: String?,
         notes: String,
         onSaved: () -> Unit,
+        onStale: () -> Unit,
     ) = viewModelScope.launch {
         if (!savePreparationMutex.tryLock()) return@launch
         _savingPreparation.value = true
         try {
             val saved = repository.savePreparation(
                 id = existing?.id,
+                expectedVersion = existing?.version,
                 tripId = tripId,
                 name = name,
                 category = category,
@@ -131,7 +136,14 @@ class TripsViewModel @Inject constructor(
                 assignedPersonId = assignedPersonId,
                 notes = notes,
             )
-            if (saved) onSaved() else fail("No se pudo guardar el preparativo. Comprueba los datos y la persona asignada.")
+            when (saved) {
+                TripPreparationSaveResult.SAVED -> onSaved()
+                TripPreparationSaveResult.STALE -> {
+                    onStale()
+                    fail("El preparativo cambió o se retiró desde otro dispositivo. Tus cambios siguen en pantalla; salir requerirá confirmar que quieres descartarlos.")
+                }
+                TripPreparationSaveResult.INVALID -> fail("No se pudo guardar. Revisa el nombre, la categoría, el viaje y la persona asignada.")
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: OperationRejectedException) {

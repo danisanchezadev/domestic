@@ -27,7 +27,10 @@ data class TripPreparationItem(
     val notes: String = "",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
+    val version: Long = 0L,
 )
+
+enum class TripPreparationSaveResult { SAVED, INVALID, STALE }
 data class TripLuggageItem(val id: String, val tripId: String, val name: String, val quantity: Int, val prepared: Boolean, val sourceKey: String? = null)
 data class TripActivityItem(val id: String, val tripId: String, val dayIndex: Int, val startMinutes: Int?, val title: String, val type: String, val location: String, val dateEpochDay: Long? = null, val endMinutes: Int? = null, val durationMinutes: Int? = null, val notes: String = "")
 

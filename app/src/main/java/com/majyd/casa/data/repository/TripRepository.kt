@@ -4,6 +4,7 @@ import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPreparationItem
+import com.majyd.casa.data.model.TripPreparationSaveResult
 import com.majyd.casa.data.model.TripCatalogDecisionItem
 import kotlinx.coroutines.flow.Flow
 
@@ -17,6 +18,7 @@ interface TripRepository {
     suspend fun deleteTrip(id: String)
     suspend fun savePreparation(
         id: String?,
+        expectedVersion: Long? = null,
         tripId: String,
         name: String,
         category: String,
@@ -25,7 +27,7 @@ interface TripRepository {
         dueDate: Long? = null,
         assignedPersonId: String? = null,
         notes: String = "",
-    ): Boolean
+    ): TripPreparationSaveResult
     suspend fun setPreparationCompleted(id: String, completed: Boolean)
     suspend fun deletePreparation(id: String)
     suspend fun saveLuggage(id: String?, tripId: String, name: String, quantity: Int, prepared: Boolean = false, sourceKey: String? = null): Boolean

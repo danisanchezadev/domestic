@@ -6,9 +6,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.TripEntity
+import com.majyd.casa.data.local.entities.TripLuggageEntity
+import com.majyd.casa.data.local.entities.TripPreparationEntity
 import com.majyd.casa.data.model.TripStatus
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripDashboardRules
+import com.majyd.casa.data.model.TripCatalog
+import com.majyd.casa.data.model.TripCatalogStates
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -144,6 +148,151 @@ class TripSyncApplierTest {
             second.close()
         }
     }
+
+    @Test
+    fun concurrentPackingCheckoffsConvergeAndCompleteTheLinkedPreparation() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val first = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
+        val second = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val firstApplier = TripSyncApplier(first, RoomSyncOperationRepository(first.syncOperationDao(), SyncChangeNotifier()))
+            val secondApplier = TripSyncApplier(second, RoomSyncOperationRepository(second.syncOperationDao(), SyncChangeNotifier()))
+            seedTripAndPackingDecision(first, firstApplier)
+            seedTripAndPackingDecision(second, secondApplier)
+            val one = TripLuggageEntity("bag-one", "trip-1", "Abrigo", 1, false, "source-one", "source-one", false, 1, 1, 1, "base")
+            val two = TripLuggageEntity("bag-two", "trip-1", "Documentación", 1, false, "source-two", "source-two", false, 1, 1, 1, "base")
+            listOf(first, second).forEach { db -> db.tripDao().upsertLuggage(one); db.tripDao().upsertLuggage(two) }
+
+            val firstCheckoff = operation("device-a-bag-one", "trip_luggage", luggagePayload(2, true).copy(id = one.id, tripId = "trip-1", sourceKey = one.sourceKey, updatedByDevice = "device-a"), 2)
+            val secondCheckoff = operation("device-b-bag-two", "trip_luggage", luggagePayload(2, true).copy(id = two.id, tripId = "trip-1", sourceKey = two.sourceKey, updatedByDevice = "device-b"), 2)
+            assertTrue(firstApplier.apply(firstCheckoff))
+            assertTrue(secondApplier.apply(secondCheckoff))
+            assertTrue(firstApplier.apply(secondCheckoff))
+            assertTrue(secondApplier.apply(firstCheckoff))
+
+            listOf(first, second).forEach { db ->
+                assertTrue(db.tripDao().getAllLuggage("trip-1").all { it.prepared && !it.deleted })
+                assertTrue(requireNotNull(db.tripDao().getActivePreparationByCatalogId("trip-1", TripCatalog.PACKING_PREPARATION_ID)).completed)
+            }
+        } finally {
+            first.close()
+            second.close()
+        }
+    }
+
+    @Test
+    fun concurrentNewPendingLuggageAndOutOfOrderDeletesKeepDerivedPreparationPending() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val first = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
+        val second = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val firstApplier = TripSyncApplier(first, RoomSyncOperationRepository(first.syncOperationDao(), SyncChangeNotifier()))
+            val secondApplier = TripSyncApplier(second, RoomSyncOperationRepository(second.syncOperationDao(), SyncChangeNotifier()))
+            seedTripAndPackingDecision(first, firstApplier)
+            seedTripAndPackingDecision(second, secondApplier)
+            val baseline = listOf(
+                TripLuggageEntity("bag-a", "trip-1", "A", 1, false, "source-a", "source-a", false, 1, 1, 1, "base"),
+                TripLuggageEntity("bag-b", "trip-1", "B", 1, false, "source-b", "source-b", false, 1, 1, 1, "base"),
+            )
+            listOf(first, second).forEach { db -> baseline.forEach { db.tripDao().upsertLuggage(it) } }
+
+            val newPending = luggagePayload(1, false).copy(id = "bag-new", tripId = "trip-1", name = "Nuevo pendiente", sourceKey = "source-new", updatedByDevice = "device-a")
+            val addNew = operation("add-new-bag", "trip_luggage", newPending, 1)
+            val completeA = operation("complete-bag-a", "trip_luggage", luggagePayload(2, true).copy(id = "bag-a", tripId = "trip-1", sourceKey = "source-a", updatedByDevice = "device-b"), 2)
+            val completeB = operation("complete-bag-b", "trip_luggage", luggagePayload(2, true).copy(id = "bag-b", tripId = "trip-1", sourceKey = "source-b", updatedByDevice = "device-b"), 2)
+            assertTrue(first.tripDao().getLuggage("bag-new") == null)
+            first.tripDao().upsertLuggage(TripLuggageEntity("bag-new", "trip-1", "Nuevo pendiente", 1, false, "source-new", "source-new", false, 3, 3, 1, "device-a"))
+            second.tripDao().upsertLuggage(onePrepared("bag-a", "A", "source-a", "device-b"))
+            second.tripDao().upsertLuggage(onePrepared("bag-b", "B", "source-b", "device-b"))
+            listOf(completeA, completeB).forEach { assertTrue(firstApplier.apply(it)) }
+            assertTrue(secondApplier.apply(addNew))
+
+            assertFalse(requireNotNull(first.tripDao().getActivePreparationByCatalogId("trip-1", TripCatalog.PACKING_PREPARATION_ID)).completed)
+            assertFalse(requireNotNull(second.tripDao().getActivePreparationByCatalogId("trip-1", TripCatalog.PACKING_PREPARATION_ID)).completed)
+
+            val deleteNew = operation("delete-new-bag", "trip_luggage", newPending.copy(deleted = true, updatedAt = 4, version = 2, updatedByDevice = "device-a"), 2)
+            val deleteA = operation("delete-bag-a", "trip_luggage", luggagePayload(3, true).copy(id = "bag-a", tripId = "trip-1", sourceKey = "source-a", deleted = true, updatedByDevice = "device-b"), 3)
+            val deleteB = operation("delete-bag-b", "trip_luggage", luggagePayload(3, true).copy(id = "bag-b", tripId = "trip-1", sourceKey = "source-b", deleted = true, updatedByDevice = "device-b"), 3)
+            assertTrue(firstApplier.apply(deleteA)); assertTrue(firstApplier.apply(deleteB)); assertTrue(firstApplier.apply(deleteNew))
+            assertTrue(secondApplier.apply(deleteNew)); assertTrue(secondApplier.apply(deleteA)); assertTrue(secondApplier.apply(deleteB))
+            val staleCheckoff = operation("stale-checkoff-after-delete", "trip_luggage", luggagePayload(2, true).copy(id = "bag-a", tripId = "trip-1", sourceKey = "source-a", updatedByDevice = "device-b"), 2)
+            assertTrue(firstApplier.apply(staleCheckoff))
+
+            listOf(first, second).forEach { db ->
+                assertTrue(db.tripDao().getAllLuggage("trip-1").none { !it.deleted })
+                assertFalse(requireNotNull(db.tripDao().getActivePreparationByCatalogId("trip-1", TripCatalog.PACKING_PREPARATION_ID)).completed)
+            }
+            assertEquals(first.tripDao().getLuggage("bag-a"), second.tripDao().getLuggage("bag-a"))
+        } finally {
+            first.close()
+            second.close()
+        }
+    }
+
+    @Test
+    fun catalogWithdrawalAndRecoveryConvergeWithLuggageChangesAndPreserveTaskHistory() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val first = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
+        val second = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val firstApplier = TripSyncApplier(first, RoomSyncOperationRepository(first.syncOperationDao(), SyncChangeNotifier()))
+            val secondApplier = TripSyncApplier(second, RoomSyncOperationRepository(second.syncOperationDao(), SyncChangeNotifier()))
+            seedTripAndPackingDecision(first, firstApplier)
+            seedTripAndPackingDecision(second, secondApplier)
+            listOf(first, second).forEach { db ->
+                val task = requireNotNull(db.tripDao().getActivePreparationByCatalogId("trip-1", TripCatalog.PACKING_PREPARATION_ID))
+                db.tripDao().upsertPreparation(task.copy(description = "Nota guardada", dueDate = 20_001, assignedPersonId = "person-1"))
+                db.tripDao().upsertLuggage(TripLuggageEntity("bag-race", "trip-1", "Maleta", 1, false, "race", "race", false, 1, 1, 1, "base"))
+            }
+            val removeCheck = catalogDecisionOperation(2, TripCatalogStates.NOT_REQUIRED)
+            val luggageChange = operation("luggage-during-withdrawal", "trip_luggage", luggagePayload(2, true).copy(id = "bag-race", tripId = "trip-1", sourceKey = "race"), 2)
+            assertTrue(firstApplier.apply(removeCheck))
+            assertTrue(secondApplier.apply(luggageChange))
+            assertTrue(firstApplier.apply(luggageChange))
+            assertTrue(secondApplier.apply(removeCheck))
+            listOf(first, second).forEach { db -> assertNull(db.tripDao().getActivePreparationByCatalogId("trip-1", TripCatalog.PACKING_PREPARATION_ID)) }
+
+            val restoreCheck = catalogDecisionOperation(3, TripCatalogStates.REQUIRED)
+            assertTrue(firstApplier.apply(restoreCheck)); assertTrue(secondApplier.apply(restoreCheck))
+            val recoveredA = requireNotNull(first.tripDao().getActivePreparationByCatalogId("trip-1", TripCatalog.PACKING_PREPARATION_ID))
+            val recoveredB = requireNotNull(second.tripDao().getActivePreparationByCatalogId("trip-1", TripCatalog.PACKING_PREPARATION_ID))
+            assertEquals(recoveredA.id, recoveredB.id)
+            assertEquals("Nota guardada", recoveredA.description)
+            assertEquals(20_001L, recoveredA.dueDate)
+            assertEquals("person-1", recoveredA.assignedPersonId)
+            assertTrue(recoveredA.completed && recoveredB.completed)
+        } finally {
+            first.close()
+            second.close()
+        }
+    }
+
+    private suspend fun seedTripAndPackingDecision(database: CasaDatabase, applier: TripSyncApplier) {
+        database.tripDao().upsertTrip(TripEntity("trip-1", HOUSEHOLD, "Viaje", "Madrid", 20_000, 20_002, "[\"person-1\"]", null, "", false, 1, 1, 1, "local"))
+        assertTrue(applier.apply(catalogDecisionOperation(1, TripCatalogStates.REQUIRED)))
+    }
+
+    private fun catalogDecisionOperation(version: Long, state: String) = operation(
+        "packing-decision-$version-$state",
+        "trip_catalog_decision",
+        TripSyncPayload(
+            kind = "catalog_decision",
+            id = "trip-1:${TripCatalog.PACKING_PREPARATION_ID}",
+            householdId = HOUSEHOLD,
+            tripId = "trip-1",
+            catalogId = TripCatalog.PACKING_PREPARATION_ID,
+            decisionState = state,
+            deleted = false,
+            createdAt = 1,
+            updatedAt = version,
+            version = version,
+            updatedByDevice = "remote",
+        ),
+        version,
+    )
+
+    private fun onePrepared(id: String, name: String, source: String, device: String) =
+        TripLuggageEntity(id, "trip-1", name, 1, true, source, source, false, 1, 2, 2, device)
 
     private fun operation(id: String, type: String, payload: TripSyncPayload, version: Long) = SyncOperation(
         operationId = id,

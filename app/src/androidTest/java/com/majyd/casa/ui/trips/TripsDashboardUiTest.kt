@@ -30,6 +30,7 @@ import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPreparationItem
+import com.majyd.casa.data.model.TripPreparationSaveResult
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.repository.SettingsRepository
 import com.majyd.casa.data.repository.TripRepository
@@ -594,6 +595,62 @@ class TripsDashboardUiTest {
     }
 
     @Test
+    fun preparationEditorHasScrollableThemedHeaderCardsAndNoDuplicateNavigationBar() {
+        val today = LocalDate.now().toEpochDay()
+        val planned = trip("via10-form", "Dublín", today + 5, today + 8)
+        launch(listOf(planned))
+        rule.onNodeWithText("Dublín").performClick()
+        rule.onNodeWithTag("trip-preparation-summary").performScrollTo().performClick()
+        rule.onNodeWithText("Nuevo preparativo").performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithTag("via10-preparation-editor").assertExists()
+        rule.onNodeWithText("Nuevo preparativo").assertIsDisplayed()
+        rule.onNodeWithText("Dublín").assertIsDisplayed()
+        rule.onNodeWithText("Datos del preparativo").assertIsDisplayed()
+        rule.onNodeWithText("Responsabilidad y fecha").assertIsDisplayed()
+        rule.onNodeWithText("Notas").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Volver").assertDoesNotExist()
+        capture("via10-r1-preparation-form-green-light")
+
+        rule.onNodeWithTag("via10-preparation-editor").performScrollToNode(hasText("Guardar"))
+        rule.onNodeWithText("Guardar").assertIsDisplayed()
+        rule.onNodeWithText("Cancelar").assertIsDisplayed()
+    }
+
+    @Test
+    fun catalogBulkActionsIgnoreEveryPresentationFilterAndNeverMarkEverythingRequired() {
+        val trip = trip("via10-bulk", "Dublín", LocalDate.now().toEpochDay() + 5, LocalDate.now().toEpochDay() + 8)
+        val category = TripCatalog.categories.first()
+        val firstRequired = category.entries[0]
+        val alreadyNotRequired = category.entries[1]
+        val fixture = launch(listOf(trip))
+        fixture.repository.setDecisions(trip.id, listOf(
+            TripCatalogDecisionItem(trip.id, firstRequired.id, com.majyd.casa.data.model.TripCatalogStates.REQUIRED),
+            TripCatalogDecisionItem(trip.id, alreadyNotRequired.id, com.majyd.casa.data.model.TripCatalogStates.NOT_REQUIRED),
+        ))
+        rule.waitForIdle()
+        rule.onNodeWithText("Dublín").performClick()
+        rule.onNodeWithTag("trip-preparation-summary").performScrollTo().performClick()
+        rule.onNodeWithText("Catálogo de preparativos").performClick()
+        rule.waitForIdle()
+
+        listOf("Todas", "Sin revisar", "Necesarias", "No necesarias").forEach { filter ->
+            rule.onNodeWithText(filter).performClick()
+            rule.onNodeWithContentDescription("Acciones para ${category.name}").performClick()
+            rule.onNodeWithText("Marcar necesarias").assertDoesNotExist()
+            rule.onNodeWithText("Marcar no necesarias").performClick()
+            rule.onNodeWithText("24 comprobaciones en el alcance completo", substring = true).assertIsDisplayed()
+            rule.onNodeWithText("Cambiarán 23 decisiones", substring = true).assertIsDisplayed()
+            rule.onNodeWithText("Cancelar").performClick()
+            rule.waitForIdle()
+        }
+
+        assertEquals(2, fixture.repository.catalogDecisions(trip.id).value.size)
+        assertTrue(fixture.repository.preparation(trip.id).value.isEmpty())
+    }
+
+    @Test
     fun activeTripDetailUsesSharedClockAndShowsChronologicalTodayTimeline() {
         val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 15), ZoneId.systemDefault())
         val today = now.toLocalDate().toEpochDay()
@@ -839,6 +896,7 @@ class TripsDashboardUiTest {
 
         fun preparation(id: String) = preparationByTrip.getOrPut(id) { MutableStateFlow(emptyList()) }
         fun activities(id: String) = activitiesByTrip.getOrPut(id) { MutableStateFlow(emptyList()) }
+        fun catalogDecisions(id: String) = decisionsByTrip.getOrPut(id) { MutableStateFlow(emptyList()) }
         fun setPreparation(id: String, items: List<TripPreparationItem>) { preparation(id).value = items }
         fun setDecisions(id: String, items: List<TripCatalogDecisionItem>) { decisionsByTrip.getOrPut(id) { MutableStateFlow(emptyList()) }.value = items }
 
@@ -848,11 +906,13 @@ class TripsDashboardUiTest {
             return item
         }
         override suspend fun deleteTrip(id: String) { trips.value = trips.value.filterNot { it.id == id } }
-        override suspend fun savePreparation(id: String?, tripId: String, name: String, category: String, completed: Boolean, catalogId: String?, dueDate: Long?, assignedPersonId: String?, notes: String): Boolean {
+        override suspend fun savePreparation(id: String?, expectedVersion: Long?, tripId: String, name: String, category: String, completed: Boolean, catalogId: String?, dueDate: Long?, assignedPersonId: String?, notes: String): TripPreparationSaveResult {
             val list = preparation(tripId)
-            val item = TripPreparationItem(id ?: UUID.randomUUID().toString(), tripId, name, category, completed, catalogId, dueDate, assignedPersonId, notes)
+            val current = id?.let { existingId -> list.value.firstOrNull { it.id == existingId } }
+            if (id != null && (current == null || (expectedVersion != null && current.version != expectedVersion))) return TripPreparationSaveResult.STALE
+            val item = TripPreparationItem(id ?: UUID.randomUUID().toString(), tripId, name, category, completed, catalogId, dueDate, assignedPersonId, notes, current?.createdAt ?: 0L, (current?.updatedAt ?: 0L) + 1L, (current?.version ?: 0L) + 1L)
             list.value = list.value.filterNot { it.id == item.id || (catalogId != null && it.catalogId == catalogId) } + item
-            return true
+            return TripPreparationSaveResult.SAVED
         }
         override suspend fun setPreparationCompleted(id: String, completed: Boolean) {
             preparationByTrip.values.forEach { state -> state.value = state.value.map { if (it.id == id) it.copy(completed = completed) else it } }

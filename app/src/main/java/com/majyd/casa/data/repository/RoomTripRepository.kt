@@ -12,6 +12,7 @@ import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPreparationItem
+import com.majyd.casa.data.model.TripPreparationSaveResult
 import com.majyd.casa.data.model.TripCatalogDecisionItem
 import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.data.model.TripCatalog
@@ -86,6 +87,7 @@ class RoomTripRepository @Inject constructor(
 
     override suspend fun savePreparation(
         id: String?,
+        expectedVersion: Long?,
         tripId: String,
         name: String,
         category: String,
@@ -94,33 +96,36 @@ class RoomTripRepository @Inject constructor(
         dueDate: Long?,
         assignedPersonId: String?,
         notes: String,
-    ): Boolean = database.withTransaction {
+    ): TripPreparationSaveResult = database.withTransaction {
         val cleanName = name.trim()
-        if (cleanName.isBlank() || (dueDate != null && !TripDateRules.isValidEpochDay(dueDate))) return@withTransaction false
+        if (cleanName.isBlank() || (dueDate != null && !TripDateRules.isValidEpochDay(dueDate))) return@withTransaction TripPreparationSaveResult.INVALID
         val now = System.currentTimeMillis()
         val device = deviceManager.ensureDevice()
-        val trip = dao.getActiveTripForHousehold(tripId, device.householdId) ?: return@withTransaction false
-        val selectedCatalogEntry = catalogId?.let(TripCatalog.entryById::get)
-        if (catalogId != null && selectedCatalogEntry == null) return@withTransaction false
-        if (selectedCatalogEntry != null && category != selectedCatalogEntry.category) return@withTransaction false
-        val current = id?.let { dao.getPreparation(it) } ?: catalogId?.let { dao.getPreparationByCatalogId(tripId, it) }
-        if (current != null && current.tripId != tripId) return@withTransaction false
+        val trip = dao.getActiveTripForHousehold(tripId, device.householdId) ?: return@withTransaction TripPreparationSaveResult.INVALID
+        val current = id?.let { dao.getPreparation(it) }
+        if (id != null && (current == null || current.tripId != tripId || current.deleted || expectedVersion == null || current.version != expectedVersion)) {
+            return@withTransaction TripPreparationSaveResult.STALE
+        }
+        if (id == null && (expectedVersion != null || catalogId != null)) return@withTransaction TripPreparationSaveResult.INVALID
+        if (current != null && current.catalogId != catalogId) return@withTransaction TripPreparationSaveResult.INVALID
+        if (current?.catalogId != null && current.catalogId != catalogId) return@withTransaction TripPreparationSaveResult.INVALID
+        val selectedCatalogEntry = current?.catalogId?.let(TripCatalog.entryById::get)
+        if (current?.catalogId != null && selectedCatalogEntry == null) return@withTransaction TripPreparationSaveResult.INVALID
+        if (selectedCatalogEntry != null && (category != selectedCatalogEntry.category || current.category != selectedCatalogEntry.category)) return@withTransaction TripPreparationSaveResult.INVALID
+        if (current?.catalogId == null && TripCatalog.categoryId(category) !in TripCatalog.categoryById) return@withTransaction TripPreparationSaveResult.INVALID
         val participantIds = decode(trip.participantIdsJson)
-        if (assignedPersonId != null && assignedPersonId != current?.assignedPersonId && assignedPersonId !in participantIds) return@withTransaction false
-        if (catalogId != null && dao.getCatalogDecision(tripId, catalogId)?.let { !it.deleted && it.state == TripCatalogStates.REQUIRED } != true) return@withTransaction false
-        val effectiveCompleted = if (catalogId == TripCatalog.PACKING_PREPARATION_ID) packingCompleted(tripId) else completed
+        if (assignedPersonId != null && assignedPersonId != current?.assignedPersonId && assignedPersonId !in participantIds) return@withTransaction TripPreparationSaveResult.INVALID
+        if (current?.catalogId != null && dao.getCatalogDecision(tripId, current.catalogId)?.let { !it.deleted && it.state == TripCatalogStates.REQUIRED } != true) return@withTransaction TripPreparationSaveResult.STALE
+        val effectiveCompleted = if (current?.catalogId == TripCatalog.PACKING_PREPARATION_ID) packingCompleted(tripId) else current?.completed ?: completed
         val item = if (current == null) {
-            TripPreparationEntity(catalogId?.let { "prep:$tripId:$it" } ?: UUID.randomUUID().toString(), tripId, cleanName, category, notes.trim(), dueDate, effectiveCompleted, catalogId, catalogId, false, now, now, 1, device.deviceId, assignedPersonId)
+            TripPreparationEntity(UUID.randomUUID().toString(), tripId, cleanName, category, notes.trim(), dueDate, effectiveCompleted, null, null, false, now, now, 1, device.deviceId, assignedPersonId)
         } else {
             current.copy(
                 name = cleanName,
                 category = selectedCatalogEntry?.category ?: category,
                 description = notes.trim(),
                 dueDate = dueDate,
-                completed = if (current.catalogId == TripCatalog.PACKING_PREPARATION_ID) packingCompleted(tripId) else completed,
-                catalogId = catalogId ?: current.catalogId,
-                activeCatalogKey = catalogId ?: current.catalogId,
-                deleted = false,
+                completed = effectiveCompleted,
                 assignedPersonId = assignedPersonId,
                 updatedAt = now,
                 version = current.version + 1,
@@ -129,7 +134,7 @@ class RoomTripRepository @Inject constructor(
         }
         dao.upsertPreparation(item)
         enqueuePreparation(item, if (current == null) "CREATE" else "UPDATE")
-        true
+        TripPreparationSaveResult.SAVED
     }
     override suspend fun setPreparationCompleted(id: String, completed: Boolean) = database.withTransaction {
         val current = dao.getPreparation(id) ?: return@withTransaction
@@ -222,7 +227,7 @@ class RoomTripRepository @Inject constructor(
         for (entry in entries) {
             val catalogId = entry.id
             val current = dao.getCatalogDecision(tripId, catalogId)
-            if (current == null || current.state != state || current.deleted) {
+            if (!(current == null && state == TripCatalogStates.UNREVIEWED) && (current == null || current.state != state || current.deleted)) {
                 val decision = TripCatalogDecisionEntity(tripId, catalogId, state, false, current?.createdAt ?: now, now, (current?.version ?: 0) + 1, device.deviceId)
                 dao.upsertCatalogDecision(decision)
                 enqueueCatalogDecision(decision, device.householdId, if (current == null) "CREATE" else "UPDATE")
@@ -319,6 +324,7 @@ class RoomTripRepository @Inject constructor(
         notes = description,
         createdAt = createdAt,
         updatedAt = updatedAt,
+        version = version,
     )
 
     private suspend fun packingCompleted(tripId: String): Boolean {

@@ -8,6 +8,7 @@ import com.majyd.casa.data.local.entities.TripLuggageEntity
 import com.majyd.casa.data.local.entities.TripPreparationEntity
 import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import com.majyd.casa.data.model.TripCatalogStates
+import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripDateRules
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -85,7 +86,9 @@ class TripSyncApplier @Inject constructor(
                 assignedPersonId = assignedPersonId,
             ))
         }
-        return local == null || local.tripId == payload.tripId
+        val accepted = local == null || local.tripId == payload.tripId
+        if (accepted && payload.catalogId != null) reconcileCatalogPreparation(dao, payload.tripId, payload.catalogId)
+        return accepted
     }
 
     private suspend fun applyLuggage(dao: com.majyd.casa.data.local.dao.TripDao, operation: SyncOperation, payload: TripSyncPayload): Boolean {
@@ -95,7 +98,9 @@ class TripSyncApplier @Inject constructor(
         if (local == null || (local.tripId == payload.tripId && conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId }))) {
             dao.upsertLuggage(TripLuggageEntity(payload.id, payload.tripId, payload.name, payload.quantity, payload.prepared, payload.sourceKey, payload.sourceKey?.takeUnless { payload.deleted }, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }))
         }
-        return local == null || local.tripId == payload.tripId
+        val accepted = local == null || local.tripId == payload.tripId
+        if (accepted) reconcilePackingCompletion(dao, payload.tripId)
+        return accepted
     }
 
     private suspend fun applyActivity(dao: com.majyd.casa.data.local.dao.TripDao, operation: SyncOperation, payload: TripSyncPayload): Boolean {
@@ -119,7 +124,64 @@ class TripSyncApplier @Inject constructor(
         if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId })) {
             dao.upsertCatalogDecision(TripCatalogDecisionEntity(payload.tripId, catalogId, state, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }))
         }
+        reconcileCatalogPreparation(dao, payload.tripId, catalogId)
         return true
+    }
+
+    /** Catalog decisions define whether a linked task is active; the catalog operation remains the sync source of truth. */
+    private suspend fun reconcileCatalogPreparation(
+        dao: com.majyd.casa.data.local.dao.TripDao,
+        tripId: String,
+        catalogId: String,
+    ) {
+        val entry = TripCatalog.entryById[catalogId] ?: return
+        val decision = dao.getCatalogDecision(tripId, catalogId)
+        val required = decision != null && !decision.deleted && decision.state == TripCatalogStates.REQUIRED
+        val active = dao.getActivePreparationByCatalogId(tripId, catalogId)
+        val stored = active ?: dao.getPreparationByCatalogId(tripId, catalogId)
+        if (!required) {
+            if (active != null) dao.upsertPreparation(active.copy(deleted = true, activeCatalogKey = null))
+            return
+        }
+
+        if (stored == null) {
+            val source = requireNotNull(decision)
+            dao.upsertPreparation(
+                TripPreparationEntity(
+                    id = "prep:$tripId:$catalogId",
+                    tripId = tripId,
+                    name = entry.name,
+                    category = entry.category,
+                    description = "",
+                    dueDate = null,
+                    completed = catalogId == TripCatalog.PACKING_PREPARATION_ID && isPackingComplete(dao, tripId),
+                    catalogId = catalogId,
+                    activeCatalogKey = catalogId,
+                    deleted = false,
+                    createdAt = source.createdAt,
+                    updatedAt = source.updatedAt,
+                    version = 0,
+                    updatedByDevice = source.updatedByDevice,
+                ),
+            )
+        } else if (stored.deleted || stored.activeCatalogKey != catalogId) {
+            dao.upsertPreparation(stored.copy(deleted = false, activeCatalogKey = catalogId))
+        }
+        if (catalogId == TripCatalog.PACKING_PREPARATION_ID) reconcilePackingCompletion(dao, tripId)
+    }
+
+    /** Completion is a deterministic projection of the merged active luggage rows, not a second user conflict. */
+    private suspend fun reconcilePackingCompletion(dao: com.majyd.casa.data.local.dao.TripDao, tripId: String) {
+        val decision = dao.getCatalogDecision(tripId, TripCatalog.PACKING_PREPARATION_ID)
+        if (decision == null || decision.deleted || decision.state != TripCatalogStates.REQUIRED) return
+        val task = dao.getActivePreparationByCatalogId(tripId, TripCatalog.PACKING_PREPARATION_ID) ?: return
+        val completed = isPackingComplete(dao, tripId)
+        if (task.completed != completed) dao.upsertPreparation(task.copy(completed = completed))
+    }
+
+    private suspend fun isPackingComplete(dao: com.majyd.casa.data.local.dao.TripDao, tripId: String): Boolean {
+        val active = dao.getAllLuggage(tripId).filterNot { it.deleted }
+        return active.isNotEmpty() && active.all { it.prepared }
     }
 
     private suspend fun record(operation: SyncOperation) {
