@@ -3,6 +3,7 @@ package com.majyd.casa.data.local.entities
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.ColumnInfo
 
 @Entity(tableName = "trips", indices = [Index("householdId"), Index("deleted")])
 data class TripEntity(
@@ -55,6 +56,7 @@ data class TripLuggageEntity(
     val updatedAt: Long,
     val version: Long,
     val updatedByDevice: String,
+    @ColumnInfo(defaultValue = "'Otros'") val category: String = "Otros",
 )
 
 @Entity(tableName = "trip_activities", indices = [Index("tripId"), Index("dayIndex"), Index("deleted")])
@@ -75,4 +77,50 @@ data class TripActivityEntity(
     val dateEpochDay: Long? = null,
     val endMinutes: Int? = null,
     val durationMinutes: Int? = null,
+)
+
+@Entity(tableName = "trip_services", indices = [Index("tripId"), Index("deleted")])
+data class TripServiceEntity(
+    @PrimaryKey val id: String,
+    val tripId: String,
+    val serviceType: String,
+    val title: String,
+    val provider: String,
+    val confirmationCode: String,
+    val startDate: Long?,
+    val endDate: Long?,
+    val startMinutes: Int?,
+    val endMinutes: Int?,
+    val location: String,
+    val contactPhone: String,
+    val contactEmail: String,
+    val notes: String,
+    val participantsJson: String,
+    val currencyCode: String,
+    val totalAmountMinor: Long?,
+    val paidAmountMinor: Long?,
+    val paymentDueDate: Long?,
+    val cancellationInfo: String,
+    val linksJson: String,
+    val relatedActivityIdsJson: String,
+    val relatedPreparationIdsJson: String,
+    val deleted: Boolean,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val version: Long,
+    val updatedByDevice: String,
+)
+
+@Entity(tableName = "trip_service_documents", indices = [Index("tripId"), Index("serviceId")])
+data class TripServiceDocumentEntity(
+    @PrimaryKey val id: String,
+    val tripId: String,
+    val serviceId: String,
+    val displayName: String,
+    val mimeType: String,
+    val byteSize: Long,
+    val sha256: String,
+    val localPath: String,
+    val createdAt: Long,
+    val deleted: Boolean,
 )

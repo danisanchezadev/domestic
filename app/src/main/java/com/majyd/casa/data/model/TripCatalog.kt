@@ -23,7 +23,7 @@ data class TripCatalogCategory(
     val entries: List<TripCatalogEntry> get() = subcategories.flatMap { it.entries }
 }
 
-data class TripCatalogDecisionItem(val tripId: String, val catalogId: String, val state: String)
+data class TripCatalogDecisionItem(val tripId: String, val catalogId: String, val state: String, val version: Long = 0L)
 
 object TripCatalogStates {
     const val UNREVIEWED = "UNREVIEWED"

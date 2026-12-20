@@ -28,11 +28,63 @@ data class TripPreparationItem(
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val version: Long = 0L,
+    val catalogDecisionVersion: Long? = null,
 )
 
 enum class TripPreparationSaveResult { SAVED, INVALID, STALE }
-data class TripLuggageItem(val id: String, val tripId: String, val name: String, val quantity: Int, val prepared: Boolean, val sourceKey: String? = null)
+enum class TripLuggageSaveResult { SAVED, INVALID, STALE, ALREADY_EXISTS }
+data class TripLuggageItem(
+    val id: String,
+    val tripId: String,
+    val name: String,
+    val quantity: Int,
+    val prepared: Boolean,
+    val sourceKey: String? = null,
+    val category: String = "Otros",
+    val version: Long = 0L,
+)
 data class TripActivityItem(val id: String, val tripId: String, val dayIndex: Int, val startMinutes: Int?, val title: String, val type: String, val location: String, val dateEpochDay: Long? = null, val endMinutes: Int? = null, val durationMinutes: Int? = null, val notes: String = "")
+
+enum class TripServiceType(val label: String, val group: String) {
+    FLIGHT("Vuelo", "Transporte"), TRAIN("Tren", "Transporte"), BUS("Autobús", "Transporte"), BOAT("Barco", "Transporte"), TRANSFER("Traslado", "Transporte"), RENTAL_CAR("Vehículo de alquiler", "Transporte"), PARKING("Aparcamiento", "Transporte"),
+    HOTEL("Hotel", "Alojamiento"), APARTMENT("Apartamento", "Alojamiento"), OTHER_STAY("Otro alojamiento", "Alojamiento"),
+    RESTAURANT("Restaurante", "Actividades"), TICKET("Entrada", "Actividades"), EXCURSION("Excursión", "Actividades"), GUIDED_TOUR("Visita guiada", "Actividades"), SHOW("Espectáculo", "Actividades"), BOOKED_ACTIVITY("Otra actividad contratada", "Actividades"),
+    INSURANCE("Seguro", "Otros"), PASS("Pase o abono", "Otros"), GENERAL_INFO("Información general", "Otros"), OTHER("Otro servicio", "Otros");
+
+    companion object { fun fromId(id: String): TripServiceType = entries.firstOrNull { it.name == id } ?: OTHER }
+}
+
+@Serializable data class TripServiceLink(val id: String, val title: String, val url: String)
+data class TripServiceItem(
+    val id: String,
+    val tripId: String,
+    val type: TripServiceType,
+    val title: String,
+    val provider: String = "",
+    val confirmationCode: String = "",
+    val startDate: Long? = null,
+    val endDate: Long? = null,
+    val startMinutes: Int? = null,
+    val endMinutes: Int? = null,
+    val location: String = "",
+    val contactPhone: String = "",
+    val contactEmail: String = "",
+    val notes: String = "",
+    val participantIds: Set<String> = emptySet(),
+    val currencyCode: String = "EUR",
+    val totalAmountMinor: Long? = null,
+    val paidAmountMinor: Long? = null,
+    val paymentDueDate: Long? = null,
+    val cancellationInfo: String = "",
+    val links: List<TripServiceLink> = emptyList(),
+    val relatedActivityIds: Set<String> = emptySet(),
+    val relatedPreparationIds: Set<String> = emptySet(),
+    val documentCount: Int = 0,
+    val version: Long = 0,
+)
+
+data class TripServiceDocumentItem(val id: String, val serviceId: String, val displayName: String, val mimeType: String, val byteSize: Long, val sha256: String)
+enum class TripServiceSaveResult { SAVED, INVALID, STALE }
 
 object TripActivityTypes {
     val values = listOf("FLIGHT", "TRAIN", "BUS", "BOAT", "CAR", "WALK", "TRANSPORT", "ACCOMMODATION", "CHECK_IN", "CHECK_OUT", "RESTAURANT", "CULTURAL_VISIT", "TOURIST_VISIT", "EXCURSION", "SHOW", "SHOPPING", "REST", "FREE_TIME", "OTHER")

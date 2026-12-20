@@ -8,8 +8,11 @@ import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPreparationItem
 import com.majyd.casa.data.model.TripPreparationSaveResult
+import com.majyd.casa.data.model.TripLuggageSaveResult
 import com.majyd.casa.data.model.TripPreparationRules
 import com.majyd.casa.data.model.TripCatalogDecisionItem
+import com.majyd.casa.data.model.TripServiceItem
+import com.majyd.casa.data.model.TripServiceSaveResult
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.repository.TripRepository
 import com.majyd.casa.data.repository.SettingsRepository
@@ -57,11 +60,21 @@ class TripsViewModel @Inject constructor(
     private val _savingPreparation = MutableStateFlow(false)
     val savingPreparation: StateFlow<Boolean> = _savingPreparation
     private val savePreparationMutex = Mutex()
+    private val saveLuggageMutex = Mutex()
 
     fun preparation(id: String): Flow<List<TripPreparationItem>> = repository.observePreparation(id).recoverObservation()
     fun luggage(id: String): Flow<List<TripLuggageItem>> = repository.observeLuggage(id).recoverObservation()
     fun activities(id: String): Flow<List<TripActivityItem>> = repository.observeActivities(id).recoverObservation()
     fun catalogDecisions(id: String): Flow<List<TripCatalogDecisionItem>> = repository.observeCatalogDecisions(id).recoverObservation()
+    fun services(id: String): Flow<List<TripServiceItem>> = repository.observeServices(id).recoverObservation()
+    fun saveService(existing: TripServiceItem?, draft: TripServiceItem, onSaved: () -> Unit, onStale: () -> Unit) = operation {
+        when (repository.saveService(existing, draft)) {
+            TripServiceSaveResult.SAVED -> onSaved()
+            TripServiceSaveResult.STALE -> { onStale(); fail("El servicio cambió en otro dispositivo. Recarga sus datos antes de guardar.") }
+            TripServiceSaveResult.INVALID -> fail("Revisa el título, las fechas, los importes y las relaciones del servicio.")
+        }
+    }
+    fun deleteService(id: String) = operation { if (!repository.deleteService(id)) fail("No se pudo eliminar el servicio.") }
 
     fun clearOperationError() { _operationError.value = null }
 
@@ -101,12 +114,47 @@ class TripsViewModel @Inject constructor(
         if (repository.savePreparation(null, tripId = tripId, name = name, category = category, catalogId = catalogId) != TripPreparationSaveResult.SAVED) fail("No se pudo añadir el preparativo.")
     }
     fun addPreparationIfMissing(tripId: String, existing: List<TripPreparationItem>, name: String, category: String, catalogId: String? = null) { if (catalogId == null && TripPreparationRules.canAdd(existing, name) || catalogId != null && TripPreparationRules.canAddCatalog(existing, catalogId)) addPreparation(tripId, name, category, catalogId) }
-    fun addLuggage(tripId: String, name: String, quantity: Int, sourceKey: String? = null) = operation { if (!repository.saveLuggage(null, tripId, name, quantity, sourceKey = sourceKey)) fail("No se pudo añadir el artículo de equipaje.") }
-    fun editLuggage(item: TripLuggageItem, name: String, quantity: Int) = operation { if (!repository.saveLuggage(item.id, item.tripId, name, quantity, item.prepared, item.sourceKey)) fail("No se pudo guardar el artículo de equipaje.") }
-    fun addLuggageIfMissing(tripId: String, existing: List<TripLuggageItem>, name: String, sourceKey: String? = null) { if (sourceKey != null || existing.none { it.name.equals(name, ignoreCase = true) }) addLuggage(tripId, name, 1, sourceKey) }
-    fun addActivity(tripId: String, dayIndex: Int, time: String, title: String, type: String, location: String, dateEpochDay: Long? = null, endTime: String = "", notes: String = "") = operation { repository.saveActivity(null, tripId, dayIndex, time.toMinutesOrNull(), title, type, location, dateEpochDay, endTime.toMinutesOrNull(), duration(time.toMinutesOrNull(), endTime.toMinutesOrNull()), notes) }
-    fun editActivity(item: TripActivityItem, time: String, endTime: String, title: String, type: String, location: String, notes: String) = operation {
-        repository.saveActivity(item.id, item.tripId, item.dayIndex, time.toMinutesOrNull(), title, type, location, item.dateEpochDay, endTime.toMinutesOrNull(), duration(time.toMinutesOrNull(), endTime.toMinutesOrNull()), notes)
+    fun addLuggage(tripId: String, name: String, quantity: Int, sourceKey: String? = null, category: String = "Otros") = operation {
+        when (repository.saveLuggage(null, tripId, name, quantity, sourceKey = sourceKey, category = category)) {
+            TripLuggageSaveResult.SAVED, TripLuggageSaveResult.ALREADY_EXISTS -> Unit
+            TripLuggageSaveResult.INVALID -> fail("Revisa el nombre, la categoría y la cantidad del artículo.")
+            TripLuggageSaveResult.STALE -> fail("El equipaje cambió en otro dispositivo. Actualiza la lista antes de continuar.")
+        }
+    }
+    fun saveLuggage(item: TripLuggageItem?, tripId: String, name: String, quantity: Int, category: String, onSaved: () -> Unit, onStale: () -> Unit) = viewModelScope.launch {
+        if (!saveLuggageMutex.tryLock()) return@launch
+        try {
+            when (repository.saveLuggage(item?.id, tripId, name, quantity, item?.prepared ?: false, item?.sourceKey, category, item?.version)) {
+                TripLuggageSaveResult.SAVED -> onSaved()
+                TripLuggageSaveResult.ALREADY_EXISTS -> fail("Ese elemento del catálogo ya está incluido.")
+                TripLuggageSaveResult.INVALID -> fail("Revisa el nombre, la categoría y la cantidad del artículo.")
+                TripLuggageSaveResult.STALE -> {
+                    onStale()
+                    fail("El artículo cambió o se eliminó en otro dispositivo. Tus datos siguen en pantalla; vuelve a cargarlo antes de guardar.")
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: OperationRejectedException) {
+            // Preserve editor values after validation or stale-write errors.
+        } catch (error: Exception) {
+            _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudo guardar el artículo."
+        } finally {
+            saveLuggageMutex.unlock()
+        }
+    }
+    fun addLuggageIfMissing(tripId: String, existing: List<TripLuggageItem>, name: String, sourceKey: String? = null, category: String = "Otros") {
+        if (sourceKey != null || existing.none { it.name.equals(name, ignoreCase = true) }) addLuggage(tripId, name, 1, sourceKey, category)
+    }
+    fun addActivity(tripId: String, dayIndex: Int, time: String, title: String, type: String, location: String, dateEpochDay: Long? = null, endTime: String = "", notes: String = "", durationMinutes: Int? = null) = operation {
+        val start = time.toMinutesOrNull()
+        val end = endTime.toMinutesOrNull()
+        repository.saveActivity(null, tripId, dayIndex, start, title, type, location, dateEpochDay, end, durationMinutes ?: duration(start, end), notes)
+    }
+    fun editActivity(item: TripActivityItem, time: String, endTime: String, title: String, type: String, location: String, notes: String, dateEpochDay: Long? = item.dateEpochDay, dayIndex: Int = item.dayIndex, durationMinutes: Int? = null) = operation {
+        val start = time.toMinutesOrNull()
+        val end = endTime.toMinutesOrNull()
+        repository.saveActivity(item.id, item.tripId, dayIndex, start, title, type, location, dateEpochDay, end, durationMinutes ?: duration(start, end), notes)
     }
     fun togglePreparation(item: TripPreparationItem) = operation { repository.setPreparationCompleted(item.id, !item.completed) }
     fun deletePreparation(item: TripPreparationItem) = operation { repository.deletePreparation(item.id) }
@@ -127,6 +175,7 @@ class TripsViewModel @Inject constructor(
             val saved = repository.savePreparation(
                 id = existing?.id,
                 expectedVersion = existing?.version,
+                expectedCatalogDecisionVersion = existing?.catalogDecisionVersion,
                 tripId = tripId,
                 name = name,
                 category = category,

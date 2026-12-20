@@ -7,6 +7,7 @@ import com.majyd.casa.data.local.entities.TripEntity
 import com.majyd.casa.data.local.entities.TripLuggageEntity
 import com.majyd.casa.data.local.entities.TripPreparationEntity
 import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
+import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripDateRules
@@ -35,6 +36,7 @@ class TripSyncApplier @Inject constructor(
                 "luggage" -> "trip_luggage"
                 "activity" -> "trip_activity"
                 "catalog_decision" -> "trip_catalog_decision"
+                "service" -> "trip_service"
                 else -> return@withTransaction false
             }
             if (operation.entityType != expectedType) return@withTransaction false
@@ -53,6 +55,7 @@ class TripSyncApplier @Inject constructor(
                 "luggage" -> applyLuggage(dao, operation, payload)
                 "activity" -> applyActivity(dao, operation, payload)
                 "catalog_decision" -> applyCatalogDecision(dao, operation, payload)
+                "service" -> applyService(dao, operation, payload)
                 else -> return@withTransaction false
             }
             if (accepted) record(operation)
@@ -96,7 +99,7 @@ class TripSyncApplier @Inject constructor(
         if (trip.deleted && !payload.deleted) return false
         val local = dao.getLuggage(payload.id)
         if (local == null || (local.tripId == payload.tripId && conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId }))) {
-            dao.upsertLuggage(TripLuggageEntity(payload.id, payload.tripId, payload.name, payload.quantity, payload.prepared, payload.sourceKey, payload.sourceKey?.takeUnless { payload.deleted }, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }))
+            dao.upsertLuggage(TripLuggageEntity(payload.id, payload.tripId, payload.name, payload.quantity, payload.prepared, payload.sourceKey, payload.sourceKey?.takeUnless { payload.deleted }, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, payload.luggageCategory ?: local?.category ?: "Otros"))
         }
         val accepted = local == null || local.tripId == payload.tripId
         if (accepted) reconcilePackingCompletion(dao, payload.tripId)
@@ -125,6 +128,33 @@ class TripSyncApplier @Inject constructor(
             dao.upsertCatalogDecision(TripCatalogDecisionEntity(payload.tripId, catalogId, state, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }))
         }
         reconcileCatalogPreparation(dao, payload.tripId, catalogId)
+        return true
+    }
+
+    private suspend fun applyService(dao: com.majyd.casa.data.local.dao.TripDao, operation: SyncOperation, payload: TripSyncPayload): Boolean {
+        val trip = dao.getTripForHousehold(payload.tripId, payload.householdId) ?: return false
+        if (trip.deleted && !payload.deleted) return false
+        val serviceType = payload.serviceType ?: return false
+        if (payload.title.isBlank() || serviceType !in com.majyd.casa.data.model.TripServiceType.entries.map { it.name } || payload.currencyCode.length != 3 || payload.serviceStartMinutes?.let { it !in 0..1439 } == true || payload.serviceEndMinutes?.let { it !in 0..1439 } == true || (payload.serviceStartDate != null && payload.serviceEndDate != null && payload.serviceEndDate < payload.serviceStartDate) || (payload.totalAmountMinor ?: 0L) < 0 || (payload.paidAmountMinor ?: 0L) < 0 || (payload.paidAmountMinor != null && payload.totalAmountMinor != null && payload.paidAmountMinor > payload.totalAmountMinor)) return false
+        val participants = runCatching { json.decodeFromString(ListSerializer(String.serializer()), trip.participantIdsJson).toSet() }.getOrDefault(emptySet())
+        val serviceParticipants = runCatching { json.decodeFromString(ListSerializer(String.serializer()), payload.serviceParticipantIdsJson).toSet() }.getOrDefault(emptySet())
+        if (serviceParticipants.any { it !in participants }) return false
+        val local = dao.getService(payload.id)
+        if (local != null && local.tripId != payload.tripId) return false
+        if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId })) {
+            dao.upsertService(TripServiceEntity(
+                id = payload.id, tripId = payload.tripId, serviceType = serviceType, title = payload.title, provider = payload.provider,
+                confirmationCode = payload.confirmationCode, startDate = payload.serviceStartDate, endDate = payload.serviceEndDate,
+                startMinutes = payload.serviceStartMinutes, endMinutes = payload.serviceEndMinutes, location = payload.location,
+                contactPhone = payload.contactPhone, contactEmail = payload.contactEmail, notes = payload.notes,
+                participantsJson = payload.serviceParticipantIdsJson, currencyCode = payload.currencyCode.uppercase(),
+                totalAmountMinor = payload.totalAmountMinor, paidAmountMinor = payload.paidAmountMinor, paymentDueDate = payload.paymentDueDate,
+                cancellationInfo = payload.cancellationInfo, linksJson = payload.linksJson,
+                relatedActivityIdsJson = payload.relatedActivityIdsJson, relatedPreparationIdsJson = payload.relatedPreparationIdsJson,
+                deleted = payload.deleted, createdAt = payload.createdAt, updatedAt = payload.updatedAt, version = payload.version,
+                updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId },
+            ))
+        }
         return true
     }
 

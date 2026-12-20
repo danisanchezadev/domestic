@@ -890,6 +890,7 @@ class TripsDashboardUiTest {
             return decisionsByTrip.getOrPut(tripId) { MutableStateFlow(emptyList()) }
                 .onStart { decisionSubscriptionCounts.computeIfAbsent(tripId) { AtomicInteger() }.incrementAndGet() }
         }
+        override fun observeServices(tripId: String): Flow<List<com.majyd.casa.data.model.TripServiceItem>> = MutableStateFlow(emptyList())
 
         fun preparationSubscriptions(id: String) = preparationSubscriptionCounts[id]?.get() ?: 0
         fun decisionSubscriptions(id: String) = decisionSubscriptionCounts[id]?.get() ?: 0
@@ -906,10 +907,11 @@ class TripsDashboardUiTest {
             return item
         }
         override suspend fun deleteTrip(id: String) { trips.value = trips.value.filterNot { it.id == id } }
-        override suspend fun savePreparation(id: String?, expectedVersion: Long?, tripId: String, name: String, category: String, completed: Boolean, catalogId: String?, dueDate: Long?, assignedPersonId: String?, notes: String): TripPreparationSaveResult {
+        override suspend fun savePreparation(id: String?, expectedVersion: Long?, expectedCatalogDecisionVersion: Long?, tripId: String, name: String, category: String, completed: Boolean, catalogId: String?, dueDate: Long?, assignedPersonId: String?, notes: String): TripPreparationSaveResult {
             val list = preparation(tripId)
             val current = id?.let { existingId -> list.value.firstOrNull { it.id == existingId } }
             if (id != null && (current == null || (expectedVersion != null && current.version != expectedVersion))) return TripPreparationSaveResult.STALE
+            if (catalogId != null && catalogDecisions(tripId).value.firstOrNull { it.catalogId == catalogId }?.version != expectedCatalogDecisionVersion) return TripPreparationSaveResult.STALE
             val item = TripPreparationItem(id ?: UUID.randomUUID().toString(), tripId, name, category, completed, catalogId, dueDate, assignedPersonId, notes, current?.createdAt ?: 0L, (current?.updatedAt ?: 0L) + 1L, (current?.version ?: 0L) + 1L)
             list.value = list.value.filterNot { it.id == item.id || (catalogId != null && it.catalogId == catalogId) } + item
             return TripPreparationSaveResult.SAVED
@@ -920,7 +922,7 @@ class TripsDashboardUiTest {
         override suspend fun deletePreparation(id: String) {
             preparationByTrip.values.forEach { state -> state.value = state.value.filterNot { it.id == id } }
         }
-        override suspend fun saveLuggage(id: String?, tripId: String, name: String, quantity: Int, prepared: Boolean, sourceKey: String?): Boolean = true
+        override suspend fun saveLuggage(id: String?, tripId: String, name: String, quantity: Int, prepared: Boolean, sourceKey: String?, category: String, expectedVersion: Long?): com.majyd.casa.data.model.TripLuggageSaveResult = com.majyd.casa.data.model.TripLuggageSaveResult.SAVED
         override suspend fun setLuggagePrepared(id: String, prepared: Boolean) = Unit
         override suspend fun deleteLuggage(id: String) = Unit
         override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String) {
@@ -931,6 +933,8 @@ class TripsDashboardUiTest {
         override suspend fun deleteActivity(id: String) {
             activitiesByTrip.values.forEach { state -> state.value = state.value.filterNot { it.id == id } }
         }
+        override suspend fun saveService(existing: com.majyd.casa.data.model.TripServiceItem?, draft: com.majyd.casa.data.model.TripServiceItem): com.majyd.casa.data.model.TripServiceSaveResult = com.majyd.casa.data.model.TripServiceSaveResult.SAVED
+        override suspend fun deleteService(id: String): Boolean = true
         override suspend fun setCatalogDecision(tripId: String, catalogId: String, state: String): Boolean {
             val decisions = decisionsByTrip.getOrPut(tripId) { MutableStateFlow(emptyList()) }
             decisions.value = decisions.value.filterNot { it.catalogId == catalogId } + TripCatalogDecisionItem(tripId, catalogId, state)

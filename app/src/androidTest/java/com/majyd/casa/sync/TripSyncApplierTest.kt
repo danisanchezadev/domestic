@@ -53,6 +53,36 @@ class TripSyncApplierTest {
     }
 
     @Test
+    fun luggageCategorySyncPreservesCategoryForLegacyPayloads() = runTest {
+        val newFormat = luggagePayload(1, false).copy(luggageCategory = "Tecnología")
+        assertTrue(applier.apply(operation("bag-category-new", "trip_luggage", newFormat, 1)))
+        assertEquals("Tecnología", database.tripDao().getLuggage("luggage-1")?.category)
+
+        val oldFormat = luggagePayload(2, true).copy(luggageCategory = null)
+        assertTrue(applier.apply(operation("bag-category-old", "trip_luggage", oldFormat, 2)))
+        assertEquals("Tecnología", database.tripDao().getLuggage("luggage-1")?.category)
+    }
+
+    @Test
+    fun serviceSyncPersistsTypedFieldsAndRejectsCrossHouseholdReferences() = runTest {
+        val service = TripSyncPayload(
+            kind = "service", id = "service-1", householdId = HOUSEHOLD, tripId = "trip-1", title = "Hotel Centro",
+            serviceType = "HOTEL", provider = "Proveedor", confirmationCode = "REF-1", location = "Madrid",
+            serviceParticipantIdsJson = "[\"person-1\"]", currencyCode = "EUR", totalAmountMinor = 45000,
+            paidAmountMinor = 10000, deleted = false, createdAt = 1, updatedAt = 2, version = 2, updatedByDevice = "remote",
+        )
+        assertTrue(applier.apply(operation("service-new", "trip_service", service, 2)))
+        assertEquals("Hotel Centro", database.tripDao().getService("service-1")?.title)
+        assertEquals(45000L, database.tripDao().getService("service-1")?.totalAmountMinor)
+        val stale = service.copy(title = "Nombre antiguo", version = 1, updatedAt = 1)
+        assertTrue(applier.apply(operation("service-stale", "trip_service", stale, 1)))
+        assertEquals("Hotel Centro", database.tripDao().getService("service-1")?.title)
+        val invalidParticipant = service.copy(id = "service-invalid", serviceParticipantIdsJson = "[\"outside\"]")
+        assertFalse(applier.apply(operation("service-invalid", "trip_service", invalidParticipant, 2)))
+        assertNull(database.tripDao().getService("service-invalid"))
+    }
+
+    @Test
     fun repeatedOperationIsIdempotent() = runTest {
         val operation = operation("prep-repeat", "trip_preparation", preparationPayload(1, "Pasaportes"), 1)
         assertTrue(applier.apply(operation))

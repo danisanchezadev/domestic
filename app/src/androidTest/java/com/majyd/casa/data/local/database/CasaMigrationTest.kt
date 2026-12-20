@@ -26,7 +26,7 @@ class CasaMigrationTest {
             close()
         }
 
-        helper.runMigrationsAndValidate(DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT COUNT(*) FROM tasks WHERE id = 'task-old'").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals(1, cursor.getInt(0))
@@ -52,7 +52,7 @@ class CasaMigrationTest {
     fun migrateFromRoom2_emptyDatabase_reachesCurrentSchema() {
         helper.createDatabase(ROOM2_DB_NAME, 2).close()
 
-        helper.runMigrationsAndValidate(ROOM2_DB_NAME, 49, true, *ALL_MIGRATIONS).use {
+        helper.runMigrationsAndValidate(ROOM2_DB_NAME, 50, true, *ALL_MIGRATIONS).use {
             // Schema validation is the assertion for the complete migration chain.
         }
     }
@@ -68,7 +68,7 @@ class CasaMigrationTest {
             close()
         }
 
-        helper.runMigrationsAndValidate(ROOM23_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM23_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT updatedByDevice FROM shopping_lists WHERE id = 'list-23'").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals("", cursor.getString(0))
@@ -99,7 +99,7 @@ class CasaMigrationTest {
             close()
         }
 
-        helper.runMigrationsAndValidate(ROOM39_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM39_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT deviceId, householdId, displayName, assignedPersonId, associationUpdatedAt FROM authorized_devices WHERE deviceId = 'device-39'").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals("device-39", cursor.getString(0))
@@ -120,7 +120,7 @@ class CasaMigrationTest {
             execSQL("INSERT INTO economy_monthly_targets (householdId, monthKey, targetCents, minimumCents, createdAt, updatedAt, version, updatedByDevice) VALUES ('house-41', '2026-03', 30000, 9000, 1, 30, 3, 'device-41')")
             close()
         }
-        helper.runMigrationsAndValidate(ROOM41_SETTINGS_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM41_SETTINGS_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT fiscalStartMonth, targetCents, minimumCents FROM economy_settings WHERE householdId = 'house-41'").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals(4, cursor.getInt(0))
@@ -136,7 +136,7 @@ class CasaMigrationTest {
             execSQL("INSERT INTO economy_monthly_targets (householdId, monthKey, targetCents, minimumCents, createdAt, updatedAt, version, updatedByDevice) VALUES ('house-target', '2026-03', 15000, 6000, 1, 40, 1, 'device-target')")
             close()
         }
-        helper.runMigrationsAndValidate(ROOM41_TARGET_ONLY_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM41_TARGET_ONLY_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT targetCents, minimumCents FROM economy_settings WHERE householdId = 'house-target'").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals(15000L, cursor.getLong(0))
@@ -151,7 +151,7 @@ class CasaMigrationTest {
             execSQL("INSERT INTO economy_settings (householdId, fiscalStartMonth, currency, updatedAt, version, updatedByDevice) VALUES ('house-empty', 1, 'EUR', 10, 1, 'device-empty')")
             close()
         }
-        helper.runMigrationsAndValidate(ROOM41_EMPTY_ECONOMY_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM41_EMPTY_ECONOMY_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT targetCents, minimumCents FROM economy_settings WHERE householdId = 'house-empty'").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals(0L, cursor.getLong(0))
@@ -169,7 +169,7 @@ class CasaMigrationTest {
             execSQL("INSERT INTO economy_movements (id, householdId, type, amountCents, categoryId, dateEpochDay, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('movement-41', 'house-movements', 'INCOME', 25000, 'category-41', 20000, 0, 1, 2, 1, 'device-movements')")
             close()
         }
-        helper.runMigrationsAndValidate(ROOM41_MOVEMENTS_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM41_MOVEMENTS_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT COUNT(*) FROM economy_movements WHERE id = 'movement-41'").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals(1, cursor.getInt(0))
@@ -186,7 +186,7 @@ class CasaMigrationTest {
     fun migrateFromRoom43_addsStableTripIdentityIndexes() {
         helper.createDatabase(ROOM43_TRIPS_DB_NAME, 43).close()
 
-        helper.runMigrationsAndValidate(ROOM43_TRIPS_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM43_TRIPS_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_trip_preparation_tripId_activeCatalogKey'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
             }
@@ -209,7 +209,7 @@ class CasaMigrationTest {
             execSQL("INSERT INTO trip_luggage (id, tripId, name, quantity, prepared, sourceKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('lug-new', 'trip-dup', 'Nueva', 1, 0, 'source-1', 0, 1, 20, 2, 'b')")
             close()
         }
-        helper.runMigrationsAndValidate(ROOM45_DUPLICATES_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM45_DUPLICATES_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT id, deleted, activeCatalogKey FROM trip_preparation WHERE tripId = 'trip-dup' ORDER BY id").use { cursor ->
                 assertTrue(cursor.moveToFirst()); assertEquals("prep-new", cursor.getString(0)); assertEquals(0, cursor.getInt(1)); assertEquals("catalog-1", cursor.getString(2))
                 assertTrue(cursor.moveToNext()); assertEquals(1, cursor.getInt(1)); assertTrue(cursor.isNull(2))
@@ -231,7 +231,7 @@ class CasaMigrationTest {
             execSQL("INSERT INTO trip_preparation (id, tripId, name, category, description, dueDate, completed, catalogId, activeCatalogKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('prep-46-b', 'trip-46', 'B', 'Documentacion', '', NULL, 0, 'catalog-46', 'catalog-46', 0, 1, 2, 1, 'b')")
             close()
         }
-        helper.runMigrationsAndValidate(ROOM46_DUPLICATES_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM46_DUPLICATES_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT COUNT(*) FROM trip_preparation WHERE tripId = 'trip-46' AND deleted = 0 AND activeCatalogKey = 'catalog-46'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)) }
         }
     }
@@ -257,7 +257,7 @@ class CasaMigrationTest {
             execSQL("INSERT INTO trip_luggage (id, tripId, name, quantity, prepared, sourceKey, activeSourceKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('lug-null-b', 'trip-47-active', 'N2', 1, 0, NULL, NULL, 0, 1, 20, 1, 'b')")
             close()
         }
-        helper.runMigrationsAndValidate(ROOM47_INCONSISTENT_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM47_INCONSISTENT_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT deleted, activeCatalogKey FROM trip_preparation WHERE id = 'prep-deleted'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)); assertTrue(cursor.isNull(1)) }
             database.query("SELECT deleted, activeCatalogKey FROM trip_preparation WHERE id = 'prep-child'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)); assertTrue(cursor.isNull(1)) }
             database.query("SELECT deleted, activeSourceKey FROM trip_luggage WHERE id = 'lug-deleted'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)); assertTrue(cursor.isNull(1)) }
@@ -278,7 +278,7 @@ class CasaMigrationTest {
             close()
         }
 
-        helper.runMigrationsAndValidate(ROOM48_PREPARATION_DB_NAME, 49, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(ROOM48_PREPARATION_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT name, description, dueDate, version, assignedPersonId FROM trip_preparation WHERE id = 'prep-48'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("Seguro", cursor.getString(0))
@@ -287,6 +287,44 @@ class CasaMigrationTest {
                 assertEquals(5, cursor.getInt(3))
                 assertTrue(cursor.isNull(4))
             }
+        }
+    }
+
+    @Test
+    fun migrateFromRoom49AddsLuggageCategoryWithoutChangingExistingItem() {
+        helper.createDatabase(ROOM49_LUGGAGE_DB_NAME, 49).apply {
+            execSQL("INSERT INTO trips (id, householdId, name, destination, participantIdsJson, notes, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('trip-49', 'house-49', 'Viaje', 'Destino', '[]', '', 0, 1, 2, 2, 'device-49')")
+            execSQL("INSERT INTO trip_luggage (id, tripId, name, quantity, prepared, sourceKey, activeSourceKey, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('lug-49', 'trip-49', 'Camisetas', 4, 1, 'general:shirts', 'general:shirts', 0, 3, 4, 5, 'device-49')")
+            close()
+        }
+
+        helper.runMigrationsAndValidate(ROOM49_LUGGAGE_DB_NAME, 50, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT name, quantity, prepared, sourceKey, category, version FROM trip_luggage WHERE id = 'lug-49'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Camisetas", cursor.getString(0))
+                assertEquals(4, cursor.getInt(1))
+                assertEquals(1, cursor.getInt(2))
+                assertEquals("general:shirts", cursor.getString(3))
+                assertEquals("Otros", cursor.getString(4))
+                assertEquals(5, cursor.getInt(5))
+            }
+        }
+    }
+
+    @Test
+    fun migrateFromRoom50AddsServicesAndDocumentsWithoutChangingTrips() {
+        helper.createDatabase("casa-migration-room50-service-test", 50).apply {
+            execSQL("INSERT INTO trips (id, householdId, name, destination, participantIdsJson, notes, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('trip-50', 'house-50', 'Viaje previo', 'Destino', '[]', 'Nota conservada', 0, 1, 2, 3, 'device-50')")
+            close()
+        }
+        helper.runMigrationsAndValidate("casa-migration-room50-service-test", 51, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT name, notes FROM trips WHERE id = 'trip-50'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Viaje previo", cursor.getString(0))
+                assertEquals("Nota conservada", cursor.getString(1))
+            }
+            database.query("SELECT COUNT(*) FROM trip_services").use { cursor -> cursor.moveToFirst(); assertEquals(0, cursor.getInt(0)) }
+            database.query("SELECT COUNT(*) FROM trip_service_documents").use { cursor -> cursor.moveToFirst(); assertEquals(0, cursor.getInt(0)) }
         }
     }
 
@@ -304,5 +342,6 @@ class CasaMigrationTest {
         private const val ROOM46_DUPLICATES_DB_NAME = "casa-migration-room46-duplicates-test"
         private const val ROOM47_INCONSISTENT_DB_NAME = "casa-migration-room47-inconsistent-test"
         private const val ROOM48_PREPARATION_DB_NAME = "casa-migration-room48-preparation-test"
+        private const val ROOM49_LUGGAGE_DB_NAME = "casa-migration-room49-luggage-test"
     }
 }

@@ -10,11 +10,16 @@ import com.majyd.casa.data.model.DeviceIdentity
 import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.data.model.TripPreparationSaveResult
+import com.majyd.casa.data.model.TripLuggageSaveResult
+import com.majyd.casa.data.model.TripServiceItem
+import com.majyd.casa.data.model.TripServiceType
+import com.majyd.casa.data.model.TripServiceSaveResult
 import com.majyd.casa.sync.DeviceManager
 import com.majyd.casa.sync.RoomSyncOperationRepository
 import com.majyd.casa.sync.SyncChangeNotifier
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -53,10 +58,12 @@ class RoomTripPreparationIntegrityTest {
     fun savingAnEditedTaskAfterRemoteWithdrawalCannotReactivateIt() = runBlocking {
         val catalog = TripCatalog.entries.first()
         assertTrue(repository.setCatalogDecision(TRIP_ID, catalog.id, TripCatalogStates.REQUIRED))
+        val decisionVersion = requireNotNull(database.tripDao().getCatalogDecision(TRIP_ID, catalog.id)).version
         val original = requireNotNull(database.tripDao().getActivePreparationByCatalogId(TRIP_ID, catalog.id))
         val edited = repository.savePreparation(
             id = original.id,
             expectedVersion = original.version,
+            expectedCatalogDecisionVersion = decisionVersion,
             tripId = TRIP_ID,
             name = "Preparativo editado",
             category = original.category,
@@ -72,6 +79,7 @@ class RoomTripPreparationIntegrityTest {
         val staleSave = repository.savePreparation(
             id = original.id,
             expectedVersion = beforeWithdrawal.version,
+            expectedCatalogDecisionVersion = decisionVersion,
             tripId = TRIP_ID,
             name = "Texto que no debe resucitar",
             category = original.category,
@@ -95,6 +103,7 @@ class RoomTripPreparationIntegrityTest {
         val firstCatalog = TripCatalog.entries.first()
         val secondCatalog = TripCatalog.entries.first { it.id != firstCatalog.id }
         assertTrue(repository.setCatalogDecision(TRIP_ID, firstCatalog.id, TripCatalogStates.REQUIRED))
+        val decisionVersion = requireNotNull(database.tripDao().getCatalogDecision(TRIP_ID, firstCatalog.id)).version
         val current = requireNotNull(database.tripDao().getActivePreparationByCatalogId(TRIP_ID, firstCatalog.id))
         val remotelyUpdated = current.copy(name = "Actualizado remotamente", description = "Nota remota", version = current.version + 1)
         database.tripDao().upsertPreparation(remotelyUpdated)
@@ -102,6 +111,7 @@ class RoomTripPreparationIntegrityTest {
         val stale = repository.savePreparation(
             id = current.id,
             expectedVersion = current.version,
+            expectedCatalogDecisionVersion = decisionVersion,
             tripId = TRIP_ID,
             name = "Valor obsoleto",
             category = current.category,
@@ -111,6 +121,7 @@ class RoomTripPreparationIntegrityTest {
         val changedLink = repository.savePreparation(
             id = current.id,
             expectedVersion = remotelyUpdated.version,
+            expectedCatalogDecisionVersion = decisionVersion,
             tripId = TRIP_ID,
             name = current.name,
             category = secondCatalog.category,
@@ -123,6 +134,55 @@ class RoomTripPreparationIntegrityTest {
         assertEquals("Actualizado remotamente", preserved.name)
         assertEquals("Nota remota", preserved.description)
         assertEquals(firstCatalog.id, preserved.catalogId)
+    }
+
+    @Test
+    fun withdrawalThenRecoveryMakesAnAlreadyOpenCatalogTaskFormStale() = runBlocking {
+        val entry = TripCatalog.entries.first()
+        assertTrue(repository.setCatalogDecision(TRIP_ID, entry.id, TripCatalogStates.REQUIRED))
+        val openedDecision = requireNotNull(database.tripDao().getCatalogDecision(TRIP_ID, entry.id))
+        val openedTask = requireNotNull(database.tripDao().getActivePreparationByCatalogId(TRIP_ID, entry.id))
+
+        database.tripDao().upsertCatalogDecision(openedDecision.copy(state = TripCatalogStates.NOT_REQUIRED, version = openedDecision.version + 1))
+        database.tripDao().upsertPreparation(openedTask.copy(deleted = true, activeCatalogKey = null))
+        database.tripDao().upsertCatalogDecision(openedDecision.copy(state = TripCatalogStates.REQUIRED, version = openedDecision.version + 2))
+        database.tripDao().upsertPreparation(openedTask.copy(deleted = false, activeCatalogKey = entry.id))
+
+        val stale = repository.savePreparation(
+            id = openedTask.id,
+            expectedVersion = openedTask.version,
+            expectedCatalogDecisionVersion = openedDecision.version,
+            tripId = TRIP_ID,
+            name = "Texto del formulario antiguo",
+            category = openedTask.category,
+            catalogId = openedTask.catalogId,
+            notes = "No sobrescribir",
+        )
+
+        assertEquals(TripPreparationSaveResult.STALE, stale)
+        assertEquals(openedTask.name, database.tripDao().getPreparation(openedTask.id)?.name)
+    }
+
+    @Test
+    fun legacyRenamedCategoryAliasCanBeEditedAndIsNormalized() = runBlocking {
+        val entry = TripCatalog.entries.first { it.category == "Documentación personal" }
+        assertTrue(repository.setCatalogDecision(TRIP_ID, entry.id, TripCatalogStates.REQUIRED))
+        val decisionVersion = requireNotNull(database.tripDao().getCatalogDecision(TRIP_ID, entry.id)).version
+        val original = requireNotNull(database.tripDao().getActivePreparationByCatalogId(TRIP_ID, entry.id))
+        database.tripDao().upsertPreparation(original.copy(category = "Documentacion personal"))
+
+        val result = repository.savePreparation(
+            id = original.id,
+            expectedVersion = original.version,
+            expectedCatalogDecisionVersion = decisionVersion,
+            tripId = TRIP_ID,
+            name = "Nombre histórico conservado",
+            category = "Documentacion personal",
+            catalogId = entry.id,
+        )
+
+        assertEquals(TripPreparationSaveResult.SAVED, result)
+        assertEquals(entry.category, database.tripDao().getPreparation(original.id)?.category)
     }
 
     @Test
@@ -143,6 +203,49 @@ class RoomTripPreparationIntegrityTest {
         assertEquals(20_001L, recovered.dueDate)
         assertEquals("person-1", recovered.assignedPersonId)
         assertTrue(recovered.version > edited.version)
+    }
+
+    @Test
+    fun luggageImportDoesNotOverwriteExistingCustomChangesOrPreparedState() = runBlocking {
+        assertEquals(TripLuggageSaveResult.SAVED, repository.saveLuggage(null, TRIP_ID, "Camisas", 4, sourceKey = "general:camisetas", category = "Ropa"))
+        val saved = requireNotNull(database.tripDao().getActiveLuggageBySourceKey(TRIP_ID, "general:camisetas"))
+        repository.setLuggagePrepared(saved.id, true)
+        val current = requireNotNull(database.tripDao().getLuggage(saved.id))
+        val duplicateImport = repository.saveLuggage(null, TRIP_ID, "Camisetas", 1, sourceKey = "general:camisetas", category = "Otros")
+        assertEquals(TripLuggageSaveResult.ALREADY_EXISTS, duplicateImport)
+        val preserved = requireNotNull(database.tripDao().getLuggage(saved.id))
+        assertEquals("Camisas", preserved.name)
+        assertEquals(4, preserved.quantity)
+        assertEquals("Ropa", preserved.category)
+        assertTrue(preserved.prepared)
+
+        assertEquals(TripLuggageSaveResult.STALE, repository.saveLuggage(saved.id, TRIP_ID, "Obsoleto", 2, category = "Ropa", expectedVersion = current.version - 1))
+        assertEquals("Camisas", database.tripDao().getLuggage(saved.id)?.name)
+    }
+
+    @Test
+    fun staleLuggageEditorCannotResurrectDeletedItem() = runBlocking {
+        assertEquals(TripLuggageSaveResult.SAVED, repository.saveLuggage(null, TRIP_ID, "Pasaporte", 1, sourceKey = "general:pasaporte", category = "Documentación"))
+        val item = requireNotNull(database.tripDao().getActiveLuggageBySourceKey(TRIP_ID, "general:pasaporte"))
+        repository.deleteLuggage(item.id)
+        assertEquals(TripLuggageSaveResult.STALE, repository.saveLuggage(item.id, TRIP_ID, "Pasaporte editado", 1, category = "Documentación", expectedVersion = item.version))
+        val deleted = requireNotNull(database.tripDao().getLuggage(item.id))
+        assertTrue(deleted.deleted)
+        assertEquals("Pasaporte", deleted.name)
+    }
+
+    @Test
+    fun serviceSavePreservesTypedFieldsAndRejectsStaleEdits() = runBlocking {
+        val draft = TripServiceItem("", TRIP_ID, TripServiceType.HOTEL, "Hotel de prueba", provider = "Proveedor", confirmationCode = "ABC123", location = "Calle 1", currencyCode = "EUR", totalAmountMinor = 12550, paidAmountMinor = 5000)
+        assertEquals(TripServiceSaveResult.SAVED, repository.saveService(null, draft))
+        val saved = database.tripDao().observeServices(TRIP_ID).first().single()
+        assertEquals("Hotel de prueba", saved.title)
+        assertEquals("ABC123", saved.confirmationCode)
+        assertEquals(12550L, saved.totalAmountMinor)
+        val editable = TripServiceItem(saved.id, saved.tripId, TripServiceType.fromId(saved.serviceType), saved.title, saved.provider, saved.confirmationCode, saved.startDate, saved.endDate, saved.startMinutes, saved.endMinutes, saved.location, saved.contactPhone, saved.contactEmail, saved.notes, emptySet(), saved.currencyCode, saved.totalAmountMinor, saved.paidAmountMinor, saved.paymentDueDate, saved.cancellationInfo, version = saved.version)
+        database.tripDao().upsertService(saved.copy(title = "Hotel actualizado", version = saved.version + 1))
+        assertEquals(TripServiceSaveResult.STALE, repository.saveService(editable, editable.copy(title = "Edición antigua")))
+        assertEquals("Hotel actualizado", database.tripDao().getService(saved.id)?.title)
     }
 
     companion object {
