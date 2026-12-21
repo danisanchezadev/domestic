@@ -47,7 +47,16 @@ class TripSyncApplier @Inject constructor(
                     val local = dao.getTrip(payload.id)
                     if (local != null && local.householdId != payload.householdId) return@withTransaction false
                     if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId })) {
-                        dao.upsertTrip(TripEntity(payload.id, payload.householdId, payload.name, payload.destination, payload.startDate, payload.endDate, payload.participantIdsJson, null, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }))
+                        dao.upsertTrip(TripEntity(payload.id, payload.householdId, payload.name, payload.destination, payload.startDate, payload.endDate, payload.participantIdsJson, local?.coverImageBase64, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, local?.coverAttachmentId, local?.coverCropScale ?: 1f, local?.coverCropOffsetX ?: 0f, local?.coverCropOffsetY ?: 0f))
+                        if (payload.deleted && local != null) {
+                            dao.getActiveServiceDocumentsForTrip(payload.id).forEach { document ->
+                                dao.upsertServiceDocument(document.copy(deleted = true, cleanupPending = true))
+                                if (dao.countActiveAttachmentReferences(document.attachmentId) == 0) dao.markAttachmentCleanupPending(document.attachmentId)
+                            }
+                            local.coverAttachmentId?.let { attachmentId ->
+                                if (dao.countActiveAttachmentReferences(attachmentId) == 0) dao.markAttachmentCleanupPending(attachmentId)
+                            }
+                        }
                     }
                     true
                 }
@@ -173,6 +182,12 @@ class TripSyncApplier @Inject constructor(
                 deleted = payload.deleted, createdAt = payload.createdAt, updatedAt = payload.updatedAt, version = payload.version,
                 updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId },
             ))
+            if (payload.deleted) {
+                dao.getActiveServiceDocuments(payload.id).forEach { document ->
+                    dao.upsertServiceDocument(document.copy(deleted = true, cleanupPending = true))
+                    if (dao.countActiveAttachmentReferences(document.attachmentId) == 0) dao.markAttachmentCleanupPending(document.attachmentId)
+                }
+            }
         }
         return true
     }

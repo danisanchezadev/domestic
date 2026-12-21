@@ -711,4 +711,24 @@ val MIGRATION_50_51 = object : Migration(50, 51) {
     }
 }
 
-val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44, MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47, MIGRATION_47_48, MIGRATION_48_49, MIGRATION_49_50, MIGRATION_50_51)
+val MIGRATION_51_52 = object : Migration(51, 52) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE trips ADD COLUMN coverAttachmentId TEXT")
+        db.execSQL("ALTER TABLE trips ADD COLUMN coverCropScale REAL NOT NULL DEFAULT 1.0")
+        db.execSQL("ALTER TABLE trips ADD COLUMN coverCropOffsetX REAL NOT NULL DEFAULT 0.0")
+        db.execSQL("ALTER TABLE trips ADD COLUMN coverCropOffsetY REAL NOT NULL DEFAULT 0.0")
+        db.execSQL("ALTER TABLE trip_service_documents ADD COLUMN attachmentId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE trip_service_documents ADD COLUMN cleanupPending INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `trip_attachments` (`id` TEXT NOT NULL, `householdId` TEXT NOT NULL, `displayName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `byteSize` INTEGER NOT NULL, `sha256` TEXT NOT NULL, `localReference` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `cleanupPending` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_trip_attachments_householdId` ON `trip_attachments` (`householdId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_trip_attachments_deleted` ON `trip_attachments` (`deleted`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_trip_attachments_cleanupPending` ON `trip_attachments` (`cleanupPending`)")
+        db.execSQL("UPDATE trip_service_documents SET attachmentId = id")
+        // The previous importer generated UUID file names under filesDir/trip-attachments.
+        db.execSQL("UPDATE trip_service_documents SET localPath = id")
+        db.execSQL("UPDATE trip_service_documents SET cleanupPending = deleted")
+        db.execSQL("INSERT INTO trip_attachments (id, householdId, displayName, mimeType, byteSize, sha256, localReference, createdAt, deleted, cleanupPending) SELECT d.id, t.householdId, d.displayName, d.mimeType, d.byteSize, d.sha256, d.id, d.createdAt, d.deleted, d.deleted FROM trip_service_documents d JOIN trips t ON t.id = d.tripId")
+    }
+}
+
+val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44, MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47, MIGRATION_47_48, MIGRATION_48_49, MIGRATION_49_50, MIGRATION_50_51, MIGRATION_51_52)

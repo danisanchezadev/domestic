@@ -13,6 +13,11 @@ data class TripItem(
     val endDate: Long?,
     val participantIds: Set<String>,
     val notes: String,
+    val coverAttachmentId: String? = null,
+    val coverCropScale: Float = 1f,
+    val coverCropOffsetX: Float = 0f,
+    val coverCropOffsetY: Float = 0f,
+    val version: Long = 0L,
 )
 
 data class TripPreparationItem(
@@ -182,6 +187,9 @@ data class TripDashboardSettings(
     val inProgressInfo: Set<String> = setOf("dates", "participants", "day", "timeline", "nextActivity"),
     val completedLimit: Int = 3,
     val completedInfo: Set<String> = setOf("dates", "duration"),
+    val showPlanningCover: Boolean = true,
+    val showInProgressCover: Boolean = true,
+    val showCompletedCover: Boolean = true,
 ) {
     fun normalized(): TripDashboardSettings = copy(
         planningLimit = planningLimit.takeIf { it in PLANNING_LIMITS } ?: DEFAULT_PLANNING_LIMIT,

@@ -11,6 +11,7 @@ import com.majyd.casa.data.local.entities.TripPreparationEntity
 import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
+import com.majyd.casa.data.local.entities.TripAttachmentEntity
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -55,18 +57,21 @@ class RoomTripRepository @Inject constructor(
     private val syncOperationRepository: SyncOperationRepository,
     private val attachmentStore: TripAttachmentStore,
 ) : TripRepository {
+    @Volatile private var lastOrphanSweepAt = 0L
     override fun observeTrips(): Flow<List<TripItem>> = deviceManager.observeDevice().flatMapLatest { device ->
-        if (device == null) flowOf(emptyList()) else dao.observeTrips(device.householdId).map { list -> list.map { it.toModel() } }
+        if (device == null) flowOf(emptyList()) else dao.observeTrips(device.householdId).onEach { retryPendingAttachmentCleanup() }.map { list -> list.map { it.toModel() } }
     }
     override fun observePreparation(tripId: String): Flow<List<TripPreparationItem>> = dao.observePreparation(tripId).map { list -> list.map { it.toModel() } }
     override fun observeLuggage(tripId: String): Flow<List<TripLuggageItem>> = dao.observeLuggage(tripId).map { list -> list.map { TripLuggageItem(it.id, it.tripId, it.name, it.quantity, it.prepared, it.sourceKey, it.category, it.version) } }
     override fun observeActivities(tripId: String): Flow<List<TripActivityItem>> = dao.observeActivities(tripId).map { list -> list.map { TripActivityItem(it.id, it.tripId, it.dayIndex, it.startMinutes, it.title, it.type, it.location, it.dateEpochDay, it.endMinutes, it.durationMinutes, it.notes, it.version) } }
     override fun observeCatalogDecisions(tripId: String): Flow<List<TripCatalogDecisionItem>> = dao.observeCatalogDecisions(tripId).map { list -> list.map { TripCatalogDecisionItem(it.tripId, it.catalogId, it.state, it.version) } }
-    override fun observeServices(tripId: String): Flow<List<TripServiceItem>> = dao.observeServices(tripId).map { rows ->
+    override fun observeServices(tripId: String): Flow<List<TripServiceItem>> = dao.observeServices(tripId).onEach { retryPendingAttachmentCleanup() }.map { rows ->
         rows.map { row -> row.service.toServiceItem().copy(documentCount = row.activeDocumentCount) }
     }
-    override fun observeServiceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>> = dao.observeServiceDocuments(serviceId).map { rows ->
-        rows.map { row -> row.toDocumentItem(attachmentStore.isAvailable(row.localPath, row.byteSize)) }
+    override fun observeServiceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>> = dao.observeServiceDocuments(serviceId).onEach { retryPendingAttachmentCleanup() }.map { rows ->
+        buildList {
+            for (row in rows) add(row.toDocumentItem(attachmentStore.verifyIntegrity(row.localPath, row.byteSize, row.sha256)))
+        }
     }
 
     override suspend fun addServiceDocument(serviceId: String, uri: Uri, displayName: String, mimeType: String): TripServiceDocumentItem? {
@@ -75,7 +80,9 @@ class RoomTripRepository @Inject constructor(
             val saved = database.withTransaction {
                 val device = deviceManager.ensureDevice()
                 val service = dao.getService(serviceId) ?: return@withTransaction null
-                if (service.deleted || dao.getActiveTripForHousehold(service.tripId, device.householdId) == null) return@withTransaction null
+                val trip = dao.getActiveTripForHousehold(service.tripId, device.householdId)
+                if (service.deleted || trip == null) return@withTransaction null
+                dao.upsertAttachment(TripAttachmentEntity(stored.id, device.householdId, stored.displayName, stored.mimeType, stored.byteSize, stored.sha256, stored.localPath, System.currentTimeMillis(), false, false))
                 val entity = TripServiceDocumentEntity(
                     id = stored.id,
                     tripId = service.tripId,
@@ -85,6 +92,7 @@ class RoomTripRepository @Inject constructor(
                     byteSize = stored.byteSize,
                     sha256 = stored.sha256,
                     localPath = stored.localPath,
+                    attachmentId = stored.id,
                     createdAt = System.currentTimeMillis(),
                     deleted = false,
                 )
@@ -102,6 +110,36 @@ class RoomTripRepository @Inject constructor(
         }
     }
 
+    override suspend fun importTripCover(bytes: ByteArray): String {
+        val stored = attachmentStore.importImageBytes(bytes)
+        try {
+            val device = deviceManager.ensureDevice()
+            database.tripDao().upsertAttachment(TripAttachmentEntity(stored.id, device.householdId, stored.displayName, stored.mimeType, stored.byteSize, stored.sha256, stored.localPath, System.currentTimeMillis(), false, false))
+            return stored.id
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            runCatching { attachmentStore.delete(stored.localPath) }
+            throw cancelled
+        } catch (error: Exception) {
+            runCatching { attachmentStore.delete(stored.localPath) }
+            throw error
+        }
+    }
+
+    override suspend fun discardTripCover(id: String) {
+        database.withTransaction {
+            if (dao.countActiveAttachmentReferences(id) == 0) dao.markAttachmentCleanupPending(id)
+        }
+        retryAttachmentCleanup(id)
+    }
+
+    override fun localAttachmentUri(id: String): Uri? = runCatching { attachmentStore.contentUri(id) }.getOrNull()
+    override suspend fun verifyLocalAttachment(id: String, byteSize: Long, sha256: String): Boolean = attachmentStore.verifyIntegrity(id, byteSize, sha256)
+    override suspend fun verifyLocalAttachment(id: String): Boolean {
+        val device = deviceManager.ensureDevice()
+        val attachment = dao.getAttachment(id) ?: return false
+        return attachment.householdId == device.householdId && !attachment.deleted && attachmentStore.verifyIntegrity(attachment.localReference, attachment.byteSize, attachment.sha256)
+    }
+
     override suspend fun deleteServiceDocument(id: String): Boolean {
         val removed = database.withTransaction {
             val current = dao.getServiceDocument(id) ?: return@withTransaction null
@@ -109,10 +147,11 @@ class RoomTripRepository @Inject constructor(
             val device = deviceManager.ensureDevice()
             val service = dao.getService(current.serviceId) ?: return@withTransaction null
             if (service.deleted || dao.getActiveTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction null
-            dao.upsertServiceDocument(current.copy(deleted = true))
-            current.localPath
+            dao.upsertServiceDocument(current.copy(deleted = true, cleanupPending = true))
+            if (dao.countActiveAttachmentReferences(current.attachmentId) == 0) dao.markAttachmentCleanupPending(current.attachmentId)
+            current.attachmentId
         } ?: return false
-        attachmentStore.delete(removed)
+        retryAttachmentCleanup(removed)
         return true
     }
 
@@ -146,7 +185,7 @@ class RoomTripRepository @Inject constructor(
     }
 
     override suspend fun deleteService(id: String): Boolean {
-        val localPaths = database.withTransaction {
+        val attachmentIds = database.withTransaction {
             val current = dao.getService(id) ?: return@withTransaction null
             if (current.deleted) return@withTransaction emptyList()
             val device = deviceManager.ensureDevice()
@@ -155,11 +194,44 @@ class RoomTripRepository @Inject constructor(
             dao.upsertService(updated)
             enqueueService(updated, "DELETE")
             val documents = dao.getActiveServiceDocuments(id)
-            documents.forEach { dao.upsertServiceDocument(it.copy(deleted = true)) }
-            documents.map { it.localPath }
+            documents.forEach { dao.upsertServiceDocument(it.copy(deleted = true, cleanupPending = true)) }
+            documents.map { it.attachmentId }.distinct().onEach { attachmentId ->
+                if (dao.countActiveAttachmentReferences(attachmentId) == 0) dao.markAttachmentCleanupPending(attachmentId)
+            }
         } ?: return false
-        localPaths.forEach { attachmentStore.delete(it) }
+        attachmentIds.forEach { retryAttachmentCleanup(it) }
         return true
+    }
+
+    private suspend fun retryAttachmentCleanup(id: String) {
+        val attachment = dao.getAttachment(id) ?: return
+        if (!attachment.cleanupPending || dao.countActiveAttachmentReferences(id) != 0) return
+        try {
+            attachmentStore.delete(attachment.localReference)
+            database.withTransaction {
+                dao.clearAttachmentCleanupPending(id)
+                dao.clearDocumentCleanupPending(id)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Room retains the cleanup marker; a later observation retries it.
+        }
+    }
+
+    private suspend fun retryPendingAttachmentCleanup() {
+        dao.getPendingAttachmentCleanup(CLEANUP_BATCH_SIZE).forEach { retryAttachmentCleanup(it.id) }
+        attachmentStore.removeStaleTemporaryFiles(CLEANUP_BATCH_SIZE)
+        val now = System.currentTimeMillis()
+        if (now - lastOrphanSweepAt < ORPHAN_SWEEP_INTERVAL_MS) return
+        lastOrphanSweepAt = now
+        dao.getOldOrphanAttachments(now - TripAttachmentStore.STALE_FILE_AGE_MS, CLEANUP_BATCH_SIZE).forEach { attachment ->
+            dao.markAttachmentCleanupPending(attachment.id)
+            retryAttachmentCleanup(attachment.id)
+        }
+        attachmentStore.findOldOrphanFileIds(CLEANUP_BATCH_SIZE, TripAttachmentStore.STALE_FILE_AGE_MS).forEach { id ->
+            if (dao.countAnyAttachmentReferences(id) == 0 && dao.getAttachment(id) == null) runCatching { attachmentStore.delete(id) }
+        }
     }
 
     override suspend fun saveTrip(id: String?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String): TripItem? = database.withTransaction {
@@ -168,14 +240,40 @@ class RoomTripRepository @Inject constructor(
         val current = id?.let { dao.getTrip(it) }
         if (current != null && (current.householdId != device.householdId || current.deleted)) return@withTransaction null
         val now = System.currentTimeMillis()
-        val entity = TripEntity(current?.id ?: UUID.randomUUID().toString(), device.householdId, name.trim(), destination.trim(), startDate, endDate, encode(participantIds), current?.coverImageBase64, notes.trim(), false, current?.createdAt ?: now, now, (current?.version ?: 0) + 1, device.deviceId)
+        val entity = TripEntity(current?.id ?: UUID.randomUUID().toString(), device.householdId, name.trim(), destination.trim(), startDate, endDate, encode(participantIds), current?.coverImageBase64, notes.trim(), false, current?.createdAt ?: now, now, (current?.version ?: 0) + 1, device.deviceId, current?.coverAttachmentId, current?.coverCropScale ?: 1f, current?.coverCropOffsetX ?: 0f, current?.coverCropOffsetY ?: 0f)
         dao.upsertTrip(entity)
         enqueueTrip(entity, if (current == null) "CREATE" else "UPDATE")
         entity.toModel()
     }
 
+    override suspend fun saveTripWithCover(id: String?, expectedVersion: Long?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String, coverAttachmentId: String?, cropScale: Float, cropOffsetX: Float, cropOffsetY: Float): TripItem? {
+        if (cropScale !in 1f..4f || cropOffsetX !in -1f..1f || cropOffsetY !in -1f..1f) return null
+        val device = deviceManager.ensureDevice()
+        val before = id?.let { dao.getTripForHousehold(it, device.householdId) }
+        if (coverAttachmentId != null) {
+            val attachment = dao.getAttachment(coverAttachmentId) ?: return null
+            if (attachment.householdId != device.householdId || attachment.deleted || !attachmentStore.verifyIntegrity(attachment.localReference, attachment.byteSize, attachment.sha256)) return null
+        }
+        val saved = database.withTransaction {
+            if (name.isBlank() || destination.isBlank() || !TripDateRules.isValidInterval(startDate, endDate)) return@withTransaction null
+            val current = id?.let { dao.getTripForHousehold(it, device.householdId) }
+            if (id != null && (current == null || current.deleted || (expectedVersion != null && current.version != expectedVersion))) return@withTransaction null
+            val attachment = coverAttachmentId?.let { dao.getAttachment(it) }
+            if (coverAttachmentId != null && (attachment == null || attachment.householdId != device.householdId || attachment.deleted)) return@withTransaction null
+            val now = System.currentTimeMillis()
+            val entity = TripEntity(current?.id ?: UUID.randomUUID().toString(), device.householdId, name.trim(), destination.trim(), startDate, endDate, encode(participantIds), current?.coverImageBase64, notes.trim(), false, current?.createdAt ?: now, now, (current?.version ?: 0) + 1, device.deviceId, coverAttachmentId, cropScale, cropOffsetX, cropOffsetY)
+            dao.upsertTrip(entity)
+            val oldCover = current?.coverAttachmentId
+            if (oldCover != null && oldCover != coverAttachmentId && dao.countActiveAttachmentReferences(oldCover) == 0) dao.markAttachmentCleanupPending(oldCover)
+            enqueueTrip(entity, if (current == null) "CREATE" else "UPDATE")
+            entity.toModel()
+        }
+        before?.coverAttachmentId?.takeIf { it != coverAttachmentId }?.let { retryAttachmentCleanup(it) }
+        return saved
+    }
+
     override suspend fun deleteTrip(id: String) {
-        val localPaths = database.withTransaction {
+        val attachmentIds = database.withTransaction {
         val device = deviceManager.ensureDevice()
         val trip = dao.getTripForHousehold(id, device.householdId) ?: return@withTransaction emptyList()
         if (trip.deleted) return@withTransaction emptyList()
@@ -204,10 +302,12 @@ class RoomTripRepository @Inject constructor(
             enqueueService(deleted, "DELETE")
         }
         val documents = dao.getActiveServiceDocumentsForTrip(id)
-        documents.forEach { dao.upsertServiceDocument(it.copy(deleted = true)) }
-        documents.map { it.localPath }
+        documents.forEach { dao.upsertServiceDocument(it.copy(deleted = true, cleanupPending = true)) }
+        val ids = (documents.map { it.attachmentId } + listOfNotNull(trip.coverAttachmentId)).distinct()
+        ids.forEach { if (dao.countActiveAttachmentReferences(it) == 0) dao.markAttachmentCleanupPending(it) }
+        ids
         }
-        localPaths.forEach { attachmentStore.delete(it) }
+        attachmentIds.forEach { retryAttachmentCleanup(it) }
     }
 
     override suspend fun savePreparation(
@@ -470,7 +570,7 @@ class RoomTripRepository @Inject constructor(
         }
     }
 
-    private fun TripEntity.toModel() = TripItem(id, name, destination, startDate, endDate, decode(participantIdsJson), notes)
+    private fun TripEntity.toModel() = TripItem(id, name, destination, startDate, endDate, decode(participantIdsJson), notes, coverAttachmentId, coverCropScale, coverCropOffsetX, coverCropOffsetY, version)
     private fun TripPreparationEntity.toModel() = TripPreparationItem(
         id = id,
         tripId = tripId,
@@ -576,4 +676,9 @@ class RoomTripRepository @Inject constructor(
         localPath = localPath,
         availableLocal = available,
     )
+
+    private companion object {
+        const val CLEANUP_BATCH_SIZE = 4
+        const val ORPHAN_SWEEP_INTERVAL_MS = 6L * 60L * 60L * 1000L
+    }
 }

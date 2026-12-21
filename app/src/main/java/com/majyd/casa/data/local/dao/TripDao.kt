@@ -11,6 +11,7 @@ import com.majyd.casa.data.local.entities.TripPreparationEntity
 import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
+import com.majyd.casa.data.local.entities.TripAttachmentEntity
 import kotlinx.coroutines.flow.Flow
 
 data class TripServiceWithDocumentCount(
@@ -99,4 +100,13 @@ interface TripDao {
     @Query("SELECT COUNT(*) FROM trip_service_documents WHERE serviceId = :serviceId AND deleted = 0")
     suspend fun countServiceDocuments(serviceId: String): Int
     @Upsert suspend fun upsertServiceDocument(item: TripServiceDocumentEntity)
+    @Query("SELECT * FROM trip_attachments WHERE id = :id LIMIT 1") suspend fun getAttachment(id: String): TripAttachmentEntity?
+    @Upsert suspend fun upsertAttachment(item: TripAttachmentEntity)
+    @Query("SELECT * FROM trip_attachments WHERE cleanupPending = 1 ORDER BY createdAt LIMIT :limit") suspend fun getPendingAttachmentCleanup(limit: Int): List<TripAttachmentEntity>
+    @Query("SELECT (SELECT COUNT(*) FROM trip_service_documents WHERE attachmentId = :id AND deleted = 0) + (SELECT COUNT(*) FROM trips WHERE coverAttachmentId = :id AND deleted = 0)") suspend fun countActiveAttachmentReferences(id: String): Int
+    @Query("SELECT (SELECT COUNT(*) FROM trip_service_documents WHERE attachmentId = :id) + (SELECT COUNT(*) FROM trips WHERE coverAttachmentId = :id)") suspend fun countAnyAttachmentReferences(id: String): Int
+    @Query("SELECT * FROM trip_attachments WHERE deleted = 0 AND cleanupPending = 0 AND createdAt < :olderThan AND NOT EXISTS (SELECT 1 FROM trip_service_documents WHERE attachmentId = trip_attachments.id) AND NOT EXISTS (SELECT 1 FROM trips WHERE coverAttachmentId = trip_attachments.id) ORDER BY createdAt LIMIT :limit") suspend fun getOldOrphanAttachments(olderThan: Long, limit: Int): List<TripAttachmentEntity>
+    @Query("UPDATE trip_attachments SET deleted = 1, cleanupPending = 1 WHERE id = :id") suspend fun markAttachmentCleanupPending(id: String)
+    @Query("UPDATE trip_attachments SET cleanupPending = 0 WHERE id = :id") suspend fun clearAttachmentCleanupPending(id: String)
+    @Query("UPDATE trip_service_documents SET cleanupPending = 0 WHERE attachmentId = :id") suspend fun clearDocumentCleanupPending(id: String)
 }

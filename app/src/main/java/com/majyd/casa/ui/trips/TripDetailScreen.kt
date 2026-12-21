@@ -163,6 +163,7 @@ internal fun TripDetailScreen(
         item(key = "trip-detail-header") {
             TripDetailHeader(
                 trip = trip,
+                viewModel = viewModel,
                 colorTheme = colorTheme,
                 status = status,
                 duration = duration,
@@ -227,6 +228,7 @@ internal fun TripDetailScreen(
 @Composable
 private fun TripDetailHeader(
     trip: TripItem,
+    viewModel: TripsViewModel,
     colorTheme: ColorTheme,
     status: TripStatus,
     duration: Long?,
@@ -244,7 +246,11 @@ private fun TripDetailHeader(
     var menuOpen by remember(trip.id) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.fillMaxWidth().height(188.dp).clip(RoundedCornerShape(24.dp))) {
-            Image(painterResource(image), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (trip.coverAttachmentId != null) {
+                LocalTripCoverImage(trip.coverAttachmentId, viewModel, trip.coverCropScale, trip.coverCropOffsetX, trip.coverCropOffsetY, Modifier.fillMaxSize(), image)
+            } else {
+                Image(painterResource(image), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -984,12 +990,14 @@ private fun TripServiceDetails(service: TripServiceItem, people: List<Person>, v
         }
         documents.takeIf { it.isNotEmpty() }?.let { currentDocuments ->
             DetailInfoBlock(DomesticIcons.AttachImage, "Documentos") {
+                Text("Los archivos están disponibles solo en este dispositivo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 currentDocuments.forEach { document ->
                     ServiceDocumentRow(document, onOpen = {
                         if (!document.availableLocal) return@ServiceDocumentRow
                         try {
-                            val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", java.io.File(document.localPath))
-                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(contentUri, document.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                            viewModel.openServiceDocument(document) { contentUri ->
+                                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(contentUri, document.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                            }
                         } catch (_: ActivityNotFoundException) {
                             Toast.makeText(context, "No hay una aplicación compatible con este archivo.", Toast.LENGTH_SHORT).show()
                         }

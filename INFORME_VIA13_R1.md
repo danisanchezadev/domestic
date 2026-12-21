@@ -19,3 +19,18 @@ Estado: PARCIALMENTE CONSEGUIDO. Los adjuntos son solo locales.
 - Implementación: parcial; local CRUD de servicio/documento disponible en el código.
 - Sincronización de servicios: encaminamiento de operaciones corregido, pendiente de verificar E2E.
 - Sincronización de documentos/binarios: no implementada.
+
+## Actualización ARC02 (2026-12-21)
+
+- La asociación de documentos de servicio se conserva y ahora apunta a una identidad de `trip_attachments`; la migración 51→52 mantiene metadatos y archivos locales existentes.
+- Importación ahora valida contenido real, límite y SHA-256; apertura vuelve a verificar integridad y sigue siendo local mediante FileProvider.
+- Eliminación lógica de documento/servicio/viaje y tombstones remotos mantienen limpieza física pendiente/reintentable. El contador de documentos sigue basado en asociaciones activas.
+- No se modificó el protocolo de transferencia. La UI declara disponibilidad solo en este dispositivo; la restauración de backups no protege los bytes privados.
+- La migración y el flujo de documentos requieren ejecución de pruebas instrumentadas pendiente antes de cierre.
+
+## Validación posterior ARC02 + VIA07-R5 (2026-12-21)
+
+- `assembleDebug` y `assembleDebugAndroidTest` pasaron; se compilaron las regresiones de migración v51→v52, adjuntos y preservación de carátula ante updates remotos.
+- `testDebugUnitTest`: 103 tests, 0 fallos, 0 errores y 0 omitidos. `verifyIconography`, `verifyStringEncoding` y `git diff --check` pasaron.
+- No se pudieron ejecutar pruebas instrumentadas ni inspección visual: `Medium_Phone_API_36.0` y `Medium_Tablet` no arrancan por `snapshot.lock.lock (error: 5)` y ADB no lista devices. No se tocaron datos ni locks.
+- Las limitaciones de contenido binario local y backup de adjuntos siguen vigentes; ARC03 continúa fuera de alcance.

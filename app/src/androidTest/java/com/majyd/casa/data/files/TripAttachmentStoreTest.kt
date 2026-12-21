@@ -1,0 +1,70 @@
+package com.majyd.casa.data.files
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class TripAttachmentStoreTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val store = TripAttachmentStore(context)
+
+    @Test
+    fun validImageIsPublishedAsStablePrivateIdentityAndPassesSha256() = runBlocking {
+        val source = createPng()
+        try {
+            val stored = store.importUri(Uri.fromFile(source), "Foto.png", "image/png")
+            assertTrue(stored.localPath.matches(Regex("[0-9a-f-]{36}")))
+            assertTrue(store.isAvailable(stored.localPath, stored.byteSize))
+            assertTrue(store.verifyIntegrity(stored.localPath, stored.byteSize, stored.sha256))
+            store.delete(stored.localPath)
+            assertFalse(store.isAvailable(stored.localPath, stored.byteSize))
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun imageMimeDoesNotAcceptNonImageContent() = runBlocking {
+        val source = File(context.cacheDir, "not-an-image-${System.nanoTime()}.png")
+        source.writeText("contenido de texto")
+        try {
+            val rejected = runCatching { store.importUri(Uri.fromFile(source), "Foto.png", "image/png") }.isFailure
+            assertTrue(rejected)
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun sameSizeContentMutationFailsIntegrityVerification() = runBlocking {
+        val source = createPng()
+        try {
+            val stored = store.importUri(Uri.fromFile(source), "Foto.png", "image/png")
+            val destination = File(File(context.filesDir, "trip-attachments"), stored.localPath)
+            val changed = destination.readBytes().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+            FileOutputStream(destination).use { it.write(changed); it.fd.sync() }
+            destination.setLastModified(System.currentTimeMillis() + 5_000)
+            assertFalse(store.verifyIntegrity(stored.localPath, stored.byteSize, stored.sha256))
+        } finally {
+            source.delete()
+        }
+    }
+
+    private fun createPng(): File {
+        val file = File(context.cacheDir, "attachment-${System.nanoTime()}.png")
+        val bitmap = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
+        try { FileOutputStream(file).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) } }
+        finally { bitmap.recycle() }
+        return file
+    }
+}

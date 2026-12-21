@@ -79,6 +79,16 @@ class TripsViewModel @Inject constructor(
         onAdded()
     }
     fun deleteServiceDocument(id: String) = operation { if (!repository.deleteServiceDocument(id)) fail("No se pudo quitar el documento.") }
+    fun localAttachmentUri(id: String): Uri? = repository.localAttachmentUri(id)
+    suspend fun verifyLocalAttachment(id: String): Boolean = repository.verifyLocalAttachment(id)
+    fun openServiceDocument(document: TripServiceDocumentItem, onVerified: (Uri) -> Unit) = operation {
+        if (!repository.verifyLocalAttachment(document.localPath, document.byteSize, document.sha256)) {
+            fail("El documento falta o está dañado en este dispositivo. Puedes quitarlo y adjuntarlo de nuevo.")
+        } else {
+            repository.localAttachmentUri(document.localPath)?.let(onVerified)
+                ?: fail("No se pudo abrir el documento local.")
+        }
+    }
     fun saveService(existing: TripServiceItem?, draft: TripServiceItem, onSaved: () -> Unit, onStale: () -> Unit) = operation {
         when (repository.saveService(existing, draft)) {
             TripServiceSaveResult.SAVED -> onSaved()
@@ -102,14 +112,24 @@ class TripsViewModel @Inject constructor(
         }
     }
 
-    fun saveTrip(id: String?, name: String, destination: String, start: String, end: String, participants: Set<String>, notes: String, onSaved: () -> Unit) = viewModelScope.launch {
+    fun saveTrip(id: String?, expectedVersion: Long?, name: String, destination: String, start: String, end: String, participants: Set<String>, notes: String, selectedCoverId: String?, coverBytes: ByteArray?, cropScale: Float, cropOffsetX: Float, cropOffsetY: Float, onSaved: () -> Unit) = viewModelScope.launch {
         if (!saveTripMutex.tryLock()) return@launch
         _savingTrip.value = true
         try {
             val startDate = start.toLocalDateOrNull()?.toEpochDay()
             val endDate = end.toLocalDateOrNull()?.toEpochDay()
-            if (repository.saveTrip(id, name, destination, startDate, endDate, participants, notes) != null) onSaved()
-            else fail("No se pudo guardar el viaje. Revisa los datos introducidos.")
+            val newCoverId = coverBytes?.let { repository.importTripCover(it) }
+            try {
+                val result = repository.saveTripWithCover(id, expectedVersion, name, destination, startDate, endDate, participants, notes, newCoverId ?: selectedCoverId, cropScale, cropOffsetX, cropOffsetY)
+                if (result != null) onSaved()
+                else fail("El viaje cambió o la carátula no está disponible. Recarga sus datos e inténtalo de nuevo.")
+            } catch (cancelled: CancellationException) {
+                newCoverId?.let { repository.discardTripCover(it) }
+                throw cancelled
+            } catch (error: Exception) {
+                newCoverId?.let { repository.discardTripCover(it) }
+                throw error
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: OperationRejectedException) {

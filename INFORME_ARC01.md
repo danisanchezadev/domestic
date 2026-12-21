@@ -1,20 +1,24 @@
 # Informe ARC01 — Archivos
 
-Estado: PARCIALMENTE CONSEGUIDO (almacenamiento local); transferencia remota BLOQUEADA por ausencia de protocolo de archivo.
+Estado: PARCIAL. La infraestructura de transferencia de binarios entre dispositivos sigue sin estar implementada. El almacenamiento privado local se consolidó en ARC02; esa carencia no bloquea la funcionalidad local de VIA07-R5.
 
-## Implementación local
-- `TripAttachmentStore` importa contenido desde URI a `filesDir/trip-attachments`, valida PDF/imagen, limita a 25 MiB, copia por bloques de 64 KiB, calcula SHA-256 durante la copia, escribe a `.part`, sincroniza el descriptor y publica mediante rename.
-- El borrado valida que la ruta canónica permanezca directamente bajo el directorio privado de adjuntos.
-- Los documentos de servicio se asocian a metadatos Room; la interfaz permite seleccionar con `OpenDocument`, consultar disponibilidad, abrir con FileProvider y borrar.
-- Al borrar un servicio o viaje se retiran los metadatos locales asociados y se limpian los archivos correspondientes.
-- `file_paths.xml` expone únicamente el subdirectorio autorizado mediante FileProvider.
+## Estado técnico conservado
 
-## Límites y riesgos pendientes
-- El transporte actual intercambia operaciones JSON cifradas por líneas, sin framing/stream binario, capacidades, reanudación ni confirmación de hash remoto. No se alteró para evitar degradar compatibilidad/seguridad.
-- `trip_service_documents` guarda rutas locales por dispositivo; esos metadatos no son referencias compartidas. No existe aún tabla/operación de archivo compartido con disponibilidad remota.
-- No se han validado interrupción, reintento, corrupción, deduplicación, concurrencia ni límites en dos extremos independientes.
-- Las copias de seguridad existentes no se han demostrado incluyendo `filesDir/trip-attachments`; no afirmar que protegen esos binarios.
-- La infraestructura todavía está especializada en adjuntos de servicios y no integrada con carátulas.
+- `TripAttachmentStore` conserva importación privada por bloques, límite de 25 MiB, SHA-256, staging `.part`, sincronización del descriptor y publicación posterior.
+- Documentos de servicios siguen vinculados al hogar, servicio y viaje, con apertura mediante FileProvider y disponibilidad local. ARC02 migró su referencia absoluta histórica a una identidad UUID local estable conservando el archivo generado y sus metadatos.
+- La carga remota de un viaje conserva la carátula local del dispositivo receptor en vez de eliminarla por omisión en el payload JSON. No se envían referencias privadas ni bytes.
 
-## Conclusión
-El almacenamiento local está implementado, pero ARC01 no se puede declarar cerrado. El trabajo restante es una extensión autenticada y compatible del transporte y su validación integral; no se simula la transferencia.
+## Sincronización pendiente
+
+El transporte actual intercambia operaciones JSON cifradas por líneas, sin framing/stream binario, capacidades, reanudación ni confirmación de hash remoto. No se ha modificado para evitar degradar compatibilidad o seguridad. Documentos y carátulas continúan siendo locales.
+
+## Copias de seguridad
+
+Las copias de credenciales/operaciones existentes no incluyen el contenido de `filesDir/trip-attachments`. Restaurar metadatos sin esos archivos puede dejar adjuntos no disponibles; no se ha cambiado el sistema global de backups.
+
+## Validación de ARC02 (2026-12-21)
+
+- `assembleDebug`, `assembleDebugAndroidTest`, `verifyIconography`, `verifyStringEncoding` y `git diff --check`: pasaron.
+- `testDebugUnitTest`: 103 tests, 0 fallos, 0 errores y 0 omitidos.
+- `connectedDebugAndroidTest`: intentado; Gradle devolvió `No connected devices!` porque ADB no tiene dispositivos activos.
+- Los tests de migración Room 51→52 y almacén fueron compilados, pero no ejecutados: no hay device ADB y ambos AVD existentes fallaron con `snapshot.lock.lock (error: 5)`. No se modificaron locks ni datos del AVD.

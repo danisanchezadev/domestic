@@ -91,6 +91,24 @@ class TripSyncApplierTest {
     }
 
     @Test
+    fun ordinaryRemoteTripUpdateDoesNotReplaceDeviceLocalCoverOrCrop() = runTest {
+        val current = requireNotNull(database.tripDao().getTrip("trip-1")).copy(
+            coverAttachmentId = "20c3e503-97e0-4dfb-9eb3-a0b178c842f8",
+            coverCropScale = 1.8f,
+            coverCropOffsetX = 0.12f,
+            coverCropOffsetY = -0.08f,
+        )
+        database.tripDao().upsertTrip(current)
+
+        assertTrue(applier.apply(operation("trip-update-preserves-cover", "trip", tripPayload("trip-1", 2, 20_000, 20_003), 2)))
+        val updated = requireNotNull(database.tripDao().getTrip("trip-1"))
+        assertEquals(current.coverAttachmentId, updated.coverAttachmentId)
+        assertEquals(current.coverCropScale, updated.coverCropScale, 0f)
+        assertEquals(current.coverCropOffsetX, updated.coverCropOffsetX, 0f)
+        assertEquals(current.coverCropOffsetY, updated.coverCropOffsetY, 0f)
+    }
+
+    @Test
     fun preparationAssigneeSyncSupportsOldPayloadAndExplicitClear() = runTest {
         val assigned = preparationPayload(1, "Tarea").copy(
             assignedPersonId = "person-1",

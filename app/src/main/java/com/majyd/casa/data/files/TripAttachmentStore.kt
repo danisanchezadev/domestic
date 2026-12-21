@@ -1,11 +1,13 @@
 package com.majyd.casa.data.files
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.UUID
 import javax.inject.Inject
@@ -19,6 +21,7 @@ data class StoredTripAttachment(
     val mimeType: String,
     val byteSize: Long,
     val sha256: String,
+    /** Stable private-file identity, never an absolute device path. */
     val localPath: String,
 )
 
@@ -27,6 +30,7 @@ class TripAttachmentStore @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val directory: File get() = File(context.filesDir, DIRECTORY_NAME)
+    private val verifiedFiles = mutableMapOf<String, VerificationStamp>()
 
     suspend fun importUri(uri: Uri, displayName: String, mimeType: String): StoredTripAttachment = withContext(Dispatchers.IO) {
         val normalizedMime = mimeType.lowercase().substringBefore(';').trim()
@@ -55,8 +59,15 @@ class TripAttachmentStore @Inject constructor(
                 }
             }
             require(total > 0) { "El archivo está vacío." }
+            validateContent(temporary, normalizedMime)
+            val hash = digest.digest().toHex()
             check(temporary.renameTo(destination)) { "No se pudo publicar el archivo completo." }
-            StoredTripAttachment(id, safeName, normalizedMime, total, digest.digest().joinToString("") { "%02x".format(it) }, destination.absolutePath)
+            synchronized(verifiedFiles) { verifiedFiles[id] = VerificationStamp(total, destination.lastModified(), hash) }
+            StoredTripAttachment(id, safeName, normalizedMime, total, hash, id)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            temporary.delete()
+            destination.delete()
+            throw cancelled
         } catch (error: Exception) {
             temporary.delete()
             destination.delete()
@@ -64,23 +75,149 @@ class TripAttachmentStore @Inject constructor(
         }
     }
 
-    suspend fun delete(localPath: String) = withContext(Dispatchers.IO) {
-        val candidate = File(localPath).canonicalFile
-        check(candidate.parentFile == directory.canonicalFile) { "La referencia no pertenece al almacenamiento privado de viajes." }
-        if (candidate.exists()) check(candidate.delete()) { "No se pudo eliminar el archivo local." }
+    suspend fun importImageBytes(bytes: ByteArray, displayName: String = "Carátula.jpg"): StoredTripAttachment = withContext(Dispatchers.IO) {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_COVER_BYTES) { "La imagen optimizada está vacía o supera el límite permitido." }
+        check(directory.exists() || directory.mkdirs()) { "No se pudo preparar el almacenamiento privado." }
+        val id = UUID.randomUUID().toString()
+        val temporary = File(directory, "$id.part")
+        val destination = File(directory, id)
+        try {
+            FileOutputStream(temporary).use { output -> output.write(bytes); output.fd.sync() }
+            validateContent(temporary, "image/jpeg")
+            val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+            check(temporary.renameTo(destination)) { "No se pudo publicar la carátula completa." }
+            synchronized(verifiedFiles) { verifiedFiles[id] = VerificationStamp(destination.length(), destination.lastModified(), hash) }
+            StoredTripAttachment(id, displayName.take(MAX_NAME_LENGTH), "image/jpeg", destination.length(), hash, id)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            temporary.delete(); destination.delete(); throw cancelled
+        } catch (error: Exception) {
+            temporary.delete(); destination.delete(); throw error
+        }
     }
 
-    fun isAvailable(localPath: String, byteSize: Long): Boolean {
-        val file = runCatching { File(localPath).canonicalFile }.getOrNull() ?: return false
-        return runCatching { file.parentFile == directory.canonicalFile && file.isFile && file.length() == byteSize }.getOrDefault(false)
+    suspend fun delete(localReference: String): Unit = withContext(Dispatchers.IO) {
+        val file = resolve(localReference)
+        if (file.exists()) check(file.delete()) { "No se pudo eliminar el archivo local." }
+        synchronized(verifiedFiles) { verifiedFiles.remove(localReference) }
+        Unit
     }
 
-    fun contentUri(localPath: String) = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(localPath))
+    fun isAvailable(localReference: String, byteSize: Long): Boolean {
+        val file = runCatching { resolve(localReference) }.getOrNull() ?: return false
+        return file.isFile && file.length() == byteSize
+    }
+
+    suspend fun verifyIntegrity(localReference: String, byteSize: Long, expectedSha256: String): Boolean = withContext(Dispatchers.IO) {
+        val file = runCatching { resolve(localReference) }.getOrNull() ?: return@withContext false
+        if (!file.isFile || file.length() != byteSize || expectedSha256.length != 64) return@withContext false
+        val stamp = VerificationStamp(file.length(), file.lastModified(), expectedSha256.lowercase())
+        synchronized(verifiedFiles) { if (verifiedFiles[localReference] == stamp) return@withContext true }
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(BUFFER_SIZE).use { input ->
+            val buffer = ByteArray(BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val valid = digest.digest().toHex().equals(expectedSha256, ignoreCase = true)
+        if (valid) synchronized(verifiedFiles) { verifiedFiles[localReference] = stamp }
+        valid
+    }
+
+    fun contentUri(localReference: String) = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", resolve(localReference))
+
+    suspend fun findOldOrphanFileIds(maximum: Int, minimumAgeMs: Long): List<String> = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - minimumAgeMs
+        directory.listFiles()?.asSequence()
+            ?.filter { it.isFile && !it.name.endsWith(".part") && it.lastModified() < cutoff && UUID_PATTERN.matches(it.name) }
+            ?.take(maximum)
+            ?.map { it.name }
+            ?.toList()
+            .orEmpty()
+    }
+
+    suspend fun removeStaleTemporaryFiles(maximum: Int = 4, minimumAgeMs: Long = STALE_FILE_AGE_MS) = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - minimumAgeMs
+        directory.listFiles()?.asSequence()?.filter { it.isFile && it.name.endsWith(".part") && it.lastModified() < cutoff }?.take(maximum)?.forEach { file ->
+            if (runCatching { file.canonicalFile.parentFile == directory.canonicalFile }.getOrDefault(false)) file.delete()
+        }
+    }
+
+    private fun resolve(reference: String): File {
+        require(reference.matches(UUID_PATTERN)) { "La referencia del archivo no es válida." }
+        val base = directory.canonicalFile
+        val file = File(base, reference).canonicalFile
+        check(file.parentFile == base) { "La referencia no pertenece al almacenamiento privado de viajes." }
+        return file
+    }
+
+    private fun validateContent(file: File, declaredMime: String) {
+        val detectedMime = when {
+            file.inputStream().use { it.readPrefix(5).contentEquals("%PDF-".toByteArray(Charsets.US_ASCII)) } -> "application/pdf"
+            file.inputStream().use { it.readPrefix(8).contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) } -> "image/png"
+            file.inputStream().use { it.readPrefix(3).contentEquals(byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte())) } -> "image/jpeg"
+            file.inputStream().use { val h = it.readPrefix(12); h.size == 12 && String(h, 0, 4, Charsets.US_ASCII) == "RIFF" && String(h, 8, 4, Charsets.US_ASCII) == "WEBP" } -> "image/webp"
+            file.inputStream().use { val h = it.readPrefix(6); h.contentEquals("GIF87a".toByteArray()) || h.contentEquals("GIF89a".toByteArray()) } -> "image/gif"
+            else -> null
+        } ?: error("El contenido no corresponde a una imagen compatible ni a un PDF válido.")
+        require(declaredMime == detectedMime || (declaredMime == "image/*" && detectedMime.startsWith("image/"))) {
+            "El tipo de contenido no coincide con el archivo seleccionado."
+        }
+        if (detectedMime == "application/pdf") {
+            require(file.length() >= 12) { "El PDF está incompleto o dañado." }
+            val eofPresent = RandomAccessFile(file, "r").use { raf ->
+                val size = minOf(2048L, raf.length()).toInt()
+                val bytes = ByteArray(size)
+                raf.seek(raf.length() - size)
+                raf.readFully(bytes)
+                String(bytes, Charsets.ISO_8859_1).contains("%%EOF")
+            }
+            require(eofPresent) { "El PDF está incompleto o dañado." }
+            return
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        require(width in 1..MAX_IMAGE_DIMENSION && height in 1..MAX_IMAGE_DIMENSION && width.toLong() * height <= MAX_IMAGE_PIXELS) {
+            "La imagen tiene dimensiones demasiado grandes para procesarse de forma segura."
+        }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sampleSize(width, height) })
+        require(decoded != null) { "La imagen está dañada o no se puede interpretar." }
+        decoded.recycle()
+    }
+
+    private fun sampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        while (width / sample > MAX_DECODE_SIDE || height / sample > MAX_DECODE_SIDE) sample *= 2
+        return sample
+    }
+
+    private data class VerificationStamp(val size: Long, val modifiedAt: Long, val hash: String)
+    private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+    private fun java.io.InputStream.readPrefix(count: Int): ByteArray {
+        val result = ByteArray(count)
+        var offset = 0
+        while (offset < count) {
+            val read = read(result, offset, count - offset)
+            if (read < 0) return result.copyOf(offset)
+            offset += read
+        }
+        return result
+    }
 
     companion object {
         const val MAX_BYTES = 25L * 1024L * 1024L
+        const val MAX_COVER_BYTES = 8 * 1024 * 1024
         private const val DIRECTORY_NAME = "trip-attachments"
         private const val BUFFER_SIZE = 64 * 1024
         private const val MAX_NAME_LENGTH = 180
+        private const val MAX_IMAGE_DIMENSION = 20_000
+        private const val MAX_IMAGE_PIXELS = 80_000_000L
+        private const val MAX_DECODE_SIDE = 2048
+        const val STALE_FILE_AGE_MS = 24L * 60L * 60L * 1000L
+        private val UUID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     }
 }

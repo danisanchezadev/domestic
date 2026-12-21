@@ -5,6 +5,9 @@ import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -58,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -74,6 +79,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -107,6 +114,12 @@ import com.majyd.casa.data.model.TripCatalogSubcategory
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import android.graphics.Bitmap
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import android.graphics.Paint
+import android.graphics.RectF
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
@@ -198,10 +211,11 @@ fun TripsScreen(
             trip = editing!!,
             people = household.people,
             preferences = preferences,
+            viewModel = viewModel,
             saving = savingTrip,
             onBack = { editing = null },
-            onSave = { name, destination, start, end, notes, participants ->
-                viewModel.saveTrip(editing!!.id.takeIf { it.isNotBlank() }, name, destination, start, end, participants, notes) { editing = null }
+            onSave = { name, destination, start, end, notes, participants, coverId, coverBytes, cropScale, cropX, cropY ->
+                viewModel.saveTrip(editing!!.id.takeIf { it.isNotBlank() }, editing!!.version.takeIf { editing!!.id.isNotBlank() }, name, destination, start, end, participants, notes, coverId, coverBytes, cropScale, cropX, cropY) { editing = null }
             },
         )
         return
@@ -371,7 +385,7 @@ private fun TripList(
                 TripDashboardSection.IN_PROGRESS -> {
                     item(key = "active-title") { TripSectionTitle(DomesticIcons.Map, "En curso", inProgress.size) }
                     items(inProgress, key = { "active-${it.id}" }) { trip ->
-                        TripSummaryCard(trip, TripStatus.IN_PROGRESS, now, settings.inProgressInfo, viewModel, onOpen, onOpenItinerary, onEdit, onDelete)
+                        TripSummaryCard(trip, TripStatus.IN_PROGRESS, now, settings.inProgressInfo, settings.showInProgressCover, viewModel, onOpen, onOpenItinerary, onEdit, onDelete)
                     }
                 }
                 TripDashboardSection.NEW_TRIP -> item(key = "create-trip") { NewTripCard(onCreate) }
@@ -382,7 +396,7 @@ private fun TripList(
                         TripSummaryCard(
                             trip,
                             TripStatus.UPCOMING.takeIf { trip.startDate != null && trip.endDate != null && trip.startDate!! > today } ?: TripStatus.PLANNING,
-                            now, settings.planningInfo, viewModel, onOpen, onOpenItinerary, onEdit, onDelete,
+                            now, settings.planningInfo, settings.showPlanningCover, viewModel, onOpen, onOpenItinerary, onEdit, onDelete,
                         )
                     }
                     if (TripDashboardRules.canShowAll(planning.size, planningVisible.size, showAllPlanning, settings.planningLimit)) {
@@ -395,7 +409,7 @@ private fun TripList(
                     item(key = "completed-title") { TripSectionTitle(DomesticIcons.Restore, "Realizados", completed.size) }
                     if (completed.isEmpty()) item(key = "completed-empty") { Text("No hay viajes realizados.", Modifier.padding(horizontal = 8.dp)) }
                     items(completedVisible, key = { "completed-${it.id}" }) { trip ->
-                        TripSummaryCard(trip, TripStatus.COMPLETED, now, settings.completedInfo, viewModel, onOpen, onOpenItinerary, onEdit, onDelete, compact = true)
+                        TripSummaryCard(trip, TripStatus.COMPLETED, now, settings.completedInfo, settings.showCompletedCover, viewModel, onOpen, onOpenItinerary, onEdit, onDelete, compact = true)
                     }
                     if (TripDashboardRules.canShowAll(completed.size, completedVisible.size, showAllCompleted, settings.completedLimit)) {
                         item(key = "completed-more") { TextButton(onClick = { onToggleAllCompleted(true) }) { Text("Ver todos los viajes realizados (${completed.size})") } }
@@ -458,6 +472,7 @@ private fun TripSummaryCard(
     status: TripStatus,
     now: ZonedDateTime,
     visibleInfo: Set<String>,
+    showCoverPreference: Boolean,
     viewModel: TripsViewModel,
     onOpen: (TripItem) -> Unit,
     onOpenItinerary: (TripItem) -> Unit,
@@ -499,14 +514,25 @@ private fun TripSummaryCard(
     val container = if (status == TripStatus.IN_PROGRESS) {
         MaterialTheme.colorScheme.primary.copy(alpha = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) 0.18f else 0.12f)
     } else MaterialTheme.colorScheme.surface
+    val showCover = trip.coverAttachmentId != null && showCoverPreference
     Card(onClick = { onOpen(trip) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = container)) {
         Column(
             Modifier.fillMaxWidth().padding(if (compact) 10.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
         ) {
+            if (showCover && !compact) {
+                LocalTripCoverImage(
+                    requireNotNull(trip.coverAttachmentId), viewModel, trip.coverCropScale, trip.coverCropOffsetX, trip.coverCropOffsetY,
+                    Modifier.fillMaxWidth().height(if (status == TripStatus.IN_PROGRESS) 104.dp else 150.dp),
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                DomesticIcon(DomesticIcons.Location, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(if (compact) 20.dp else 28.dp))
+                if (compact && showCover) {
+                    LocalTripCoverImage(requireNotNull(trip.coverAttachmentId), viewModel, trip.coverCropScale, trip.coverCropOffsetX, trip.coverCropOffsetY, Modifier.width(88.dp).height(70.dp))
+                } else {
+                    DomesticIcon(DomesticIcons.Location, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(if (compact) 20.dp else 28.dp))
+                }
                 Text(trip.displayName(), Modifier.weight(1f).padding(start = 8.dp), style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Box {
                     IconButton(onClick = { menuOpen = true }) { DomesticIcon(DomesticIcons.More, "Opciones del viaje") }
@@ -666,6 +692,7 @@ private fun TripSettingsScreen(
                 TripInfoToggle("Cuenta atrás", "countdown" in value.planningInfo) { checked -> onUpdate { current -> current.updateTripInfo("planning", "countdown", checked) } }
                 TripInfoToggle("Revisión de preparativos", "review" in value.planningInfo) { checked -> onUpdate { current -> current.updateTripInfo("planning", "review", checked) } }
                 TripInfoToggle("Tareas completadas", "completed" in value.planningInfo) { checked -> onUpdate { current -> current.updateTripInfo("planning", "completed", checked) } }
+                TripInfoToggle("Mostrar carátula", value.showPlanningCover) { checked -> onUpdate { current -> current.copy(tripDashboard = current.tripDashboard.copy(showPlanningCover = checked)) } }
             }
         }
         item {
@@ -673,6 +700,7 @@ private fun TripSettingsScreen(
                 listOf("Fechas del viaje" to "dates", "Participantes" to "participants", "Duración" to "duration", "Día actual del viaje" to "day", "Barra de progreso temporal" to "timeline", "Próxima actividad" to "nextActivity").forEach { (label, key) ->
                     TripInfoToggle(label, key in value.inProgressInfo) { checked -> onUpdate { current -> current.updateTripInfo("active", key, checked) } }
                 }
+                TripInfoToggle("Mostrar carátula", value.showInProgressCover) { checked -> onUpdate { current -> current.copy(tripDashboard = current.tripDashboard.copy(showInProgressCover = checked)) } }
             }
         }
         item {
@@ -683,6 +711,7 @@ private fun TripSettingsScreen(
                 listOf("Fechas del viaje" to "dates", "Participantes" to "participants", "Duración" to "duration").forEach { (label, key) ->
                     TripInfoToggle(label, key in value.completedInfo) { checked -> onUpdate { current -> current.updateTripInfo("completed", key, checked) } }
                 }
+                TripInfoToggle("Mostrar carátula", value.showCompletedCover) { checked -> onUpdate { current -> current.copy(tripDashboard = current.tripDashboard.copy(showCompletedCover = checked)) } }
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
@@ -1644,15 +1673,38 @@ private fun TripEditorScreen(
     trip: TripItem,
     people: List<com.majyd.casa.data.model.Person>,
     preferences: AppPreferences,
+    viewModel: TripsViewModel,
     saving: Boolean,
     onBack: () -> Unit,
-    onSave: (String, String, String, String, String, Set<String>) -> Unit,
+    onSave: (String, String, String, String, String, Set<String>, String?, ByteArray?, Float, Float, Float) -> Unit,
 ) {
     var destination by rememberSaveable(trip.id) { mutableStateOf(trip.destination.ifBlank { trip.name }) }
     var start by rememberSaveable(trip.id) { mutableStateOf(trip.startDate) }
     var end by rememberSaveable(trip.id) { mutableStateOf(trip.endDate) }
     var selectedIds by rememberSaveable(trip.id) { mutableStateOf(trip.participantIds.toList()) }
+    var coverId by rememberSaveable(trip.id) { mutableStateOf(trip.coverAttachmentId) }
+    var coverBytes by remember(trip.id) { mutableStateOf<ByteArray?>(null) }
+    var coverBitmap by remember(trip.id) { mutableStateOf<Bitmap?>(null) }
+    var cropScale by rememberSaveable(trip.id) { mutableStateOf(trip.coverCropScale) }
+    var cropOffsetX by rememberSaveable(trip.id) { mutableStateOf(trip.coverCropOffsetX) }
+    var cropOffsetY by rememberSaveable(trip.id) { mutableStateOf(trip.coverCropOffsetY) }
+    var cropSource by remember { mutableStateOf<Bitmap?>(null) }
+    var cropSourceUsesCurrentTransform by remember { mutableStateOf(false) }
+    var coverProcessing by remember { mutableStateOf(false) }
+    var coverError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            coverProcessing = true
+            coverError = null
+            try { cropSource = decodeTripCover(context, uri); cropSourceUsesCurrentTransform = false }
+            catch (failure: Exception) { coverError = failure.message ?: "No se pudo procesar la fotografía." }
+            finally { coverProcessing = false }
+        }
+    }
+    DisposableEffect(coverBitmap) { onDispose { coverBitmap?.recycle() } }
     val title = if (trip.id.isBlank()) "Nuevo viaje" else "Editar viaje"
     fun requestBack() { if (!saving) onBack() }
     BackHandler(enabled = !saving) { requestBack() }
@@ -1694,10 +1746,10 @@ private fun TripEditorScreen(
                             error = validation
                             if (validation == null && !saving) {
                                 val internalName = trip.name.ifBlank { destination.trim() }.let { if (trip.id.isBlank()) destination.trim() else it }
-                                onSave(internalName, destination.trim(), start?.toString().orEmpty(), end?.toString().orEmpty(), trip.notes, selectedIds.toSet())
+                                onSave(internalName, destination.trim(), start?.toString().orEmpty(), end?.toString().orEmpty(), trip.notes, selectedIds.toSet(), coverId, coverBytes, cropScale, cropOffsetX, cropOffsetY)
                             }
                         },
-                        enabled = destination.isNotBlank() && !saving,
+                        enabled = destination.isNotBlank() && !saving && !coverProcessing,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                     ) {
@@ -1739,6 +1791,46 @@ private fun TripEditorScreen(
                 }
             }
             item {
+                EditorCard(DomesticIcons.AttachImage, "Carátula del viaje", "Opcional") {
+                    when {
+                        coverBytes != null && coverBitmap != null -> TripCoverPanorama(coverBitmap!!, cropScale, cropOffsetX, cropOffsetY, Modifier.fillMaxWidth().height(116.dp))
+                        coverId != null -> LocalTripCoverImage(coverId!!, viewModel, cropScale, cropOffsetX, cropOffsetY, Modifier.fillMaxWidth().height(116.dp))
+                        else -> Surface(
+                            onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            modifier = Modifier.fillMaxWidth().height(76.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = .08f),
+                        ) {
+                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                DomesticIcon(DomesticIcons.AttachImage, null, tint = MaterialTheme.colorScheme.primary)
+                                Text("Añadir fotografía", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                if (coverProcessing) androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                    }
+                    if (coverId != null || coverBytes != null) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TextButton(onClick = {
+                                if (coverBitmap != null) { cropSource = coverBitmap; cropSourceUsesCurrentTransform = true }
+                                else {
+                                    val uri = coverId?.let(viewModel::localAttachmentUri)
+                                    if (uri != null) scope.launch {
+                                        coverProcessing = true
+                                        try { cropSource = decodeTripCover(context, uri); cropSourceUsesCurrentTransform = true }
+                                        catch (failure: Exception) { coverError = failure.message ?: "No se pudo abrir la fotografía." }
+                                        finally { coverProcessing = false }
+                                    } else coverError = "La carátula no está disponible en este dispositivo."
+                                }
+                            }, enabled = !coverProcessing) { DomesticIcon(DomesticIcons.Edit, "Ajustar encuadre"); Text("Ajustar", Modifier.padding(start = 4.dp)) }
+                            TextButton(onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !coverProcessing) { DomesticIcon(DomesticIcons.AttachImage, "Cambiar fotografía"); Text("Cambiar", Modifier.padding(start = 4.dp)) }
+                            TextButton(onClick = { coverId = null; coverBytes = null; coverBitmap = null; cropScale = 1f; cropOffsetX = 0f; cropOffsetY = 0f; coverError = null }) { DomesticIcon(DomesticIcons.Delete, "Quitar fotografía", tint = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                    Text("La carátula se guarda solo en este dispositivo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    coverError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+            item {
                 EditorCard(DomesticIcons.Calendar, "Fechas del viaje") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DateChoice("Ida", start, { start = it; error = if (end != null && end!! < it) "La vuelta no puede ser anterior a la ida" else null }, { start = null; error = null }, Modifier.weight(1f))
@@ -1771,6 +1863,63 @@ private fun TripEditorScreen(
                 }
             }
         }
+    }
+    cropSource?.let { source ->
+        TripCoverCropDialog(
+            bitmap = source,
+            initialScale = if (cropSourceUsesCurrentTransform) cropScale else 1f,
+            initialOffsetX = if (cropSourceUsesCurrentTransform) cropOffsetX else 0f,
+            initialOffsetY = if (cropSourceUsesCurrentTransform) cropOffsetY else 0f,
+            onAccept = { draft ->
+                coverBitmap = draft.bitmap
+                coverBytes = draft.bytes
+                coverId = null
+                cropScale = draft.scale
+                cropOffsetX = draft.offsetX
+                cropOffsetY = draft.offsetY
+                coverError = null
+                cropSource = null
+            },
+            onDismiss = { if (source !== coverBitmap) source.recycle(); cropSource = null; cropSourceUsesCurrentTransform = false },
+        )
+    }
+}
+
+@Composable
+internal fun LocalTripCoverImage(
+    id: String,
+    viewModel: TripsViewModel,
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float,
+    modifier: Modifier,
+    fallbackRes: Int? = null,
+) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(null, id) {
+        value = withContext(Dispatchers.IO) {
+            if (!viewModel.verifyLocalAttachment(id)) null
+            else viewModel.localAttachmentUri(id)?.let { uri -> runCatching { decodeTripCover(context, uri) }.getOrNull() }
+        }
+    }
+    DisposableEffect(bitmap) { onDispose { bitmap?.recycle() } }
+    if (bitmap == null) {
+        if (fallbackRes != null) Image(painterResource(fallbackRes), "Carátula del viaje no disponible; se muestra la ilustración del tema", modifier, contentScale = ContentScale.Crop)
+        else Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Text("Carátula no disponible", style = MaterialTheme.typography.bodySmall) }
+    } else {
+        TripCoverPanorama(requireNotNull(bitmap), scale, offsetX, offsetY, modifier)
+    }
+}
+
+@Composable
+private fun TripCoverPanorama(bitmap: Bitmap, scale: Float, offsetX: Float, offsetY: Float, modifier: Modifier) {
+    Canvas(modifier.clip(RoundedCornerShape(14.dp))) {
+        val base = maxOf(size.width / bitmap.width, size.height / bitmap.height)
+        val drawWidth = bitmap.width * base * scale.coerceIn(1f, 4f)
+        val drawHeight = bitmap.height * base * scale.coerceIn(1f, 4f)
+        val left = ((size.width - drawWidth) / 2f + offsetX * size.width).coerceIn(size.width - drawWidth, 0f)
+        val top = ((size.height - drawHeight) / 2f + offsetY * size.height).coerceIn(size.height - drawHeight, 0f)
+        drawContext.canvas.nativeCanvas.drawBitmap(bitmap, null, RectF(left, top, left + drawWidth, top + drawHeight), Paint(Paint.FILTER_BITMAP_FLAG))
     }
 }
 

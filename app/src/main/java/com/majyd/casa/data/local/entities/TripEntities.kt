@@ -21,6 +21,10 @@ data class TripEntity(
     val updatedAt: Long,
     val version: Long,
     val updatedByDevice: String,
+    val coverAttachmentId: String? = null,
+    @ColumnInfo(defaultValue = "1.0") val coverCropScale: Float = 1f,
+    @ColumnInfo(defaultValue = "0.0") val coverCropOffsetX: Float = 0f,
+    @ColumnInfo(defaultValue = "0.0") val coverCropOffsetY: Float = 0f,
 )
 
 @Entity(tableName = "trip_preparation", indices = [Index("tripId"), Index("deleted"), Index(value = ["tripId", "activeCatalogKey"], unique = true)])
@@ -123,4 +127,20 @@ data class TripServiceDocumentEntity(
     val localPath: String,
     val createdAt: Long,
     val deleted: Boolean,
+    @ColumnInfo(defaultValue = "''") val attachmentId: String = id,
+    @ColumnInfo(defaultValue = "0") val cleanupPending: Boolean = false,
+)
+
+@Entity(tableName = "trip_attachments", indices = [Index("householdId"), Index("deleted"), Index("cleanupPending")])
+data class TripAttachmentEntity(
+    @PrimaryKey val id: String,
+    val householdId: String,
+    val displayName: String,
+    val mimeType: String,
+    val byteSize: Long,
+    val sha256: String,
+    val localReference: String,
+    val createdAt: Long,
+    val deleted: Boolean,
+    val cleanupPending: Boolean,
 )

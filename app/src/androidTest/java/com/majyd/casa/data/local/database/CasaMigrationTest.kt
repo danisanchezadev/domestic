@@ -317,7 +317,7 @@ class CasaMigrationTest {
             execSQL("INSERT INTO trips (id, householdId, name, destination, participantIdsJson, notes, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('trip-50', 'house-50', 'Viaje previo', 'Destino', '[]', 'Nota conservada', 0, 1, 2, 3, 'device-50')")
             close()
         }
-        helper.runMigrationsAndValidate("casa-migration-room50-service-test", 51, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate("casa-migration-room50-service-test", 52, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT name, notes FROM trips WHERE id = 'trip-50'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("Viaje previo", cursor.getString(0))
@@ -325,6 +325,34 @@ class CasaMigrationTest {
             }
             database.query("SELECT COUNT(*) FROM trip_services").use { cursor -> cursor.moveToFirst(); assertEquals(0, cursor.getInt(0)) }
             database.query("SELECT COUNT(*) FROM trip_service_documents").use { cursor -> cursor.moveToFirst(); assertEquals(0, cursor.getInt(0)) }
+            database.query("SELECT coverAttachmentId FROM trips WHERE id = 'trip-50'").use { cursor -> cursor.moveToFirst(); assertTrue(cursor.isNull(0)) }
+        }
+    }
+
+    @Test
+    fun migrateFromRoom51PreservesDocumentMetadataAndUsesStablePrivateReference() {
+        val name = "casa-migration-room51-attachments-test"
+        val fileId = "20c3e503-97e0-4dfb-9eb3-a0b178c842f8"
+        helper.createDatabase(name, 51).apply {
+            execSQL("INSERT INTO trips (id, householdId, name, destination, participantIdsJson, notes, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('trip-51', 'house-51', 'Viaje', 'Destino', '[]', '', 0, 1, 2, 1, 'device-51')")
+            execSQL("INSERT INTO trip_service_documents (id, tripId, serviceId, displayName, mimeType, byteSize, sha256, localPath, createdAt, deleted) VALUES ('$fileId', 'trip-51', 'service-51', 'Billete.pdf', 'application/pdf', 123, '${"a".repeat(64)}', '/data/user/0/com.majyd.casa/files/trip-attachments/$fileId', 7, 0)")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 52, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT displayName, mimeType, byteSize, sha256, localPath, attachmentId FROM trip_service_documents WHERE id = '$fileId'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Billete.pdf", cursor.getString(0))
+                assertEquals("application/pdf", cursor.getString(1))
+                assertEquals(123L, cursor.getLong(2))
+                assertEquals("a".repeat(64), cursor.getString(3))
+                assertEquals(fileId, cursor.getString(4))
+                assertEquals(fileId, cursor.getString(5))
+            }
+            database.query("SELECT householdId, localReference FROM trip_attachments WHERE id = '$fileId'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("house-51", cursor.getString(0))
+                assertEquals(fileId, cursor.getString(1))
+            }
         }
     }
 

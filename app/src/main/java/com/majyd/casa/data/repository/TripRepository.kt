@@ -23,8 +23,14 @@ interface TripRepository {
     fun observeServices(tripId: String): Flow<List<TripServiceItem>>
     fun observeServiceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>>
     suspend fun addServiceDocument(serviceId: String, uri: Uri, displayName: String, mimeType: String): TripServiceDocumentItem?
+    suspend fun importTripCover(bytes: ByteArray): String = error("El repositorio no admite carátulas de viaje.")
+    suspend fun discardTripCover(id: String) = Unit
+    fun localAttachmentUri(id: String): Uri? = null
+    suspend fun verifyLocalAttachment(id: String, byteSize: Long, sha256: String): Boolean = false
+    suspend fun verifyLocalAttachment(id: String): Boolean = false
     suspend fun deleteServiceDocument(id: String): Boolean
     suspend fun saveTrip(id: String?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String): TripItem?
+    suspend fun saveTripWithCover(id: String?, expectedVersion: Long?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String, coverAttachmentId: String?, cropScale: Float, cropOffsetX: Float, cropOffsetY: Float): TripItem? = saveTrip(id, name, destination, startDate, endDate, participantIds, notes)
     suspend fun deleteTrip(id: String)
     suspend fun savePreparation(
         id: String?,
