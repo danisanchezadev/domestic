@@ -1,6 +1,7 @@
 package com.majyd.casa.data.repository
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,10 +25,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class RoomTripPreparationIntegrityTest {
@@ -247,6 +251,84 @@ class RoomTripPreparationIntegrityTest {
         database.tripDao().upsertService(saved.copy(title = "Hotel actualizado", version = saved.version + 1))
         assertEquals(TripServiceSaveResult.STALE, repository.saveService(editable, editable.copy(title = "Edición antigua")))
         assertEquals("Hotel actualizado", database.tripDao().getService(saved.id)?.title)
+    }
+
+    @Test
+    fun serviceDocumentOpenRequiresAnActiveServiceAndReturnsOnlyVerifiedLocalUri() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val source = File(context.cacheDir, "service-document-${System.nanoTime()}.pdf")
+        source.writeText("%PDF-1.4\nDomestic integration fixture\n%%EOF\n")
+        try {
+            val service = TripServiceItem("", TRIP_ID, TripServiceType.HOTEL, "Alojamiento")
+            assertEquals(TripServiceSaveResult.SAVED, repository.saveService(null, service))
+            val savedService = database.tripDao().observeServices(TRIP_ID).first().single().service
+            val document = requireNotNull(repository.addServiceDocument(savedService.id, Uri.fromFile(source), "Reserva.pdf", "application/pdf"))
+
+            val opened = repository.openServiceDocument(document.id)
+            assertTrue(opened is TripRepository.ServiceDocumentOpenResult.Ready)
+
+            assertTrue(repository.deleteService(savedService.id))
+            val denied = repository.openServiceDocument(document.id)
+            assertEquals(
+                TripRepository.ServiceDocumentOpenResult.Reason.NOT_FOUND,
+                (denied as TripRepository.ServiceDocumentOpenResult.Failed).reason,
+            )
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun editingTripWithoutExpectedVersionIsRejectedButCreateAndVersionedEditRemainValid() = runBlocking {
+        val rejected = repository.saveTripWithCover(
+            id = "trip-integrity",
+            expectedVersion = null,
+            name = "Edición sin versión",
+            destination = "Destino",
+            startDate = 20_000,
+            endDate = 20_002,
+            participantIds = emptySet(),
+            notes = "",
+            coverAttachmentId = null,
+            cropScale = 1f,
+            cropOffsetX = 0f,
+            cropOffsetY = 0f,
+        )
+        assertNull(rejected)
+        assertEquals("Viaje", database.tripDao().getTrip("trip-integrity")?.name)
+
+        val created = repository.saveTripWithCover(
+            id = null,
+            expectedVersion = null,
+            name = "Viaje nuevo",
+            destination = "Destino nuevo",
+            startDate = null,
+            endDate = null,
+            participantIds = emptySet(),
+            notes = "",
+            coverAttachmentId = null,
+            cropScale = 1f,
+            cropOffsetX = 0f,
+            cropOffsetY = 0f,
+        )
+        assertNotNull(created)
+
+        val current = requireNotNull(database.tripDao().getTrip("trip-integrity"))
+        val versioned = repository.saveTripWithCover(
+            id = current.id,
+            expectedVersion = current.version,
+            name = "Edición válida",
+            destination = current.destination,
+            startDate = current.startDate,
+            endDate = current.endDate,
+            participantIds = emptySet(),
+            notes = "",
+            coverAttachmentId = null,
+            cropScale = 1f,
+            cropOffsetX = 0f,
+            cropOffsetY = 0f,
+        )
+        assertEquals("Edición válida", versioned?.name)
     }
 
     @Test

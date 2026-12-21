@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -555,6 +556,53 @@ class TripsDashboardUiTest {
     }
 
     @Test
+    fun newTripEditorRemainsReadableAcrossAllThemeBrightnessCombinations() {
+        val fixture = launch(emptyList())
+        rule.onNodeWithContentDescription("Nuevo viaje").performClick()
+        rule.onNodeWithText("Destino").assertExists()
+        rule.onNodeWithText("Carátula del viaje").assertExists()
+        rule.onNodeWithText("Fechas del viaje").assertExists()
+        rule.onNodeWithText("Crear viaje").assertIsDisplayed()
+
+        for (theme in ColorTheme.entries) {
+            for (dark in listOf(false, true)) {
+                fixture.settings.updateForTest { it.copy(colorTheme = theme, darkMode = dark) }
+                rule.waitForIdle()
+                rule.onNodeWithText("Destino").assertIsDisplayed()
+                rule.onNodeWithText("Carátula del viaje").assertIsDisplayed()
+                rule.onNodeWithText("Crear viaje").assertIsDisplayed()
+                capture("via07r6-editor-${theme.name.lowercase()}-${if (dark) "dark" else "light"}")
+            }
+        }
+    }
+
+    @Test
+    fun editorFormAndNavigationSurviveComposeStateRestoration() {
+        val fixture = createFixture(emptyList())
+        val restorationTester = StateRestorationTester(rule)
+        restorationTester.setContent {
+            val currentPreferences by fixture.settings.preferences.collectAsState(initial = fixture.preferences)
+            CasaTheme(currentPreferences.darkMode, currentPreferences.colorTheme) {
+                Surface(Modifier.testTag("via08-screen")) {
+                    TripsScreen(preferences = currentPreferences, onBack = {}, viewModel = fixture.viewModel, timeSource = fixture.time)
+                }
+            }
+        }
+
+        rule.onNodeWithContentDescription("Nuevo viaje").performClick()
+        val destination = rule.onNode(hasSetTextAction())
+        destination.performTextInput("Praga de prueba")
+        rule.onNodeWithText("Crear viaje").assertIsDisplayed()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        rule.onNodeWithText("Nuevo viaje").assertIsDisplayed()
+        rule.onNodeWithText("Praga de prueba").assertIsDisplayed()
+        rule.onNodeWithText("Carátula del viaje").assertIsDisplayed()
+        rule.onNodeWithText("Crear viaje").assertIsDisplayed()
+    }
+
+    @Test
     fun rapidSettingsCheckboxChangesAreRetained() {
         val fixture = launch(emptyList())
         rule.onNodeWithContentDescription("Ajustes de viajes").performClick()
@@ -860,7 +908,7 @@ class TripsDashboardUiTest {
 
     private fun capture(name: String) {
         val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
-        val directory = requireNotNull(rule.activity.getExternalFilesDir(null))
+        val directory = rule.activity.cacheDir
         File(directory, "$name.png").outputStream().use { output ->
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
         }

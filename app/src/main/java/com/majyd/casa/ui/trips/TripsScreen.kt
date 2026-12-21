@@ -10,6 +10,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
@@ -169,7 +170,12 @@ fun TripsScreen(
             viewModel.clearOperationError()
         }
     }
-    var editing by remember { mutableStateOf<TripItem?>(null) }
+    var editingTripId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingExpectedVersion by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editFormRevision by rememberSaveable { mutableStateOf(0) }
+    var latestTripForEdit by remember { mutableStateOf<TripItem?>(null) }
+    var tripEditConflict by remember { mutableStateOf(false) }
+    var creatingTrip by rememberSaveable { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<TripItem?>(null) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var preparationItemToEdit by rememberSaveable { mutableStateOf<String?>(null) }
@@ -199,6 +205,16 @@ fun TripsScreen(
         }
     }
     val current = trips.firstOrNull { it.id == selected }
+    val editingTrip = latestTripForEdit?.takeIf { it.id == editingTripId }
+        ?: editingTripId?.let { id -> trips.firstOrNull { it.id == id } }
+        ?: if (creatingTrip) TripItem("", "", "", null, null, emptySet(), "") else null
+    LaunchedEffect(editingTripId, trips, tripsLoadState) {
+        if (editingTripId != null && tripsLoadState == TripsViewModel.TripsLoadState.LOADED && trips.none { it.id == editingTripId }) {
+            editingTripId = null
+            editingExpectedVersion = null
+            latestTripForEdit = null
+        }
+    }
     LaunchedEffect(selected, trips, tripsLoadState) {
         if (selected != null && tripsLoadState == TripsViewModel.TripsLoadState.LOADED && current == null) {
             selected = null
@@ -206,17 +222,42 @@ fun TripsScreen(
             itineraryDayToOpen = null
         }
     }
-    if (editing != null) {
+    if (editingTripId != null || creatingTrip) {
+        if (editingTrip == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+            return
+        }
         TripEditorScreen(
-            trip = editing!!,
+            trip = editingTrip,
+            formRevision = editFormRevision,
             people = household.people,
             preferences = preferences,
             viewModel = viewModel,
             saving = savingTrip,
-            onBack = { editing = null },
-            onSave = { name, destination, start, end, notes, participants, coverId, coverBytes, cropScale, cropX, cropY ->
-                viewModel.saveTrip(editing!!.id.takeIf { it.isNotBlank() }, editing!!.version.takeIf { editing!!.id.isNotBlank() }, name, destination, start, end, participants, notes, coverId, coverBytes, cropScale, cropX, cropY) { editing = null }
+            onBack = { editingTripId = null; editingExpectedVersion = null; latestTripForEdit = null; creatingTrip = false },
+            onSave = { name, destination, start, end, notes, participants, coverId, pendingCoverDraftId, cropScale, cropX, cropY ->
+                viewModel.saveTrip(editingTrip.id.takeIf { it.isNotBlank() }, editingExpectedVersion, name, destination, start, end, participants, notes, coverId, pendingCoverDraftId, cropScale, cropX, cropY, onSaved = {
+                    editingTripId = null
+                    editingExpectedVersion = null
+                    latestTripForEdit = null
+                    creatingTrip = false
+                }, onStale = { latest -> latestTripForEdit = latest; tripEditConflict = true })
             },
+        )
+        if (tripEditConflict) AlertDialog(
+            onDismissRequest = { tripEditConflict = false },
+            title = { Text("El viaje cambió en otro dispositivo") },
+            text = { Text("Puedes seguir revisando el borrador o recargar los datos actuales. La fotografía y su encuadre se conservarán.") },
+            confirmButton = {
+                Button(onClick = {
+                    latestTripForEdit?.let { latest ->
+                        editingExpectedVersion = latest.version
+                        editFormRevision++
+                    }
+                    tripEditConflict = false
+                }) { Text("Recargar y conservar foto") }
+            },
+            dismissButton = { TextButton(onClick = { tripEditConflict = false }) { Text("Seguir revisando") } },
         )
         return
     }
@@ -277,7 +318,7 @@ fun TripsScreen(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     onBack = onBack,
                     onSettings = { settingsOpen = true },
-                    onCreate = { editing = TripItem("", "", "", null, null, emptySet(), "") },
+                    onCreate = { creatingTrip = true; editingTripId = null; editingExpectedVersion = null; latestTripForEdit = null; editFormRevision++ },
                     onOpen = { selected = it.id; itineraryDayToOpen = null; section = "detail" },
                     onOpenItinerary = {
                         selected = it.id
@@ -285,7 +326,7 @@ fun TripsScreen(
                         itineraryNavigationRequestId++
                         section = "itinerary"
                     },
-                    onEdit = { editing = it },
+                    onEdit = { editingTripId = it.id; editingExpectedVersion = it.version; latestTripForEdit = null; creatingTrip = false; editFormRevision++ },
                     onDelete = { deleteCandidate = it },
                     showAllPlanning = showAllPlanning,
                     onToggleAllPlanning = { showAllPlanning = it },
@@ -305,7 +346,7 @@ fun TripsScreen(
                     itineraryDayToOpen,
                     itineraryNavigationRequestId,
                     onBack = { section = "detail" },
-                    onEditDates = { editing = current },
+                    onEditDates = { editingTripId = current.id; editingExpectedVersion = current.version; latestTripForEdit = null; creatingTrip = false; editFormRevision++ },
                 )
                 "catalog" -> CatalogScreen(current, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding), { section = "preparation" })
                 "information" -> TripInformationScreen(current, household.people, viewModel, Modifier.fillMaxSize().padding(padding))
@@ -316,7 +357,7 @@ fun TripsScreen(
                     viewModel = viewModel,
                     modifier = Modifier.fillMaxSize().padding(padding),
                     onBack = { selected = null },
-                    onEdit = { editing = current },
+                    onEdit = { editingTripId = current.id; editingExpectedVersion = current.version; latestTripForEdit = null; creatingTrip = false; editFormRevision++ },
                     onDelete = { deleteCandidate = current },
                     onPreparation = { section = "preparation" },
                     onPreparationItem = { item -> preparationItemToEdit = item.id; section = "preparation" },
@@ -1671,42 +1712,97 @@ private val preparationCatalog = listOf("Documentación personal" to listOf("DNI
 @Composable
 private fun TripEditorScreen(
     trip: TripItem,
+    formRevision: Int,
     people: List<com.majyd.casa.data.model.Person>,
     preferences: AppPreferences,
     viewModel: TripsViewModel,
     saving: Boolean,
     onBack: () -> Unit,
-    onSave: (String, String, String, String, String, Set<String>, String?, ByteArray?, Float, Float, Float) -> Unit,
+    onSave: (String, String, String, String, String, Set<String>, String?, String?, Float, Float, Float) -> Unit,
 ) {
-    var destination by rememberSaveable(trip.id) { mutableStateOf(trip.destination.ifBlank { trip.name }) }
-    var start by rememberSaveable(trip.id) { mutableStateOf(trip.startDate) }
-    var end by rememberSaveable(trip.id) { mutableStateOf(trip.endDate) }
-    var selectedIds by rememberSaveable(trip.id) { mutableStateOf(trip.participantIds.toList()) }
+    var destination by rememberSaveable(trip.id, formRevision) { mutableStateOf(trip.destination.ifBlank { trip.name }) }
+    var start by rememberSaveable(trip.id, formRevision) { mutableStateOf(trip.startDate) }
+    var end by rememberSaveable(trip.id, formRevision) { mutableStateOf(trip.endDate) }
+    var selectedIds by rememberSaveable(trip.id, formRevision) { mutableStateOf(trip.participantIds.toList()) }
     var coverId by rememberSaveable(trip.id) { mutableStateOf(trip.coverAttachmentId) }
-    var coverBytes by remember(trip.id) { mutableStateOf<ByteArray?>(null) }
-    var coverBitmap by remember(trip.id) { mutableStateOf<Bitmap?>(null) }
+    var pendingCoverDraftId by rememberSaveable(trip.id) { mutableStateOf<String?>(null) }
+    var cropSourceId by rememberSaveable(trip.id) { mutableStateOf<String?>(null) }
+    var cropSourceIsDraft by rememberSaveable(trip.id) { mutableStateOf(false) }
+    var cropDialogOpen by rememberSaveable(trip.id) { mutableStateOf(false) }
     var cropScale by rememberSaveable(trip.id) { mutableStateOf(trip.coverCropScale) }
     var cropOffsetX by rememberSaveable(trip.id) { mutableStateOf(trip.coverCropOffsetX) }
     var cropOffsetY by rememberSaveable(trip.id) { mutableStateOf(trip.coverCropOffsetY) }
     var cropSource by remember { mutableStateOf<Bitmap?>(null) }
-    var cropSourceUsesCurrentTransform by remember { mutableStateOf(false) }
+    var cropSourceUsesCurrentTransform by rememberSaveable(trip.id) { mutableStateOf(false) }
     var coverProcessing by remember { mutableStateOf(false) }
     var coverError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
+                if (uri != null && !coverProcessing && !saving) scope.launch {
             coverProcessing = true
             coverError = null
-            try { cropSource = decodeTripCover(context, uri); cropSourceUsesCurrentTransform = false }
-            catch (failure: Exception) { coverError = failure.message ?: "No se pudo procesar la fotografía." }
-            finally { coverProcessing = false }
+            var decoded: Bitmap? = null
+            var importedId: String? = null
+            try {
+                val selectedBitmap = decodeTripCover(context, uri)
+                decoded = selectedBitmap
+                val sourceId = viewModel.persistTripCoverDraft(encodeTripCoverSource(selectedBitmap))
+                importedId = sourceId
+                cropSourceId = sourceId
+                cropSourceIsDraft = true
+                cropSource = selectedBitmap
+                cropSourceUsesCurrentTransform = false
+                cropDialogOpen = true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                importedId?.let { withContext(kotlinx.coroutines.NonCancellable) { viewModel.discardTripCoverDraftNow(it) } }
+                decoded?.recycle()
+                throw cancelled
+            } catch (failure: Exception) {
+                importedId?.let { runCatching { viewModel.discardTripCoverDraftNow(it) } }
+                decoded?.recycle()
+                coverError = failure.message ?: "No se pudo procesar la fotografía."
+            } finally { coverProcessing = false }
         }
     }
-    DisposableEffect(coverBitmap) { onDispose { coverBitmap?.recycle() } }
+    LaunchedEffect(cropDialogOpen, cropSourceId) {
+        val sourceId = cropSourceId
+        if (cropDialogOpen && sourceId != null && cropSource == null) {
+            coverProcessing = true
+            try {
+                if (cropSourceIsDraft) viewModel.retainTripCoverDraft(sourceId)
+                val uri = (if (cropSourceIsDraft) viewModel.localTripCoverDraftUri(sourceId) else viewModel.localAttachmentUri(sourceId))
+                    ?: error("La fotografía guardada no está disponible.")
+                cropSource = decodeTripCover(context, uri)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                coverError = failure.message ?: "No se pudo recuperar el borrador de fotografía."
+                if (cropSourceIsDraft && sourceId != pendingCoverDraftId) viewModel.discardTripCoverDraft(sourceId)
+                cropDialogOpen = false
+                cropSourceId = null
+                cropSourceIsDraft = false
+            } finally { coverProcessing = false }
+        }
+    }
     val title = if (trip.id.isBlank()) "Nuevo viaje" else "Editar viaje"
-    fun requestBack() { if (!saving) onBack() }
+    fun cancelCrop() {
+        val candidateId = cropSourceId
+        cropDialogOpen = false
+        cropSourceId = null
+        cropSource = null
+        val wasDraft = cropSourceIsDraft
+        cropSourceIsDraft = false
+        cropSourceUsesCurrentTransform = false
+        if (wasDraft && candidateId != null && candidateId != pendingCoverDraftId) scope.launch { viewModel.discardTripCoverDraftNow(candidateId) }
+    }
+    fun requestBack() {
+        if (saving) return
+        if (cropDialogOpen) { cancelCrop(); return }
+        pendingCoverDraftId?.let(viewModel::discardTripCoverDraft)
+        onBack()
+    }
     BackHandler(enabled = !saving) { requestBack() }
 
     Scaffold(
@@ -1746,7 +1842,7 @@ private fun TripEditorScreen(
                             error = validation
                             if (validation == null && !saving) {
                                 val internalName = trip.name.ifBlank { destination.trim() }.let { if (trip.id.isBlank()) destination.trim() else it }
-                                onSave(internalName, destination.trim(), start?.toString().orEmpty(), end?.toString().orEmpty(), trip.notes, selectedIds.toSet(), coverId, coverBytes, cropScale, cropOffsetX, cropOffsetY)
+                                onSave(internalName, destination.trim(), start?.toString().orEmpty(), end?.toString().orEmpty(), trip.notes, selectedIds.toSet(), coverId, pendingCoverDraftId, cropScale, cropOffsetX, cropOffsetY)
                             }
                         },
                         enabled = destination.isNotBlank() && !saving && !coverProcessing,
@@ -1793,10 +1889,13 @@ private fun TripEditorScreen(
             item {
                 EditorCard(DomesticIcons.AttachImage, "Carátula del viaje", "Opcional") {
                     when {
-                        coverBytes != null && coverBitmap != null -> TripCoverPanorama(coverBitmap!!, cropScale, cropOffsetX, cropOffsetY, Modifier.fillMaxWidth().height(116.dp))
-                        coverId != null -> LocalTripCoverImage(coverId!!, viewModel, cropScale, cropOffsetX, cropOffsetY, Modifier.fillMaxWidth().height(116.dp))
+                        pendingCoverDraftId != null || coverId != null -> LocalTripCoverImage(
+                            requireNotNull(pendingCoverDraftId ?: coverId), viewModel, cropScale, cropOffsetX, cropOffsetY,
+                            Modifier.fillMaxWidth().height(116.dp), isDraft = pendingCoverDraftId != null,
+                        )
                         else -> Surface(
                             onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            enabled = !coverProcessing && !saving,
                             modifier = Modifier.fillMaxWidth().height(76.dp),
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.primary.copy(alpha = .08f),
@@ -1808,22 +1907,25 @@ private fun TripEditorScreen(
                             }
                         }
                     }
-                    if (coverId != null || coverBytes != null) {
+                    if (coverId != null || pendingCoverDraftId != null) {
                         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             TextButton(onClick = {
-                                if (coverBitmap != null) { cropSource = coverBitmap; cropSourceUsesCurrentTransform = true }
-                                else {
-                                    val uri = coverId?.let(viewModel::localAttachmentUri)
-                                    if (uri != null) scope.launch {
-                                        coverProcessing = true
-                                        try { cropSource = decodeTripCover(context, uri); cropSourceUsesCurrentTransform = true }
-                                        catch (failure: Exception) { coverError = failure.message ?: "No se pudo abrir la fotografía." }
-                                        finally { coverProcessing = false }
-                                    } else coverError = "La carátula no está disponible en este dispositivo."
-                                }
-                            }, enabled = !coverProcessing) { DomesticIcon(DomesticIcons.Edit, "Ajustar encuadre"); Text("Ajustar", Modifier.padding(start = 4.dp)) }
-                            TextButton(onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !coverProcessing) { DomesticIcon(DomesticIcons.AttachImage, "Cambiar fotografía"); Text("Cambiar", Modifier.padding(start = 4.dp)) }
-                            TextButton(onClick = { coverId = null; coverBytes = null; coverBitmap = null; cropScale = 1f; cropOffsetX = 0f; cropOffsetY = 0f; coverError = null }) { DomesticIcon(DomesticIcons.Delete, "Quitar fotografía", tint = MaterialTheme.colorScheme.error) }
+                                cropSourceId = pendingCoverDraftId ?: coverId
+                                cropSourceIsDraft = pendingCoverDraftId != null
+                                cropSourceUsesCurrentTransform = true
+                                cropSource = null
+                                cropDialogOpen = true
+                            }, enabled = !coverProcessing && !saving) { DomesticIcon(DomesticIcons.Edit, "Ajustar encuadre"); Text("Ajustar", Modifier.padding(start = 4.dp)) }
+                            TextButton(onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !coverProcessing && !saving) { DomesticIcon(DomesticIcons.AttachImage, "Cambiar fotografía"); Text("Cambiar", Modifier.padding(start = 4.dp)) }
+                            TextButton(onClick = {
+                                pendingCoverDraftId?.let(viewModel::discardTripCoverDraft)
+                                coverId = null
+                                pendingCoverDraftId = null
+                                cropScale = 1f
+                                cropOffsetX = 0f
+                                cropOffsetY = 0f
+                                coverError = null
+                            }, enabled = !coverProcessing && !saving) { DomesticIcon(DomesticIcons.Delete, "Quitar fotografía", tint = MaterialTheme.colorScheme.error); Text("Quitar", Modifier.padding(start = 4.dp)) }
                         }
                     }
                     Text("La carátula se guarda solo en este dispositivo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1865,22 +1967,28 @@ private fun TripEditorScreen(
         }
     }
     cropSource?.let { source ->
-        TripCoverCropDialog(
+        if (cropDialogOpen) TripCoverCropDialog(
+            sessionKey = cropSourceId.orEmpty(),
             bitmap = source,
             initialScale = if (cropSourceUsesCurrentTransform) cropScale else 1f,
             initialOffsetX = if (cropSourceUsesCurrentTransform) cropOffsetX else 0f,
             initialOffsetY = if (cropSourceUsesCurrentTransform) cropOffsetY else 0f,
             onAccept = { draft ->
-                coverBitmap = draft.bitmap
-                coverBytes = draft.bytes
-                coverId = null
+                val acceptedId = requireNotNull(cropSourceId)
+                val previousPendingId = pendingCoverDraftId
+                if (cropSourceIsDraft) pendingCoverDraftId = acceptedId
                 cropScale = draft.scale
                 cropOffsetX = draft.offsetX
                 cropOffsetY = draft.offsetY
                 coverError = null
                 cropSource = null
+                cropSourceId = null
+                cropSourceIsDraft = false
+                cropDialogOpen = false
+                cropSourceUsesCurrentTransform = false
+                if (previousPendingId != null && previousPendingId != acceptedId) viewModel.discardTripCoverDraftNow(previousPendingId)
             },
-            onDismiss = { if (source !== coverBitmap) source.recycle(); cropSource = null; cropSourceUsesCurrentTransform = false },
+            onDismiss = ::cancelCrop,
         )
     }
 }
@@ -1894,31 +2002,67 @@ internal fun LocalTripCoverImage(
     offsetY: Float,
     modifier: Modifier,
     fallbackRes: Int? = null,
+    isDraft: Boolean = false,
 ) {
     val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(null, id) {
-        value = withContext(Dispatchers.IO) {
-            if (!viewModel.verifyLocalAttachment(id)) null
-            else viewModel.localAttachmentUri(id)?.let { uri -> runCatching { decodeTripCover(context, uri) }.getOrNull() }
+    BoxWithConstraints(modifier) {
+        val targetWidth = maxOf(
+            if (constraints.hasBoundedWidth) constraints.maxWidth else 0,
+            if (constraints.hasBoundedHeight) (constraints.maxHeight.toLong() * 3L).coerceAtMost(TripCoverBitmapCache.MAX_RENDER_SIDE.toLong()).toInt() else 0,
+        ).coerceIn(128, TripCoverBitmapCache.MAX_RENDER_SIDE)
+        val state by produceState<CoverRenderState>(CoverRenderState.Loading, id, scale, offsetX, offsetY, targetWidth) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    val uri = (if (isDraft) viewModel.localTripCoverDraftUri(id) else viewModel.localAttachmentUri(id)) ?: return@withContext CoverRenderState.Missing
+                    if (isDraft) viewModel.retainTripCoverDraft(id)
+                    if (!isDraft && !viewModel.verifyLocalAttachment(id)) {
+                        val fileExists = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false }.getOrDefault(false)
+                        return@withContext if (fileExists) CoverRenderState.Damaged else CoverRenderState.Missing
+                    }
+                    CoverRenderState.Ready(TripCoverBitmapCache.load(context, uri, id, scale, offsetX, offsetY, targetWidth))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: SecurityException) {
+                    CoverRenderState.Failed
+                } catch (_: Exception) {
+                    CoverRenderState.Failed
+                }
+            }
         }
-    }
-    DisposableEffect(bitmap) { onDispose { bitmap?.recycle() } }
-    if (bitmap == null) {
-        if (fallbackRes != null) Image(painterResource(fallbackRes), "Carátula del viaje no disponible; se muestra la ilustración del tema", modifier, contentScale = ContentScale.Crop)
-        else Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Text("Carátula no disponible", style = MaterialTheme.typography.bodySmall) }
-    } else {
-        TripCoverPanorama(requireNotNull(bitmap), scale, offsetX, offsetY, modifier)
+        when (val imageState = state) {
+            is CoverRenderState.Ready -> TripCoverPanorama(imageState.bitmap, Modifier.fillMaxSize())
+            CoverRenderState.Loading -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
+            CoverRenderState.Missing -> CoverUnavailable("Carátula no disponible", fallbackRes)
+            CoverRenderState.Damaged -> CoverUnavailable("Carátula dañada", fallbackRes)
+            CoverRenderState.Failed -> CoverUnavailable("No se pudo cargar la carátula", fallbackRes)
+        }
     }
 }
 
 @Composable
-private fun TripCoverPanorama(bitmap: Bitmap, scale: Float, offsetX: Float, offsetY: Float, modifier: Modifier) {
+private fun CoverUnavailable(message: String, fallbackRes: Int?) {
+    if (fallbackRes != null) Image(painterResource(fallbackRes), message, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        Text(message, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+    }
+}
+
+private sealed interface CoverRenderState {
+    data object Loading : CoverRenderState
+    data class Ready(val bitmap: Bitmap) : CoverRenderState
+    data object Missing : CoverRenderState
+    data object Damaged : CoverRenderState
+    data object Failed : CoverRenderState
+}
+
+@Composable
+private fun TripCoverPanorama(bitmap: Bitmap, modifier: Modifier) {
     Canvas(modifier.clip(RoundedCornerShape(14.dp))) {
         val base = maxOf(size.width / bitmap.width, size.height / bitmap.height)
-        val drawWidth = bitmap.width * base * scale.coerceIn(1f, 4f)
-        val drawHeight = bitmap.height * base * scale.coerceIn(1f, 4f)
-        val left = ((size.width - drawWidth) / 2f + offsetX * size.width).coerceIn(size.width - drawWidth, 0f)
-        val top = ((size.height - drawHeight) / 2f + offsetY * size.height).coerceIn(size.height - drawHeight, 0f)
+        val drawWidth = bitmap.width * base
+        val drawHeight = bitmap.height * base
+        val left = (size.width - drawWidth) / 2f
+        val top = (size.height - drawHeight) / 2f
         drawContext.canvas.nativeCanvas.drawBitmap(bitmap, null, RectF(left, top, left + drawWidth, top + drawHeight), Paint(Paint.FILTER_BITMAP_FLAG))
     }
 }

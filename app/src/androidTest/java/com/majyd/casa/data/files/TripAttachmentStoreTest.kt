@@ -9,6 +9,8 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +19,50 @@ import org.junit.runner.RunWith
 class TripAttachmentStoreTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val store = TripAttachmentStore(context)
+
+    @Test
+    fun coverDraftSurvivesTemporarySweepWhileRetainedAndCanBeImportedThenRemoved() = runBlocking {
+        val source = createJpeg()
+        val bytes = source.readBytes()
+        val id = store.writeCoverDraft(bytes)
+        try {
+            assertArrayEquals(bytes, store.readCoverDraft(id))
+            assertNotNull(store.coverDraftUri(id))
+            store.retainCoverDraft(id)
+            store.removeStaleTemporaryFiles(minimumAgeMs = 0)
+            assertTrue(store.readCoverDraft(id).isNotEmpty())
+        } finally {
+            store.deleteCoverDraft(id)
+            source.delete()
+        }
+    }
+
+    @Test
+    fun coverDraftCanBeDeletedAfterEditorCancel() = runBlocking {
+        val source = createJpeg()
+        val id = store.writeCoverDraft(source.readBytes())
+        try {
+            assertTrue(store.readCoverDraft(id).isNotEmpty())
+            store.deleteCoverDraft(id)
+            assertFalse(runCatching { store.readCoverDraft(id) }.isSuccess)
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun coverDraftIsRecoverableFromANewStoreInstanceAfterScreenRecreation() = runBlocking {
+        val source = createJpeg()
+        val id = store.writeCoverDraft(source.readBytes())
+        try {
+            val recreatedStore = TripAttachmentStore(context)
+            assertArrayEquals(source.readBytes(), recreatedStore.readCoverDraft(id))
+            assertNotNull(recreatedStore.coverDraftUri(id))
+        } finally {
+            store.deleteCoverDraft(id)
+            source.delete()
+        }
+    }
 
     @Test
     fun validImageIsPublishedAsStablePrivateIdentityAndPassesSha256() = runBlocking {
@@ -64,6 +110,14 @@ class TripAttachmentStoreTest {
         val file = File(context.cacheDir, "attachment-${System.nanoTime()}.png")
         val bitmap = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
         try { FileOutputStream(file).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) } }
+        finally { bitmap.recycle() }
+        return file
+    }
+
+    private fun createJpeg(): File {
+        val file = File(context.cacheDir, "cover-draft-${System.nanoTime()}.jpg")
+        val bitmap = Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888)
+        try { FileOutputStream(file).use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) } }
         finally { bitmap.recycle() }
         return file
     }

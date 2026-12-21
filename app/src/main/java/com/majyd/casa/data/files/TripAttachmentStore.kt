@@ -10,6 +10,7 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,48 @@ class TripAttachmentStore @Inject constructor(
 ) {
     private val directory: File get() = File(context.filesDir, DIRECTORY_NAME)
     private val verifiedFiles = mutableMapOf<String, VerificationStamp>()
+    private val activeDraftIds = ConcurrentHashMap.newKeySet<String>()
+
+    suspend fun writeCoverDraft(bytes: ByteArray): String = withContext(Dispatchers.IO) {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_COVER_BYTES) { "La fotografía optimizada está vacía o supera el límite permitido." }
+        check(directory.exists() || directory.mkdirs()) { "No se pudo preparar el almacenamiento privado." }
+        val id = UUID.randomUUID().toString()
+        val temporary = File(directory, "$id.part")
+        val destination = File(directory, "$id.draft")
+        try {
+            FileOutputStream(temporary).use { output -> output.write(bytes); output.fd.sync() }
+            validateContent(temporary, "image/jpeg")
+            check(temporary.renameTo(destination)) { "No se pudo conservar el borrador de fotografía." }
+            activeDraftIds.add(id)
+            id
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            temporary.delete(); destination.delete(); throw cancelled
+        } catch (error: Exception) {
+            temporary.delete(); destination.delete(); throw error
+        }
+    }
+
+    suspend fun readCoverDraft(id: String): ByteArray = withContext(Dispatchers.IO) {
+        val file = resolveDraft(id)
+        require(file.isFile && file.length() in 1..MAX_COVER_BYTES.toLong()) { "El borrador de fotografía ya no está disponible." }
+        file.readBytes()
+    }
+
+    fun coverDraftUri(id: String) = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", resolveDraft(id))
+
+    fun retainCoverDraft(id: String) {
+        resolveDraft(id)
+        activeDraftIds.add(id)
+    }
+
+    suspend fun deleteCoverDraft(id: String) = withContext(Dispatchers.IO) {
+        try {
+            val file = resolveDraft(id)
+            if (file.exists()) check(file.delete()) { "No se pudo limpiar el borrador local." }
+        } finally {
+            activeDraftIds.remove(id)
+        }
+    }
 
     suspend fun importUri(uri: Uri, displayName: String, mimeType: String): StoredTripAttachment = withContext(Dispatchers.IO) {
         val normalizedMime = mimeType.lowercase().substringBefore(';').trim()
@@ -107,6 +150,11 @@ class TripAttachmentStore @Inject constructor(
         return file.isFile && file.length() == byteSize
     }
 
+    fun exists(localReference: String): Boolean {
+        val file = runCatching { resolve(localReference) }.getOrNull() ?: return false
+        return file.isFile
+    }
+
     suspend fun verifyIntegrity(localReference: String, byteSize: Long, expectedSha256: String): Boolean = withContext(Dispatchers.IO) {
         val file = runCatching { resolve(localReference) }.getOrNull() ?: return@withContext false
         if (!file.isFile || file.length() != byteSize || expectedSha256.length != 64) return@withContext false
@@ -140,9 +188,22 @@ class TripAttachmentStore @Inject constructor(
 
     suspend fun removeStaleTemporaryFiles(maximum: Int = 4, minimumAgeMs: Long = STALE_FILE_AGE_MS) = withContext(Dispatchers.IO) {
         val cutoff = System.currentTimeMillis() - minimumAgeMs
-        directory.listFiles()?.asSequence()?.filter { it.isFile && it.name.endsWith(".part") && it.lastModified() < cutoff }?.take(maximum)?.forEach { file ->
+        directory.listFiles()?.asSequence()?.filter { file ->
+            val draftId = file.name.removeSuffix(".draft")
+            file.isFile && file.lastModified() < cutoff && (
+                file.name.endsWith(".part") || (file.name.endsWith(".draft") && UUID_PATTERN.matches(draftId) && draftId !in activeDraftIds)
+            )
+        }?.take(maximum)?.forEach { file ->
             if (runCatching { file.canonicalFile.parentFile == directory.canonicalFile }.getOrDefault(false)) file.delete()
         }
+    }
+
+    private fun resolveDraft(id: String): File {
+        require(id.matches(UUID_PATTERN)) { "La referencia del borrador no es válida." }
+        val base = directory.canonicalFile
+        val file = File(base, "$id.draft").canonicalFile
+        check(file.parentFile == base) { "La referencia no pertenece al almacenamiento privado de viajes." }
+        return file
     }
 
     private fun resolve(reference: String): File {

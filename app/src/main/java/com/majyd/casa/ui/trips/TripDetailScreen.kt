@@ -994,12 +994,16 @@ private fun TripServiceDetails(service: TripServiceItem, people: List<Person>, v
                 currentDocuments.forEach { document ->
                     ServiceDocumentRow(document, onOpen = {
                         if (!document.availableLocal) return@ServiceDocumentRow
-                        try {
-                            viewModel.openServiceDocument(document) { contentUri ->
+                        viewModel.openServiceDocument(document) { contentUri ->
+                            try {
                                 context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(contentUri, document.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "No hay una aplicación compatible con este archivo.", Toast.LENGTH_SHORT).show()
+                            } catch (_: SecurityException) {
+                                Toast.makeText(context, "Android ha denegado el acceso al archivo.", Toast.LENGTH_SHORT).show()
+                            } catch (_: IllegalArgumentException) {
+                                Toast.makeText(context, "La referencia local del archivo no es válida.", Toast.LENGTH_SHORT).show()
                             }
-                        } catch (_: ActivityNotFoundException) {
-                            Toast.makeText(context, "No hay una aplicación compatible con este archivo.", Toast.LENGTH_SHORT).show()
                         }
                     }, onDelete = { viewModel.deleteServiceDocument(document.id) })
                 }

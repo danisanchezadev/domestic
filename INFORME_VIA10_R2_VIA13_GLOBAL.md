@@ -36,3 +36,9 @@ La consolidación global NO está conseguida. Permanecen fases parciales y la tr
 - `assembleDebug`, `assembleDebugAndroidTest`, `verifyIconography`, `verifyStringEncoding` y `git diff --check` pasaron; 103 tests unitarios pasaron sin fallo.
 - AVDs `Medium_Phone_API_36.0` y `Medium_Tablet` no arrancan por `snapshot.lock.lock (error: 5)`; ADB no lista dispositivos. No se alteraron locks ni datos. Tests instrumentados y revisión visual siguen pendientes por este bloqueo de entorno.
 - La carátula no se transmite y los backups existentes no copian adjuntos privados. No se considera ARC02/VIA07-R5 cerrada por falta de prueba de runtime/visual, pero la falta de ARC03 no bloquea la implementación local.
+
+## Corrección de estado de validación (2026-12-21)
+
+El bloqueo de AVD anterior dejó de ser vigente: `Medium_Phone_API_36.0` se inició y conectó mediante ADB (API 36, `/data` 16 GB total/14 GB libre). La suite global posterior terminó 110 pruebas instrumentadas, 2 omitidas al requerir un peer E2E real y 0 fallos; además pasaron `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest`, `verifyIconography`, `verifyStringEncoding` y `lintDebug`. La APK se instaló y arrancó, sin fatal/ANR observado.
+
+Esta evidencia actualiza únicamente ARC02/VIA07-R6; no cambia el estado independiente de las fases VIA10/VIA13 ni elimina la limitación existente de transferencia binaria. Los recorridos manuales de ciclo de vida de carátula y la inspección visual real de las capturas siguen pendientes; consultar `INFORME_ARC02_R1_VIA07_R6.md` para el desglose. La consolidación global continúa parcial.

@@ -110,6 +110,46 @@ class RoomTripRepository @Inject constructor(
         }
     }
 
+    override suspend fun openServiceDocument(documentId: String): TripRepository.ServiceDocumentOpenResult {
+        fun failure(reason: TripRepository.ServiceDocumentOpenResult.Reason) =
+            TripRepository.ServiceDocumentOpenResult.Failed(reason)
+        return try {
+            val device = deviceManager.ensureDevice()
+            val document = dao.getServiceDocument(documentId)
+                ?: return failure(TripRepository.ServiceDocumentOpenResult.Reason.NOT_FOUND)
+            if (document.deleted) return failure(TripRepository.ServiceDocumentOpenResult.Reason.NOT_FOUND)
+            val service = dao.getService(document.serviceId)
+            val trip = dao.getActiveTripForHousehold(document.tripId, device.householdId)
+            if (service == null || service.deleted || service.tripId != document.tripId || trip == null) {
+                return failure(TripRepository.ServiceDocumentOpenResult.Reason.NOT_AUTHORIZED)
+            }
+            val attachment = dao.getAttachment(document.attachmentId)
+                ?: return failure(TripRepository.ServiceDocumentOpenResult.Reason.MISSING)
+            if (attachment.householdId != device.householdId || attachment.deleted) {
+                return failure(TripRepository.ServiceDocumentOpenResult.Reason.NOT_AUTHORIZED)
+            }
+            if (document.localPath != attachment.localReference || document.byteSize != attachment.byteSize ||
+                !document.sha256.equals(attachment.sha256, ignoreCase = true) || document.mimeType != attachment.mimeType
+            ) return failure(TripRepository.ServiceDocumentOpenResult.Reason.INVALID_REFERENCE)
+            if (!attachmentStore.exists(attachment.localReference)) return failure(TripRepository.ServiceDocumentOpenResult.Reason.MISSING)
+            if (!attachmentStore.verifyIntegrity(attachment.localReference, attachment.byteSize, attachment.sha256)) {
+                return failure(TripRepository.ServiceDocumentOpenResult.Reason.DAMAGED)
+            }
+            val uri = attachmentStore.contentUri(attachment.localReference)
+            TripRepository.ServiceDocumentOpenResult.Ready(uri)
+        } catch (_: SecurityException) {
+            failure(TripRepository.ServiceDocumentOpenResult.Reason.NOT_AUTHORIZED)
+        } catch (_: IllegalArgumentException) {
+            failure(TripRepository.ServiceDocumentOpenResult.Reason.INVALID_REFERENCE)
+        } catch (_: java.io.IOException) {
+            failure(TripRepository.ServiceDocumentOpenResult.Reason.READ_ERROR)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failure(TripRepository.ServiceDocumentOpenResult.Reason.READ_ERROR)
+        }
+    }
+
     override suspend fun importTripCover(bytes: ByteArray): String {
         val stored = attachmentStore.importImageBytes(bytes)
         try {
@@ -124,6 +164,12 @@ class RoomTripRepository @Inject constructor(
             throw error
         }
     }
+
+    override suspend fun persistTripCoverDraft(bytes: ByteArray): String = attachmentStore.writeCoverDraft(bytes)
+    override fun localTripCoverDraftUri(id: String): Uri? = runCatching { attachmentStore.coverDraftUri(id) }.getOrNull()
+    override fun retainTripCoverDraft(id: String) { attachmentStore.retainCoverDraft(id) }
+    override suspend fun discardTripCoverDraft(id: String) = attachmentStore.deleteCoverDraft(id)
+    override suspend fun importTripCoverDraft(id: String): String = importTripCover(attachmentStore.readCoverDraft(id))
 
     override suspend fun discardTripCover(id: String) {
         database.withTransaction {
@@ -246,6 +292,11 @@ class RoomTripRepository @Inject constructor(
         entity.toModel()
     }
 
+    override suspend fun getTripForEdit(id: String): TripItem? {
+        val device = deviceManager.ensureDevice()
+        return dao.getTripForHousehold(id, device.householdId)?.takeUnless { it.deleted }?.toModel()
+    }
+
     override suspend fun saveTripWithCover(id: String?, expectedVersion: Long?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String, coverAttachmentId: String?, cropScale: Float, cropOffsetX: Float, cropOffsetY: Float): TripItem? {
         if (cropScale !in 1f..4f || cropOffsetX !in -1f..1f || cropOffsetY !in -1f..1f) return null
         val device = deviceManager.ensureDevice()
@@ -257,7 +308,7 @@ class RoomTripRepository @Inject constructor(
         val saved = database.withTransaction {
             if (name.isBlank() || destination.isBlank() || !TripDateRules.isValidInterval(startDate, endDate)) return@withTransaction null
             val current = id?.let { dao.getTripForHousehold(it, device.householdId) }
-            if (id != null && (current == null || current.deleted || (expectedVersion != null && current.version != expectedVersion))) return@withTransaction null
+            if (id != null && (current == null || current.deleted || expectedVersion == null || current.version != expectedVersion)) return@withTransaction null
             val attachment = coverAttachmentId?.let { dao.getAttachment(it) }
             if (coverAttachmentId != null && (attachment == null || attachment.householdId != device.householdId || attachment.deleted)) return@withTransaction null
             val now = System.currentTimeMillis()

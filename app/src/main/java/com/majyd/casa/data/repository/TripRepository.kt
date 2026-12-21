@@ -15,6 +15,11 @@ import com.majyd.casa.data.model.TripActivitySaveResult
 import kotlinx.coroutines.flow.Flow
 
 interface TripRepository {
+    sealed interface ServiceDocumentOpenResult {
+        data class Ready(val uri: Uri) : ServiceDocumentOpenResult
+        data class Failed(val reason: Reason) : ServiceDocumentOpenResult
+        enum class Reason { NOT_FOUND, NOT_AUTHORIZED, MISSING, DAMAGED, INVALID_REFERENCE, READ_ERROR }
+    }
     fun observeTrips(): Flow<List<TripItem>>
     fun observePreparation(tripId: String): Flow<List<TripPreparationItem>>
     fun observeLuggage(tripId: String): Flow<List<TripLuggageItem>>
@@ -23,13 +28,20 @@ interface TripRepository {
     fun observeServices(tripId: String): Flow<List<TripServiceItem>>
     fun observeServiceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>>
     suspend fun addServiceDocument(serviceId: String, uri: Uri, displayName: String, mimeType: String): TripServiceDocumentItem?
+    suspend fun openServiceDocument(documentId: String): ServiceDocumentOpenResult = ServiceDocumentOpenResult.Failed(ServiceDocumentOpenResult.Reason.NOT_FOUND)
     suspend fun importTripCover(bytes: ByteArray): String = error("El repositorio no admite carátulas de viaje.")
     suspend fun discardTripCover(id: String) = Unit
+    suspend fun persistTripCoverDraft(bytes: ByteArray): String = error("El repositorio no admite borradores de carátula.")
+    fun localTripCoverDraftUri(id: String): Uri? = null
+    fun retainTripCoverDraft(id: String) = Unit
+    suspend fun discardTripCoverDraft(id: String) = Unit
+    suspend fun importTripCoverDraft(id: String): String = error("El repositorio no admite borradores de carátula.")
     fun localAttachmentUri(id: String): Uri? = null
     suspend fun verifyLocalAttachment(id: String, byteSize: Long, sha256: String): Boolean = false
     suspend fun verifyLocalAttachment(id: String): Boolean = false
     suspend fun deleteServiceDocument(id: String): Boolean
     suspend fun saveTrip(id: String?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String): TripItem?
+    suspend fun getTripForEdit(id: String): TripItem? = null
     suspend fun saveTripWithCover(id: String?, expectedVersion: Long?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String, coverAttachmentId: String?, cropScale: Float, cropOffsetX: Float, cropOffsetY: Float): TripItem? = saveTrip(id, name, destination, startDate, endDate, participantIds, notes)
     suspend fun deleteTrip(id: String)
     suspend fun savePreparation(

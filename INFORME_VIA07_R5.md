@@ -21,3 +21,12 @@ Estado: PARCIAL. La implementación local compila y pasa pruebas unitarias gener
 - Las nuevas regresiones instrumentadas se compilaron pero no se ejecutaron. Se localizaron `Medium_Phone_API_36.0` y `Medium_Tablet`; ambos fallaron antes de registrar un dispositivo en ADB con `snapshot.lock.lock (error: 5)`. No se tocaron los archivos lock/datos. No se generaron capturas ni se hizo revisión visual real.
 - Los recorridos de alta, cambio, cancelación, persistencia tras reinicio, eliminación de la foto original y preferencias siguen pendientes de ejecución real.
 - La prueba de rotación/recreación no está verificada; el editor conserva identificador y encuadre, pero un borrador de bytes todavía no comprometido puede perderse durante recreación.
+
+## Actualización VIA07-R6 (2026-12-21)
+
+Se corrige el riesgo descrito arriba: el contenido pendiente ahora vive en un archivo temporal privado identificado por ID; el estado guardado conserva solo referencias y transformaciones pequeñas. La foto previamente persistida permanece hasta confirmar la nueva escritura. La validación no depende ya del AVD que antes fallaba: `Medium_Phone_API_36.0` operó en ADB con 14 GB disponibles.
+
+- El render 3:1 se comparte entre formulario, tarjetas y ficha; las miniaturas derivan del encuadre aceptado con tamaño solicitado y caché LRU limitada. Regresión instrumentada para fuente vertical, horizontal y cuadrada; salida constante 3:1.
+- Se añadieron controles accesibles para zoom, desplazamiento y restablecimiento. La prueba instrumentada verifica nombres, acciones y límites táctiles de 48 dp; también verifica que las acciones respetan el mínimo de zoom.
+- La suite final `connectedDebugAndroidTest` acabó con 110 pruebas, 2 omitidas por necesitar peer real y 0 fallos. Las aserciones de editor se ejecutaron en verde/morado/ultramar, claro/oscuro; no se inspeccionaron manualmente las capturas.
+- Queda sin recorrido manual en el dispositivo la recreación de la pantalla durante la selección, el flujo completo de cambiar/cancelar/quitar, la persistencia tras reiniciar y la inspección visual real de las seis variantes. Por esta razón VIA07-R6 queda PARCIAL aunque el AVD, compilación y suite instrumentada funcionen.

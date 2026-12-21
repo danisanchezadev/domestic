@@ -34,3 +34,17 @@ Estado: PARCIAL. El código y APKs compilan y la suite unitaria pasa; migración
 ## Cierre pendiente
 
 La parte local está implementada, pero ARC02 no se declara conseguida mientras no se ejecute en dispositivo/AVD al menos el test instrumentado de migración y almacén. La funcionalidad de carátulas tampoco tiene revisión visual real. Es un bloqueo del entorno AVD, independiente de ARC03.
+
+## Actualización ARC02-R1 + VIA07-R6 (2026-12-21)
+
+La conclusión anterior describe el estado de una ejecución anterior y queda sustituida en cuanto a disponibilidad del AVD. `Medium_Phone_API_36.0` arrancó y quedó autorizado en ADB; `/data` informó 16 GB totales y 14 GB disponibles. No se usó wipe ni se modificaron datos de un dispositivo físico.
+
+- CAR01: el borrador se guarda como archivo privado temporal en el almacén ARC02 y se restaura por ID/URI; el bitmap y los bytes no se colocan en estado guardado. Se conserva el adjunto anterior hasta confirmar el guardado y se elimina el borrador ante cancelación/cambio. Tests instrumentados verifican lectura, retención frente a barrido y borrado tras cancelar. No se ejecutó manualmente rotación/muerte de proceso durante el selector.
+- CAR02/CAR03: formulario, listado y ficha consumen render panorámico derivado con clave por adjunto/encuadre/ancho, caché LRU limitada a 24 MiB e invalidación por cambios. La regresión instrumentada renderiza fuentes vertical, horizontal y cuadrada a 600×200. No se recodifica la fuente con cada encuadre.
+- CAR04/CAR05: estados de carga/disponible/ausente/dañado tratados en la imagen local; controles de ampliar, reducir, mover y restablecer usan `DomesticIcon`. La prueba en AVD verifica descripciones, acciones y el área táctil efectiva de 48 dp; «Quitar» conserva etiqueta textual.
+- ARC02.07: la importación final no asociada se compensa en rechazo, error y cancelación; solo se conserva tras confirmar Room. La limpieza de borradores y adjuntos se mantiene idempotente y evita retirar una asociación vigente.
+- ARC02.08/edición obsoleta: abrir un documento vuelve a validar asociación activa, hogar/servicio y archivo/hash en repositorio antes de entregar URI. La interfaz captura los fallos de `startActivity`; una prueba verifica apertura validada y rechazo al retirar el servicio. Las ediciones existentes sin versión esperada se rechazan; hay regresión para create/edit versionado y rechazo sin versión.
+- Verificación final: `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest`, `verifyIconography`, `verifyStringEncoding`, `lintDebug` y `connectedDebugAndroidTest` finalizaron correctamente. La ejecución conectada terminó 110 pruebas, 2 omitidas (E2E con peer real), 0 fallos. APK debug instalada y lanzada en el AVD; PID observado y sin fatal/ANR en la ventana revisada.
+- Alcance no verificado manualmente: no se recorrió en UI real toda la secuencia selector → recreación → guardar/cancelar/cambiar/quitar → reinicio; las seis combinaciones de tema/brillo se comprobaron con aserciones de UI, pero no se revisaron capturas visualmente. La migración instrumentada sí quedó incluida en la suite global. Por ello, cierre global: PARCIAL, no «conseguido» visual/end-to-end.
+
+Antipatrones relevantes revisados: F02/F07/F09 (acciones y estados/error/borrador), A03 (área táctil), D02/D24 (compensación y publicación segura), P01/P18/P24 (IO, bitmaps y caché), S15/S16/S20/S21 (acceso y archivos), T01/T07/T08 (prueba de comportamiento, causa y evidencia visual).
