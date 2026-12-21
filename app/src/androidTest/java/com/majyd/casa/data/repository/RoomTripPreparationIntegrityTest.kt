@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.TripEntity
+import com.majyd.casa.data.files.TripAttachmentStore
 import com.majyd.casa.data.model.DeviceIdentity
 import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripCatalogStates
@@ -47,7 +48,7 @@ class RoomTripPreparationIntegrityTest {
     fun setUp() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         database = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
-        repository = RoomTripRepository(database, database.tripDao(), deviceManager, RoomSyncOperationRepository(database.syncOperationDao(), SyncChangeNotifier()))
+        repository = RoomTripRepository(database, database.tripDao(), deviceManager, RoomSyncOperationRepository(database.syncOperationDao(), SyncChangeNotifier()), TripAttachmentStore(context))
         database.tripDao().upsertTrip(TripEntity("trip-integrity", HOUSEHOLD, "Viaje", "Destino", 20_000, 20_002, "[\"person-1\"]", null, "", false, 1, 1, 1, "device-local"))
     }
 
@@ -238,7 +239,7 @@ class RoomTripPreparationIntegrityTest {
     fun serviceSavePreservesTypedFieldsAndRejectsStaleEdits() = runBlocking {
         val draft = TripServiceItem("", TRIP_ID, TripServiceType.HOTEL, "Hotel de prueba", provider = "Proveedor", confirmationCode = "ABC123", location = "Calle 1", currencyCode = "EUR", totalAmountMinor = 12550, paidAmountMinor = 5000)
         assertEquals(TripServiceSaveResult.SAVED, repository.saveService(null, draft))
-        val saved = database.tripDao().observeServices(TRIP_ID).first().single()
+        val saved = database.tripDao().observeServices(TRIP_ID).first().single().service
         assertEquals("Hotel de prueba", saved.title)
         assertEquals("ABC123", saved.confirmationCode)
         assertEquals(12550L, saved.totalAmountMinor)
@@ -246,6 +247,24 @@ class RoomTripPreparationIntegrityTest {
         database.tripDao().upsertService(saved.copy(title = "Hotel actualizado", version = saved.version + 1))
         assertEquals(TripServiceSaveResult.STALE, repository.saveService(editable, editable.copy(title = "Edición antigua")))
         assertEquals("Hotel actualizado", database.tripDao().getService(saved.id)?.title)
+    }
+
+    @Test
+    fun deletingTripAlsoTombstonesItsServices() = runBlocking {
+        val service = TripServiceItem("", TRIP_ID, TripServiceType.HOTEL, "Alojamiento")
+        assertEquals(TripServiceSaveResult.SAVED, repository.saveService(null, service))
+        val serviceId = database.tripDao().observeServices(TRIP_ID).first().single().service.id
+
+        repository.deleteTrip(TRIP_ID)
+
+        assertTrue(database.tripDao().getTrip(TRIP_ID)?.deleted == true)
+        assertTrue(database.tripDao().getService(serviceId)?.deleted == true)
+    }
+
+    @Test
+    fun serviceRejectsUnknownCurrency() = runBlocking {
+        val invalid = TripServiceItem("", TRIP_ID, TripServiceType.HOTEL, "Alojamiento", currencyCode = "ZZZ")
+        assertEquals(TripServiceSaveResult.INVALID, repository.saveService(null, invalid))
     }
 
     companion object {

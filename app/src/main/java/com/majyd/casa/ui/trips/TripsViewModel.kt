@@ -1,5 +1,6 @@
 package com.majyd.casa.ui.trips
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.majyd.casa.data.model.HouseholdState
@@ -13,6 +14,8 @@ import com.majyd.casa.data.model.TripPreparationRules
 import com.majyd.casa.data.model.TripCatalogDecisionItem
 import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.model.TripServiceSaveResult
+import com.majyd.casa.data.model.TripServiceDocumentItem
+import com.majyd.casa.data.model.TripActivitySaveResult
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.repository.TripRepository
 import com.majyd.casa.data.repository.SettingsRepository
@@ -61,12 +64,21 @@ class TripsViewModel @Inject constructor(
     val savingPreparation: StateFlow<Boolean> = _savingPreparation
     private val savePreparationMutex = Mutex()
     private val saveLuggageMutex = Mutex()
+    private val saveActivityMutex = Mutex()
+    private val _savingActivity = MutableStateFlow(false)
+    val savingActivity: StateFlow<Boolean> = _savingActivity
 
     fun preparation(id: String): Flow<List<TripPreparationItem>> = repository.observePreparation(id).recoverObservation()
     fun luggage(id: String): Flow<List<TripLuggageItem>> = repository.observeLuggage(id).recoverObservation()
     fun activities(id: String): Flow<List<TripActivityItem>> = repository.observeActivities(id).recoverObservation()
     fun catalogDecisions(id: String): Flow<List<TripCatalogDecisionItem>> = repository.observeCatalogDecisions(id).recoverObservation()
     fun services(id: String): Flow<List<TripServiceItem>> = repository.observeServices(id).recoverObservation()
+    fun serviceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>> = repository.observeServiceDocuments(serviceId).recoverObservation()
+    fun addServiceDocument(serviceId: String, uri: Uri, displayName: String, mimeType: String, onAdded: () -> Unit) = operation {
+        if (repository.addServiceDocument(serviceId, uri, displayName, mimeType) == null) fail("No se pudo asociar el documento al servicio activo.")
+        onAdded()
+    }
+    fun deleteServiceDocument(id: String) = operation { if (!repository.deleteServiceDocument(id)) fail("No se pudo quitar el documento.") }
     fun saveService(existing: TripServiceItem?, draft: TripServiceItem, onSaved: () -> Unit, onStale: () -> Unit) = operation {
         when (repository.saveService(existing, draft)) {
             TripServiceSaveResult.SAVED -> onSaved()
@@ -149,12 +161,34 @@ class TripsViewModel @Inject constructor(
     fun addActivity(tripId: String, dayIndex: Int, time: String, title: String, type: String, location: String, dateEpochDay: Long? = null, endTime: String = "", notes: String = "", durationMinutes: Int? = null) = operation {
         val start = time.toMinutesOrNull()
         val end = endTime.toMinutesOrNull()
-        repository.saveActivity(null, tripId, dayIndex, start, title, type, location, dateEpochDay, end, durationMinutes ?: duration(start, end), notes)
+        if (repository.saveActivity(null, tripId, dayIndex, start, title, type, location, dateEpochDay, end, durationMinutes ?: duration(start, end), notes) != TripActivitySaveResult.SAVED) fail("No se pudo guardar la actividad. Revisa fecha, horarios y duración.")
     }
     fun editActivity(item: TripActivityItem, time: String, endTime: String, title: String, type: String, location: String, notes: String, dateEpochDay: Long? = item.dateEpochDay, dayIndex: Int = item.dayIndex, durationMinutes: Int? = null) = operation {
         val start = time.toMinutesOrNull()
         val end = endTime.toMinutesOrNull()
-        repository.saveActivity(item.id, item.tripId, dayIndex, start, title, type, location, dateEpochDay, end, durationMinutes ?: duration(start, end), notes)
+        if (repository.saveActivity(item.id, item.tripId, dayIndex, start, title, type, location, dateEpochDay, end, durationMinutes ?: duration(start, end), notes, item.version) != TripActivitySaveResult.SAVED) fail("La actividad no se guardó porque cambió o sus datos no son válidos.")
+    }
+    fun saveActivity(existing: TripActivityItem?, tripId: String, dayIndex: Int, dateEpochDay: Long, time: String, endTime: String, title: String, type: String, location: String, notes: String, durationMinutes: Int?, onSaved: () -> Unit, onStale: () -> Unit) = viewModelScope.launch {
+        if (!saveActivityMutex.tryLock()) return@launch
+        _savingActivity.value = true
+        try {
+            val start = time.toMinutesOrNull()
+            val end = endTime.toMinutesOrNull()
+            when (repository.saveActivity(existing?.id, tripId, dayIndex, start, title, type, location, dateEpochDay, end, durationMinutes ?: duration(start, end), notes, existing?.version)) {
+                TripActivitySaveResult.SAVED -> onSaved()
+                TripActivitySaveResult.STALE -> { onStale(); fail("La actividad cambió o se eliminó en otro dispositivo. Tus datos siguen en pantalla; vuelve a cargarla antes de guardar.") }
+                TripActivitySaveResult.INVALID -> fail("Revisa el nombre, fecha, horarios y duración de la actividad.")
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: OperationRejectedException) {
+            // Keep the draft open after validation/conflict errors.
+        } catch (error: Exception) {
+            _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudo guardar la actividad."
+        } finally {
+            _savingActivity.value = false
+            saveActivityMutex.unlock()
+        }
     }
     fun togglePreparation(item: TripPreparationItem) = operation { repository.setPreparationCompleted(item.id, !item.completed) }
     fun deletePreparation(item: TripPreparationItem) = operation { repository.deletePreparation(item.id) }
@@ -210,7 +244,7 @@ class TripsViewModel @Inject constructor(
     fun setCatalogDecisions(tripId: String, catalogIds: List<String>, state: String) = operation {
         if (!repository.setCatalogDecisions(tripId, catalogIds, state)) fail("No se pudo actualizar el grupo de comprobaciones.")
     }
-    fun deleteActivity(item: TripActivityItem) = operation { repository.deleteActivity(item.id) }
+    fun deleteActivity(item: TripActivityItem) = operation { if (!repository.deleteActivity(item.id, item.version)) fail("La actividad cambió o ya no existe; no se ha eliminado con datos obsoletos.") }
 
     private fun operation(block: suspend () -> Unit) = viewModelScope.launch {
         try {

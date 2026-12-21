@@ -26,4 +26,16 @@ class TripPackingCatalogTest {
         assertTrue(TripPackingCatalog.entryBySourceKey.keys.containsAll(expected))
         assertEquals(setOf(TripPackingTemplate.GENERAL), TripPackingCatalog.entryBySourceKey.getValue("general:documentacion").templates)
     }
+
+    @Test
+    fun equivalentTemplatePresetHasOneCanonicalIdentityAndKeepsLegacyAlias() {
+        val canonical = TripPackingCatalog.entryBySourceKey.getValue("general:gafas de sol")
+        val legacy = TripPackingCatalog.entryBySourceKey.getValue("calor:gafas de sol")
+
+        assertEquals(canonical, legacy)
+        assertTrue(TripPackingTemplate.GENERAL in canonical.templates)
+        assertTrue(TripPackingTemplate.WARM in canonical.templates)
+        assertEquals("general:gafas de sol", TripPackingCatalog.canonicalSourceKey("calor:gafas de sol"))
+        assertEquals(setOf("general:gafas de sol", "calor:gafas de sol"), TripPackingCatalog.compatibleSourceKeys("calor:gafas de sol"))
+    }
 }

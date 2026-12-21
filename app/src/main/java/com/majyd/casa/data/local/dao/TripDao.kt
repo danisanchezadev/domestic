@@ -1,6 +1,7 @@
 package com.majyd.casa.data.local.dao
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Query
 import androidx.room.Upsert
 import com.majyd.casa.data.local.entities.TripActivityEntity
@@ -11,6 +12,11 @@ import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
 import kotlinx.coroutines.flow.Flow
+
+data class TripServiceWithDocumentCount(
+    @Embedded val service: TripServiceEntity,
+    val activeDocumentCount: Int,
+)
 
 @Dao
 interface TripDao {
@@ -70,10 +76,12 @@ interface TripDao {
     suspend fun getCatalogDecision(tripId: String, catalogId: String): TripCatalogDecisionEntity?
     @Upsert suspend fun upsertCatalogDecision(item: TripCatalogDecisionEntity)
 
-    @Query("SELECT * FROM trip_services WHERE tripId = :tripId AND deleted = 0 ORDER BY startDate, title COLLATE NOCASE")
-    fun observeServices(tripId: String): Flow<List<TripServiceEntity>>
+    @Query("SELECT s.id, s.tripId, s.serviceType, s.title, s.provider, s.confirmationCode, s.startDate, s.endDate, s.startMinutes, s.endMinutes, s.location, s.contactPhone, s.contactEmail, s.notes, s.participantsJson, s.currencyCode, s.totalAmountMinor, s.paidAmountMinor, s.paymentDueDate, s.cancellationInfo, s.linksJson, s.relatedActivityIdsJson, s.relatedPreparationIdsJson, s.deleted, s.createdAt, s.updatedAt, s.version, s.updatedByDevice, COUNT(d.id) AS activeDocumentCount FROM trip_services s LEFT JOIN trip_service_documents d ON d.serviceId = s.id AND d.deleted = 0 WHERE s.tripId = :tripId AND s.deleted = 0 GROUP BY s.id ORDER BY s.startDate, s.title COLLATE NOCASE")
+    fun observeServices(tripId: String): Flow<List<TripServiceWithDocumentCount>>
     @Query("SELECT * FROM trip_services WHERE id = :id LIMIT 1")
     suspend fun getService(id: String): TripServiceEntity?
+    @Query("SELECT * FROM trip_services WHERE tripId = :tripId")
+    suspend fun getAllServicesForTrip(tripId: String): List<TripServiceEntity>
     @Upsert suspend fun upsertService(item: TripServiceEntity)
     @Query("SELECT id FROM trip_activities WHERE tripId = :tripId AND id = :id AND deleted = 0 LIMIT 1")
     suspend fun getActiveActivityId(tripId: String, id: String): String?
@@ -84,6 +92,10 @@ interface TripDao {
     fun observeServiceDocuments(serviceId: String): Flow<List<TripServiceDocumentEntity>>
     @Query("SELECT * FROM trip_service_documents WHERE id = :id LIMIT 1")
     suspend fun getServiceDocument(id: String): TripServiceDocumentEntity?
+    @Query("SELECT * FROM trip_service_documents WHERE serviceId = :serviceId AND deleted = 0 ORDER BY createdAt")
+    suspend fun getActiveServiceDocuments(serviceId: String): List<TripServiceDocumentEntity>
+    @Query("SELECT * FROM trip_service_documents WHERE tripId = :tripId AND deleted = 0")
+    suspend fun getActiveServiceDocumentsForTrip(tripId: String): List<TripServiceDocumentEntity>
     @Query("SELECT COUNT(*) FROM trip_service_documents WHERE serviceId = :serviceId AND deleted = 0")
     suspend fun countServiceDocuments(serviceId: String): Int
     @Upsert suspend fun upsertServiceDocument(item: TripServiceDocumentEntity)

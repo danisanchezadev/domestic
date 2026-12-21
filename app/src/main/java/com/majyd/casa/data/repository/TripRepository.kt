@@ -1,5 +1,6 @@
 package com.majyd.casa.data.repository
 
+import android.net.Uri
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
@@ -9,6 +10,8 @@ import com.majyd.casa.data.model.TripLuggageSaveResult
 import com.majyd.casa.data.model.TripCatalogDecisionItem
 import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.model.TripServiceSaveResult
+import com.majyd.casa.data.model.TripServiceDocumentItem
+import com.majyd.casa.data.model.TripActivitySaveResult
 import kotlinx.coroutines.flow.Flow
 
 interface TripRepository {
@@ -18,6 +21,9 @@ interface TripRepository {
     fun observeActivities(tripId: String): Flow<List<TripActivityItem>>
     fun observeCatalogDecisions(tripId: String): Flow<List<TripCatalogDecisionItem>>
     fun observeServices(tripId: String): Flow<List<TripServiceItem>>
+    fun observeServiceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>>
+    suspend fun addServiceDocument(serviceId: String, uri: Uri, displayName: String, mimeType: String): TripServiceDocumentItem?
+    suspend fun deleteServiceDocument(id: String): Boolean
     suspend fun saveTrip(id: String?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String): TripItem?
     suspend fun deleteTrip(id: String)
     suspend fun savePreparation(
@@ -41,8 +47,8 @@ interface TripRepository {
     ): TripLuggageSaveResult
     suspend fun setLuggagePrepared(id: String, prepared: Boolean)
     suspend fun deleteLuggage(id: String)
-    suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long? = null, endMinutes: Int? = null, durationMinutes: Int? = null, notes: String = "")
-    suspend fun deleteActivity(id: String)
+    suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long? = null, endMinutes: Int? = null, durationMinutes: Int? = null, notes: String = "", expectedVersion: Long? = null): TripActivitySaveResult
+    suspend fun deleteActivity(id: String, expectedVersion: Long? = null): Boolean
     suspend fun saveService(existing: TripServiceItem?, draft: TripServiceItem): TripServiceSaveResult
     suspend fun deleteService(id: String): Boolean
     suspend fun setCatalogDecision(tripId: String, catalogId: String, state: String): Boolean

@@ -152,25 +152,3 @@ internal fun TripActivityTimeline(
         }
     }
 }
-
-internal fun activityTypeLabel(type: String): String = when (type.uppercase()) {
-    "FLIGHT" -> "Vuelo"
-    "TRAIN" -> "Tren"
-    "BUS" -> "Autobús"
-    "BOAT" -> "Barco"
-    "CAR" -> "Coche"
-    "WALK" -> "Paseo"
-    "TRANSPORT" -> "Transporte"
-    "ACCOMMODATION" -> "Alojamiento"
-    "CHECK_IN" -> "Entrada"
-    "CHECK_OUT" -> "Salida"
-    "RESTAURANT" -> "Restaurante"
-    "CULTURAL_VISIT" -> "Visita cultural"
-    "TOURIST_VISIT" -> "Visita"
-    "EXCURSION" -> "Excursión"
-    "SHOW" -> "Espectáculo"
-    "SHOPPING" -> "Compras"
-    "REST" -> "Descanso"
-    "FREE_TIME" -> "Tiempo libre"
-    else -> "Actividad"
-}

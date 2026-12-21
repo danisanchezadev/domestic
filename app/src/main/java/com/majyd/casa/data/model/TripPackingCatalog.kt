@@ -74,7 +74,7 @@ object TripPackingCatalog {
         add("general:camara", "Cámara", "Tecnología", TripPackingTemplate.GENERAL)
         add("general:tarjetas de memoria", "Tarjetas de memoria", "Tecnología", TripPackingTemplate.GENERAL)
         add("general:mochila", "Mochila", "Accesorios", TripPackingTemplate.GENERAL)
-        add("general:gafas de sol", "Gafas de sol", "Accesorios", TripPackingTemplate.GENERAL)
+        add("general:gafas de sol", "Gafas de sol", "Accesorios", TripPackingTemplate.GENERAL, TripPackingTemplate.WARM)
         add("general:paraguas", "Paraguas", "Accesorios", TripPackingTemplate.GENERAL)
         add("general:botella reutilizable", "Botella reutilizable", "Accesorios", TripPackingTemplate.GENERAL)
         add("general:bolsas para ropa sucia", "Bolsas para ropa sucia", "Accesorios", TripPackingTemplate.GENERAL)
@@ -98,7 +98,6 @@ object TripPackingCatalog {
         add("calor:bañador", "Bañador", "Ropa", TripPackingTemplate.WARM)
         add("calor:sandalias", "Sandalias", "Calzado", TripPackingTemplate.WARM)
         add("calor:gorra o sombrero", "Gorra o sombrero", "Accesorios", TripPackingTemplate.WARM)
-        add("calor:gafas de sol", "Gafas de sol", "Accesorios", TripPackingTemplate.WARM)
         add("calor:protector solar", "Protector solar", "Higiene personal", TripPackingTemplate.WARM)
         add("calor:repelente de insectos", "Repelente de insectos", "Higiene personal", TripPackingTemplate.WARM)
         add("calor:toalla de playa", "Toalla de playa", "Accesorios", TripPackingTemplate.WARM)
@@ -106,5 +105,16 @@ object TripPackingCatalog {
         add("calor:equipamiento de playa o piscina", "Equipamiento de playa o piscina", "Equipamiento especial", TripPackingTemplate.WARM)
     }
 
-    val entryBySourceKey: Map<String, TripPackingPreset> = entries.associateBy { it.sourceKey }
+    private val sourceKeyAliases = mapOf("calor:gafas de sol" to "general:gafas de sol")
+    val entryBySourceKey: Map<String, TripPackingPreset> = buildMap {
+        TripPackingCatalog.entries.forEach { put(it.sourceKey, it) }
+        sourceKeyAliases.forEach { (legacy, canonical) -> TripPackingCatalog.entries.firstOrNull { it.sourceKey == canonical }?.let { put(legacy, it) } }
+    }
+
+    fun canonicalSourceKey(sourceKey: String): String = sourceKeyAliases[sourceKey] ?: sourceKey
+
+    fun compatibleSourceKeys(sourceKey: String): Set<String> {
+        val canonical = canonicalSourceKey(sourceKey)
+        return sourceKeyAliases.filterValues { it == canonical }.keys + canonical
+    }
 }

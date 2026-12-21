@@ -109,10 +109,19 @@ class TripSyncApplier @Inject constructor(
     private suspend fun applyActivity(dao: com.majyd.casa.data.local.dao.TripDao, operation: SyncOperation, payload: TripSyncPayload): Boolean {
         val trip = dao.getTripForHousehold(payload.tripId, payload.householdId) ?: return false
         if (trip.deleted && !payload.deleted) return false
-        if (payload.dayIndex < 0 || (payload.startMinutes != null && payload.startMinutes !in 0..1439) || (payload.activityEndMinutes != null && payload.activityEndMinutes !in 0..1439) || !TripDateRules.isValidInterval(trip.startDate, trip.endDate) || !TripDateRules.isWithinTrip(trip.startDate, trip.endDate, payload.activityDateEpochDay) || (TripDateRules.dayCount(trip.startDate, trip.endDate)?.let { payload.dayIndex.toLong() >= it } == true)) return false
+        if (payload.dayIndex < 0 || (payload.startMinutes != null && payload.startMinutes !in 0..1439) || (payload.activityEndMinutes != null && payload.activityEndMinutes !in 0..1439) || (payload.activityDurationMinutes != null && payload.activityDurationMinutes !in 1..10080)) return false
+        val activityDate = payload.activityDateEpochDay ?: trip.startDate?.plus(payload.dayIndex)
+        if (!payload.deleted) {
+            if (TripDateRules.isValidInterval(trip.startDate, trip.endDate) && (activityDate == null || !TripDateRules.isWithinTrip(trip.startDate, trip.endDate, activityDate) || trip.startDate?.plus(payload.dayIndex) != activityDate || (TripDateRules.dayCount(trip.startDate, trip.endDate)?.let { payload.dayIndex.toLong() >= it } == true))) return false
+            if (payload.startMinutes == null && payload.activityEndMinutes != null) return false
+            if (payload.startMinutes != null && payload.activityEndMinutes != null && payload.activityDurationMinutes != null) {
+                val calculated = if (payload.activityEndMinutes > payload.startMinutes) payload.activityEndMinutes - payload.startMinutes else 1440 - payload.startMinutes + payload.activityEndMinutes
+                if (calculated != payload.activityDurationMinutes) return false
+            }
+        }
         val local = dao.getActivity(payload.id)
         if (local == null || (local.tripId == payload.tripId && conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId }))) {
-            dao.upsertActivity(TripActivityEntity(payload.id, payload.tripId, payload.dayIndex, payload.startMinutes, payload.title, payload.type, payload.location, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, payload.activityDateEpochDay, payload.activityEndMinutes, payload.activityDurationMinutes))
+            dao.upsertActivity(TripActivityEntity(payload.id, payload.tripId, payload.dayIndex, payload.startMinutes, payload.title, payload.type, payload.location, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, activityDate, payload.activityEndMinutes, payload.activityDurationMinutes))
         }
         return local == null || local.tripId == payload.tripId
     }
@@ -133,12 +142,22 @@ class TripSyncApplier @Inject constructor(
 
     private suspend fun applyService(dao: com.majyd.casa.data.local.dao.TripDao, operation: SyncOperation, payload: TripSyncPayload): Boolean {
         val trip = dao.getTripForHousehold(payload.tripId, payload.householdId) ?: return false
-        if (trip.deleted && !payload.deleted) return false
         val serviceType = payload.serviceType ?: return false
-        if (payload.title.isBlank() || serviceType !in com.majyd.casa.data.model.TripServiceType.entries.map { it.name } || payload.currencyCode.length != 3 || payload.serviceStartMinutes?.let { it !in 0..1439 } == true || payload.serviceEndMinutes?.let { it !in 0..1439 } == true || (payload.serviceStartDate != null && payload.serviceEndDate != null && payload.serviceEndDate < payload.serviceStartDate) || (payload.totalAmountMinor ?: 0L) < 0 || (payload.paidAmountMinor ?: 0L) < 0 || (payload.paidAmountMinor != null && payload.totalAmountMinor != null && payload.paidAmountMinor > payload.totalAmountMinor)) return false
-        val participants = runCatching { json.decodeFromString(ListSerializer(String.serializer()), trip.participantIdsJson).toSet() }.getOrDefault(emptySet())
-        val serviceParticipants = runCatching { json.decodeFromString(ListSerializer(String.serializer()), payload.serviceParticipantIdsJson).toSet() }.getOrDefault(emptySet())
-        if (serviceParticipants.any { it !in participants }) return false
+        if (serviceType !in com.majyd.casa.data.model.TripServiceType.entries.map { it.name }) return false
+        if (!payload.deleted) {
+            if (trip.deleted) return false
+            val links = runCatching {
+                json.decodeFromString(ListSerializer(com.majyd.casa.data.model.TripServiceLink.serializer()), payload.linksJson)
+            }.getOrNull() ?: return false
+            if (!com.majyd.casa.data.model.TripServiceRules.hasValidStructure(
+                    payload.title, payload.currencyCode, payload.serviceStartDate, payload.serviceEndDate,
+                    payload.serviceStartMinutes, payload.serviceEndMinutes, payload.totalAmountMinor,
+                    payload.paidAmountMinor, payload.paymentDueDate, links,
+                )) return false
+            val participants = runCatching { json.decodeFromString(ListSerializer(String.serializer()), trip.participantIdsJson).toSet() }.getOrDefault(emptySet())
+            val serviceParticipants = runCatching { json.decodeFromString(ListSerializer(String.serializer()), payload.serviceParticipantIdsJson).toSet() }.getOrNull() ?: return false
+            if (serviceParticipants.any { it !in participants }) return false
+        }
         val local = dao.getService(payload.id)
         if (local != null && local.tripId != payload.tripId) return false
         if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId })) {

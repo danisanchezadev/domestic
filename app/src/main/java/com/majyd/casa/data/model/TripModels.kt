@@ -43,7 +43,8 @@ data class TripLuggageItem(
     val category: String = "Otros",
     val version: Long = 0L,
 )
-data class TripActivityItem(val id: String, val tripId: String, val dayIndex: Int, val startMinutes: Int?, val title: String, val type: String, val location: String, val dateEpochDay: Long? = null, val endMinutes: Int? = null, val durationMinutes: Int? = null, val notes: String = "")
+data class TripActivityItem(val id: String, val tripId: String, val dayIndex: Int, val startMinutes: Int?, val title: String, val type: String, val location: String, val dateEpochDay: Long? = null, val endMinutes: Int? = null, val durationMinutes: Int? = null, val notes: String = "", val version: Long = 0L)
+enum class TripActivitySaveResult { SAVED, INVALID, STALE }
 
 enum class TripServiceType(val label: String, val group: String) {
     FLIGHT("Vuelo", "Transporte"), TRAIN("Tren", "Transporte"), BUS("Autobús", "Transporte"), BOAT("Barco", "Transporte"), TRANSFER("Traslado", "Transporte"), RENTAL_CAR("Vehículo de alquiler", "Transporte"), PARKING("Aparcamiento", "Transporte"),
@@ -83,11 +84,56 @@ data class TripServiceItem(
     val version: Long = 0,
 )
 
-data class TripServiceDocumentItem(val id: String, val serviceId: String, val displayName: String, val mimeType: String, val byteSize: Long, val sha256: String)
+data class TripServiceDocumentItem(
+    val id: String,
+    val serviceId: String,
+    val displayName: String,
+    val mimeType: String,
+    val byteSize: Long,
+    val sha256: String,
+    val localPath: String,
+    val availableLocal: Boolean,
+)
 enum class TripServiceSaveResult { SAVED, INVALID, STALE }
 
+object TripServiceRules {
+    fun hasValidStructure(
+        title: String,
+        currencyCode: String,
+        startDate: Long?,
+        endDate: Long?,
+        startMinutes: Int?,
+        endMinutes: Int?,
+        totalAmountMinor: Long?,
+        paidAmountMinor: Long?,
+        paymentDueDate: Long?,
+        links: List<TripServiceLink>,
+    ): Boolean {
+        val normalizedCurrency = currencyCode.trim().uppercase()
+        val currencyValid = normalizedCurrency.length == 3 &&
+            java.util.Currency.getAvailableCurrencies().any { it.currencyCode == normalizedCurrency }
+        val linksValid = links.all { link ->
+            link.title.isNotBlank() && runCatching {
+                val uri = java.net.URI(link.url.trim())
+                uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank()
+            }.getOrDefault(false)
+        }
+        return title.isNotBlank() && currencyValid &&
+            (startDate == null || TripDateRules.isValidEpochDay(startDate)) &&
+            (endDate == null || TripDateRules.isValidEpochDay(endDate)) &&
+            (paymentDueDate == null || TripDateRules.isValidEpochDay(paymentDueDate)) &&
+            (startDate == null || endDate == null || endDate >= startDate) &&
+            (startMinutes == null || startMinutes in 0..1439) &&
+            (endMinutes == null || endMinutes in 0..1439) &&
+            (totalAmountMinor == null || totalAmountMinor >= 0) &&
+            (paidAmountMinor == null || paidAmountMinor >= 0) &&
+            (paidAmountMinor == null || totalAmountMinor == null || paidAmountMinor <= totalAmountMinor) &&
+            linksValid
+    }
+}
+
 object TripActivityTypes {
-    val values = listOf("FLIGHT", "TRAIN", "BUS", "BOAT", "CAR", "WALK", "TRANSPORT", "ACCOMMODATION", "CHECK_IN", "CHECK_OUT", "RESTAURANT", "CULTURAL_VISIT", "TOURIST_VISIT", "EXCURSION", "SHOW", "SHOPPING", "REST", "FREE_TIME", "OTHER")
+    val values = listOf("FLIGHT", "TRAIN", "BUS", "BOAT", "CAR", "TAXI_TRANSFER", "OTHER_TRANSPORT", "WALK", "TRANSPORT", "ACCOMMODATION", "LODGING", "CHECK_IN", "CHECK_OUT", "RESTAURANT", "CULTURAL_VISIT", "TOURIST_VISIT", "GUIDED_TOUR", "EXCURSION", "SHOW", "SHOPPING", "REST", "FREE_TIME", "OTHER")
 }
 
 object TripPreparationRules {

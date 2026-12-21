@@ -340,6 +340,27 @@ class TripsDashboardUiTest {
     }
 
     @Test
+    fun activityEditorIsAFullScreenAndSavesOnceIntoTheSelectedDay() {
+        val today = LocalDate.now().toEpochDay()
+        val active = trip("activity-editor", "Active trip", today - 1, today + 1)
+        val fixture = launch(listOf(active))
+        val existing = TripActivityItem("today-item", active.id, 1, 10 * 60, "Actividad existente", "OTHER", "", today)
+        fixture.repository.activities(active.id).value = listOf(existing)
+
+        rule.onNodeWithText("Active trip").performClick()
+        rule.onNodeWithTag("trip-today-card").performScrollTo().performClick()
+        rule.onNodeWithText("Añadir actividad").performScrollTo().performClick()
+        rule.onNodeWithTag("trip-activity-editor").assertIsDisplayed()
+        rule.onNodeWithTag("trip-activity-title").performTextInput("Actividad añadida")
+        rule.onNodeWithTag("trip-activity-save").performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Actividad añadida").assertIsDisplayed()
+        assertEquals(2, fixture.repository.activities(active.id).value.size)
+        assertTrue(fixture.repository.activities(active.id).value.any { it.title == "Actividad añadida" && it.dateEpochDay == today && it.dayIndex == 1 })
+    }
+
+    @Test
     fun explicitItineraryDayRemainsSelectedWhenSharedClockAdvances() {
         val now = ZonedDateTime.of(LocalDate.now(), LocalTime.NOON, ZoneId.systemDefault())
         val today = now.toLocalDate().toEpochDay()
@@ -891,6 +912,9 @@ class TripsDashboardUiTest {
                 .onStart { decisionSubscriptionCounts.computeIfAbsent(tripId) { AtomicInteger() }.incrementAndGet() }
         }
         override fun observeServices(tripId: String): Flow<List<com.majyd.casa.data.model.TripServiceItem>> = MutableStateFlow(emptyList())
+        override fun observeServiceDocuments(serviceId: String): Flow<List<com.majyd.casa.data.model.TripServiceDocumentItem>> = MutableStateFlow(emptyList())
+        override suspend fun addServiceDocument(serviceId: String, uri: android.net.Uri, displayName: String, mimeType: String): com.majyd.casa.data.model.TripServiceDocumentItem? = null
+        override suspend fun deleteServiceDocument(id: String): Boolean = false
 
         fun preparationSubscriptions(id: String) = preparationSubscriptionCounts[id]?.get() ?: 0
         fun decisionSubscriptions(id: String) = decisionSubscriptionCounts[id]?.get() ?: 0
@@ -925,13 +949,19 @@ class TripsDashboardUiTest {
         override suspend fun saveLuggage(id: String?, tripId: String, name: String, quantity: Int, prepared: Boolean, sourceKey: String?, category: String, expectedVersion: Long?): com.majyd.casa.data.model.TripLuggageSaveResult = com.majyd.casa.data.model.TripLuggageSaveResult.SAVED
         override suspend fun setLuggagePrepared(id: String, prepared: Boolean) = Unit
         override suspend fun deleteLuggage(id: String) = Unit
-        override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String) {
+        override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?): com.majyd.casa.data.model.TripActivitySaveResult {
             val state = activities(tripId)
-            val item = TripActivityItem(id ?: UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, title, type, location, dateEpochDay, endMinutes, durationMinutes, notes)
+            val current = id?.let { existing -> state.value.firstOrNull { it.id == existing } }
+            if (id != null && (current == null || current.version != expectedVersion)) return com.majyd.casa.data.model.TripActivitySaveResult.STALE
+            val item = TripActivityItem(id ?: UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, title, type, location, dateEpochDay, endMinutes, durationMinutes, notes, (current?.version ?: 0) + 1)
             state.value = state.value.filterNot { it.id == item.id } + item
+            return com.majyd.casa.data.model.TripActivitySaveResult.SAVED
         }
-        override suspend fun deleteActivity(id: String) {
+        override suspend fun deleteActivity(id: String, expectedVersion: Long?): Boolean {
+            val current = activitiesByTrip.values.asSequence().flatMap { it.value.asSequence() }.firstOrNull { it.id == id } ?: return false
+            if (expectedVersion != null && current.version != expectedVersion) return false
             activitiesByTrip.values.forEach { state -> state.value = state.value.filterNot { it.id == id } }
+            return true
         }
         override suspend fun saveService(existing: com.majyd.casa.data.model.TripServiceItem?, draft: com.majyd.casa.data.model.TripServiceItem): com.majyd.casa.data.model.TripServiceSaveResult = com.majyd.casa.data.model.TripServiceSaveResult.SAVED
         override suspend fun deleteService(id: String): Boolean = true

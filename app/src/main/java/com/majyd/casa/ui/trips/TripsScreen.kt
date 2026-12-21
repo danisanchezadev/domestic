@@ -645,14 +645,6 @@ internal fun ObservationPlaceholder(state: TripsObservation<*>, failedMessage: S
     }
 }
 
-internal fun activityTypeIcon(type: String): DomesticIcons = when (type.uppercase(Locale.ROOT)) {
-    "RESTAURANT" -> DomesticIcons.WeeklyMenu
-    "ACCOMMODATION", "CHECK_IN", "CHECK_OUT" -> DomesticIcons.Household
-    "CULTURAL_VISIT", "TOURIST_VISIT", "EXCURSION", "SHOW", "SHOPPING" -> DomesticIcons.Plans
-    "FLIGHT", "TRAIN", "BUS", "BOAT", "CAR", "WALK", "TRANSPORT" -> DomesticIcons.Trips
-    else -> DomesticIcons.Calendar
-}
-
 @Composable
 private fun TripSettingsScreen(
     preferences: AppPreferences,
@@ -786,6 +778,7 @@ private fun AppPreferences.updateTripInfo(section: String, key: String, enabled:
     var deleteCandidate by remember { mutableStateOf<TripPreparationItem?>(null) }
     var staleEdit by remember { mutableStateOf(false) }
     var confirmDiscardStale by remember { mutableStateOf(false) }
+    val preparationListState = rememberLazyListState()
     val editorVisible = creating || editing != null
     DisposableEffect(editorVisible) {
         onEditorVisibilityChanged(editorVisible)
@@ -825,7 +818,7 @@ private fun AppPreferences.updateTripInfo(section: String, key: String, enabled:
         ColorTheme.PURPLE -> com.majyd.casa.R.drawable.travel_header_purple
         ColorTheme.ULTRAMAR -> com.majyd.casa.R.drawable.travel_header_ultramar
     }
-    if (!editorVisible) LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (!editorVisible) LazyColumn(state = preparationListState, modifier = modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "preparation-header") {
             Box(Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(24.dp))) {
                 Image(painterResource(image), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -1023,7 +1016,7 @@ private fun AppPreferences.updateTripInfo(section: String, key: String, enabled:
                 DropdownMenuItem(text = { Text("Todas") }, onClick = { onCategory(null); categoryMenu = false })
                 TripCatalog.categories.forEach { entry -> DropdownMenuItem(text = { Text(entry.name) }, onClick = { onCategory(entry.id); categoryMenu = false }) }
             }
-            PreparationFilterMenu("Responsable", when (assignee) { "__all__" -> "Todos"; "__unassigned__" -> "Sin responsable"; else -> people.firstOrNull { it.id == assignee }?.name ?: "Todos" }, assigneeMenu, { assigneeMenu = it }) {
+        PreparationFilterMenu("Responsable", when (assignee) { "__all__" -> "Todos"; "__unassigned__" -> "Sin responsable"; "__historical__" -> "Asignaciones históricas"; else -> people.firstOrNull { it.id == assignee }?.name ?: "Persona eliminada" }, assigneeMenu, { assigneeMenu = it }) {
                 DropdownMenuItem(text = { Text("Todos") }, onClick = { onAssignee("__all__"); assigneeMenu = false })
                 DropdownMenuItem(text = { Text("Sin responsable") }, onClick = { onAssignee("__unassigned__"); assigneeMenu = false })
                 if (historicalAvailable) DropdownMenuItem(text = { Text("Asignaciones históricas") }, onClick = { onAssignee("__historical__"); assigneeMenu = false })
@@ -1369,7 +1362,6 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
     var selectedDay by rememberSaveable(trip.id, navigationRequestId) { mutableStateOf(initialDayIndex ?: 0) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<TripActivityItem?>(null) }
-    var deleteCandidate by remember { mutableStateOf<TripActivityItem?>(null) }
     val dayListState = rememberLazyListState()
     val headerImage = when (theme) {
         ColorTheme.GREEN -> com.majyd.casa.R.drawable.travel_header_green
@@ -1390,6 +1382,40 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
         .sortedWith(compareBy<TripActivityItem> { it.startMinutes ?: Int.MAX_VALUE }.thenBy { it.id })
     val outside = if (startDay != null && endDay != null && endDay >= startDay) activities.orEmpty().filter { activityDate(it)?.let { date -> date !in startDay..endDay } == true } else emptyList()
     val daysWithActivities = activities.orEmpty().mapNotNull(::activityDate).toSet()
+    val savingActivity by viewModel.savingActivity.collectAsStateWithLifecycle()
+    val editorItem = editing
+    if (adding || editorItem != null) {
+        ActivityEditorScreen(
+            trip = trip,
+            theme = theme,
+            existing = editorItem,
+            initialDate = editorItem?.let(::activityDate) ?: selectedDate,
+            modifier = modifier,
+            saving = savingActivity,
+            onBack = { adding = false; editing = null },
+            onDelete = editorItem?.let { item -> { viewModel.deleteActivity(item); editing = null } },
+            onSave = { title, time, endTime, type, location, notes, date, duration ->
+                val resolvedDate = date ?: return@ActivityEditorScreen
+                val dayIndex = ((resolvedDate - (startDay ?: resolvedDate)).toInt()).coerceAtLeast(0)
+                viewModel.saveActivity(
+                    existing = editorItem,
+                    tripId = trip.id,
+                    dayIndex = dayIndex,
+                    dateEpochDay = resolvedDate,
+                    time = time,
+                    endTime = endTime,
+                    title = title,
+                    type = type,
+                    location = location,
+                    notes = notes,
+                    durationMinutes = duration,
+                    onSaved = { selectedDay = dayIndex; adding = false; editing = null },
+                    onStale = {},
+                )
+            },
+        )
+        return
+    }
     val context = LocalContext.current
     fun openTripLocation(location: String) {
         if (location.isBlank()) return
@@ -1458,15 +1484,6 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
             }
         }
     }
-    if (adding) ActivityEditorDialog(trip, null, selectedDate, { adding = false }, onSave = { title, time, endTime, type, location, notes, date, duration ->
-        viewModel.addActivity(trip.id, ((date ?: selectedDate)?.minus(startDay ?: 0L) ?: safeSelectedDay.toLong()).toInt().coerceAtLeast(0), time, title, type, location, date, endTime, notes, duration)
-        adding = false
-    })
-    editing?.let { item -> ActivityEditorDialog(trip, item, activityDate(item), { editing = null }, onDelete = { deleteCandidate = item }) { title, time, endTime, type, location, notes, date, duration ->
-        viewModel.editActivity(item, time, endTime, title, type, location, notes, date, ((date ?: activityDate(item) ?: startDay ?: 0L) - (startDay ?: 0L)).toInt().coerceAtLeast(0), duration)
-        editing = null
-    } }
-    deleteCandidate?.let { item -> AlertDialog(onDismissRequest = { deleteCandidate = null }, title = { Text("Eliminar actividad") }, text = { Text("¿Quieres eliminar ${item.title} del itinerario?") }, confirmButton = { TextButton(onClick = { viewModel.deleteActivity(item); deleteCandidate = null }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Cancelar") } }) }
 }
 
 @Composable private fun ItineraryScreen(trip: TripItem, viewModel: TripsViewModel, modifier: Modifier) {
@@ -1482,28 +1499,46 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
     if (addActivity) ActivityDialog({ addActivity = false }) { title, time, location -> viewModel.addActivity(trip.id, 0, time, title, "Actividad", location) }
 }
 
-@Composable private fun ActivityEditorDialog(
+@Composable private fun ActivityEditorScreen(
     trip: TripItem,
+    theme: ColorTheme,
     existing: TripActivityItem?,
     initialDate: Long?,
-    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    saving: Boolean,
+    onBack: () -> Unit,
     onDelete: (() -> Unit)? = null,
     onSave: (String, String, String, String, String, String, Long?, Int?) -> Unit,
 ) {
-    var title by remember(existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
-    var time by remember(existing?.id) { mutableStateOf(existing?.startMinutes?.let { "%02d:%02d".format(it / 60, it % 60) }.orEmpty()) }
-    var endTime by remember(existing?.id) { mutableStateOf(existing?.endMinutes?.let { "%02d:%02d".format(it / 60, it % 60) }.orEmpty()) }
-    var durationText by remember(existing?.id) { mutableStateOf(existing?.durationMinutes?.toString().orEmpty()) }
-    var date by remember(existing?.id) { mutableStateOf(initialDate) }
-    var typeIndex by remember(existing?.id) { mutableStateOf(TripActivityTypes.values.indexOf(existing?.type).coerceAtLeast(0)) }
+    var title by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
+    var time by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.startMinutes?.let { "%02d:%02d".format(it / 60, it % 60) }.orEmpty()) }
+    var endTime by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.endMinutes?.let { "%02d:%02d".format(it / 60, it % 60) }.orEmpty()) }
+    var durationText by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.durationMinutes?.toString().orEmpty()) }
+    var date by rememberSaveable(trip.id, existing?.id) { mutableStateOf(initialDate) }
+    var typeIndex by rememberSaveable(trip.id, existing?.id) { mutableStateOf(TripActivityTypes.values.indexOf(existing?.type).coerceAtLeast(0)) }
     var typeMenu by remember { mutableStateOf(false) }
-    var location by remember(existing?.id) { mutableStateOf(existing?.location.orEmpty()) }
-    var notes by remember(existing?.id) { mutableStateOf(existing?.notes.orEmpty()) }
+    var location by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.location.orEmpty()) }
+    var notes by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.notes.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (existing == null) "Nueva actividad" else "Editar actividad") }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(trip.destination.ifBlank { trip.name }, style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Nombre *") }, singleLine = true)
+    var confirmDelete by rememberSaveable(trip.id, existing?.id) { mutableStateOf(false) }
+    Column(modifier.fillMaxSize().testTag("trip-activity-editor")) {
+        val headerImage = when (theme) {
+            ColorTheme.GREEN -> com.majyd.casa.R.drawable.travel_header_green
+            ColorTheme.PURPLE -> com.majyd.casa.R.drawable.travel_header_purple
+            ColorTheme.ULTRAMAR -> com.majyd.casa.R.drawable.travel_header_ultramar
+        }
+        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(22.dp))) {
+            Image(painterResource(headerImage), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .88f)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") }
+                Column(Modifier.weight(1f)) {
+                    Text(if (existing == null) "Nueva actividad" else "Editar actividad", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(trip.destination.ifBlank { trip.name }, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().testTag("trip-activity-title"), label = { Text("Nombre *") }, singleLine = true)
             DateChoice("Fecha", date, { date = it }, { date = null }, Modifier.fillMaxWidth())
             OutlinedTextField(time, { time = it }, Modifier.fillMaxWidth(), label = { Text("Hora de inicio (opcional, HH:mm)") }, singleLine = true)
             OutlinedTextField(endTime, { endTime = it }, Modifier.fillMaxWidth(), label = { Text("Hora de finalización (opcional)") }, singleLine = true)
@@ -1521,7 +1556,10 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
             OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Descripción o notas (opcional)") }, minLines = 2)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-    }, confirmButton = { Button(onClick = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            onDelete?.let { TextButton(onClick = { confirmDelete = true }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) } }
+            TextButton(onClick = onBack, modifier = Modifier.weight(1f), enabled = !saving) { Text("Volver") }
+            Button(onClick = {
         val start = time.takeIf(String::isNotBlank)?.toValidMinutesOrNull()
         val end = endTime.takeIf { it.isNotBlank() }?.toValidMinutesOrNull()
         val duration = durationText.takeIf(String::isNotBlank)?.toIntOrNull()
@@ -1537,10 +1575,17 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
             else -> null
         }
         if (error == null && (trip.startDate == null || trip.endDate == null || date !in trip.startDate..trip.endDate)) error = "La fecha debe estar dentro de las fechas del viaje."
-        if (error == null) { onSave(title.trim(), time, endTime, TripActivityTypes.values[typeIndex], location.trim(), notes.trim(), date, duration); onDismiss() }
-    }) { Text(if (existing == null) "Crear actividad" else "Guardar cambios") } }, dismissButton = {
-        Row { onDelete?.let { TextButton(onClick = it) { Text("Eliminar", color = MaterialTheme.colorScheme.error) } }; TextButton(onClick = onDismiss) { Text("Volver") } }
-    })
+                if (error == null) onSave(title.trim(), time, endTime, TripActivityTypes.values[typeIndex], location.trim(), notes.trim(), date, duration)
+            }, modifier = Modifier.testTag("trip-activity-save"), enabled = !saving) { Text(if (saving) "Guardando…" else if (existing == null) "Crear actividad" else "Guardar cambios") }
+        }
+    }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Eliminar actividad") },
+        text = { Text("¿Quieres eliminar ${existing?.title.orEmpty()} del itinerario?") },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete?.invoke() }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
+    )
 }
 
 @Composable private fun CustomPreparationDialog(onSave: (String, String) -> Unit) {

@@ -2,8 +2,13 @@ package com.majyd.casa.ui.trips
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.app.DatePickerDialog
 import android.net.Uri
 import android.widget.Toast
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +31,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -74,6 +80,7 @@ import com.majyd.casa.data.model.TripPreparationItem
 import com.majyd.casa.data.model.TripPreparationRules
 import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.model.TripServiceType
+import com.majyd.casa.data.model.TripServiceDocumentItem
 import java.math.BigDecimal
 import java.math.RoundingMode
 import com.majyd.casa.data.model.TripStatus
@@ -83,6 +90,8 @@ import com.majyd.casa.ui.icons.DomesticIcons
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Currency
+import java.util.UUID
 import java.util.Locale
 
 @Composable
@@ -100,6 +109,8 @@ internal fun TripDetailScreen(
     onItinerary: (Int?) -> Unit,
     onInformation: () -> Unit,
 ) {
+    val household by viewModel.household.collectAsStateWithLifecycle()
+    val participantNames = remember(household.people) { household.people.associate { it.id to it.name } }
     val today = now.toLocalDate().toEpochDay()
     val status = TripDashboardRules.status(trip, today)
     val preparationFlow = remember(trip.id) { viewModel.preparation(trip.id) }
@@ -168,7 +179,7 @@ internal fun TripDetailScreen(
                 item(key = "trip-countdown") { CountdownCard(days) }
             }
             item(key = "trip-preparation-summary") {
-                PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, today, onPreparation, onPreparationItem)
+                PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, today, participantNames, onPreparation, onPreparationItem)
             }
             item(key = "trip-itinerary-summary") {
                 ItinerarySummaryCard(trip, activities, activitiesState, tripDays, daysWithActivities, onItinerary)
@@ -198,7 +209,7 @@ internal fun TripDetailScreen(
             }
             item(key = "trip-information-summary") { InformationSummaryCard(trip, services, servicesState, onInformation) }
             item(key = "trip-preparation-summary") {
-                PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, today, onPreparation, onPreparationItem)
+                PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, today, participantNames, onPreparation, onPreparationItem)
             }
         } else {
             item(key = "trip-itinerary-summary") {
@@ -206,7 +217,7 @@ internal fun TripDetailScreen(
             }
             item(key = "trip-information-summary") { InformationSummaryCard(trip, services, servicesState, onInformation) }
             item(key = "trip-preparation-summary") {
-                PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, today, onPreparation, onPreparationItem)
+                PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, today, participantNames, onPreparation, onPreparationItem)
             }
         }
         item(key = "trip-detail-bottom-space") { Spacer(Modifier.height(8.dp)) }
@@ -341,6 +352,7 @@ private fun PreparationSummaryCard(
     decisionsState: TripsObservation<List<TripCatalogDecisionItem>>,
     nextPreparation: TripPreparationItem?,
     todayEpochDay: Long,
+    personNames: Map<String, String>,
     onClick: () -> Unit,
     onPreparationItem: (TripPreparationItem) -> Unit,
 ) {
@@ -378,7 +390,7 @@ private fun PreparationSummaryCard(
                             Text(if (overdue) "Preparativo vencido" else "Próximo preparativo", style = MaterialTheme.typography.labelLarge, color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                             Text(nextPreparation.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                             if (due != null) Text("Fecha límite: $due", style = MaterialTheme.typography.bodySmall)
-                            if (nextPreparation.assignedPersonId != null) Text("Responsable asignado", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            nextPreparation.assignedPersonId?.let { id -> Text(personNames[id] ?: "Responsable anterior", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                         DomesticIcon(DomesticIcons.ChevronRight, null, tint = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                     }
@@ -637,7 +649,7 @@ internal fun TripInformationScreen(trip: TripItem, people: List<Person>, viewMod
         return
     }
     if (viewing != null) {
-        TripServiceDetails(viewing!!, onBack = { viewing = null }, onEdit = { editing = viewing; viewing = null })
+        TripServiceDetails(viewing!!, people, viewModel, onBack = { viewing = null }, onEdit = { editing = viewing; viewing = null })
         return
     }
     LazyColumn(
@@ -688,6 +700,7 @@ internal fun TripInformationScreen(trip: TripItem, people: List<Person>, viewMod
                             Text(service.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text(listOf(service.type.label, service.provider).filter { it.isNotBlank() }.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             service.confirmationCode.takeIf { it.isNotBlank() }?.let { Text("Localizador: $it") }
+                            if (service.documentCount > 0) Text("${service.documentCount} ${if (service.documentCount == 1) "documento" else "documentos"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                         TextButton(onClick = { editing = service }) { Text("Editar") }
                         TextButton(onClick = { deleting = service }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
@@ -714,9 +727,27 @@ private fun TripServiceEditor(trip: TripItem, people: List<Person>, existing: Tr
     var location by remember(existing?.id) { mutableStateOf(existing?.location.orEmpty()) }
     var phone by remember(existing?.id) { mutableStateOf(existing?.contactPhone.orEmpty()) }
     var email by remember(existing?.id) { mutableStateOf(existing?.contactEmail.orEmpty()) }
-    var total by remember(existing?.id) { mutableStateOf(existing?.totalAmountMinor?.let { BigDecimal.valueOf(it, 2).toPlainString() }.orEmpty()) }
-    var paid by remember(existing?.id) { mutableStateOf(existing?.paidAmountMinor?.let { BigDecimal.valueOf(it, 2).toPlainString() }.orEmpty()) }
+    var startDate by remember(existing?.id) { mutableStateOf(existing?.startDate) }
+    var endDate by remember(existing?.id) { mutableStateOf(existing?.endDate) }
+    var startTime by remember(existing?.id) { mutableStateOf(existing?.startMinutes?.let { it.serviceTimeLabel() }.orEmpty()) }
+    var endTime by remember(existing?.id) { mutableStateOf(existing?.endMinutes?.let { it.serviceTimeLabel() }.orEmpty()) }
+    var currencyCode by remember(existing?.id) { mutableStateOf(existing?.currencyCode ?: "EUR") }
+    var total by remember(existing?.id) { mutableStateOf(existing?.totalAmountMinor?.let { formatMinorUnits(it, existing.currencyCode) }.orEmpty()) }
+    var paid by remember(existing?.id) { mutableStateOf(existing?.paidAmountMinor?.let { formatMinorUnits(it, existing.currencyCode) }.orEmpty()) }
     var notes by remember(existing?.id) { mutableStateOf(existing?.notes.orEmpty()) }
+    var cancellationInfo by remember(existing?.id) { mutableStateOf(existing?.cancellationInfo.orEmpty()) }
+    var paymentDueDate by remember(existing?.id) { mutableStateOf(existing?.paymentDueDate) }
+    var participantIds by remember(existing?.id) { mutableStateOf(existing?.participantIds.orEmpty()) }
+    var links by remember(existing?.id) { mutableStateOf(existing?.links.orEmpty()) }
+    var linkTitle by remember(existing?.id) { mutableStateOf("") }
+    var linkUrl by remember(existing?.id) { mutableStateOf("") }
+    var relatedActivityIds by remember(existing?.id) { mutableStateOf(existing?.relatedActivityIds.orEmpty()) }
+    var relatedPreparationIds by remember(existing?.id) { mutableStateOf(existing?.relatedPreparationIds.orEmpty()) }
+    var formError by remember { mutableStateOf<String?>(null) }
+    val activitiesFlow = remember(trip.id) { viewModel.activities(trip.id) }
+    val preparationsFlow = remember(trip.id) { viewModel.preparation(trip.id) }
+    val activities by activitiesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val preparations by preparationsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = onBack) { Text("Volver") }; Text(if (existing == null) "Nuevo servicio" else "Editar servicio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         Text("Tipo de registro", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -730,41 +761,243 @@ private fun TripServiceEditor(trip: TripItem, people: List<Person>, existing: Tr
             }
         }
         ServiceField("Título *", title) { title = it }
-        if (type != TripServiceType.GENERAL_INFO) ServiceField("Proveedor", provider) { provider = it }
-        if (type != TripServiceType.GENERAL_INFO) ServiceField("Localizador o referencia", code) { code = it }
-        ServiceField("Dirección o ubicación", location) { location = it }
-        ServiceField("Teléfono", phone) { phone = it; }
-        ServiceField("Correo", email) { email = it }
-        ServiceField("Coste total", total, KeyboardType.Decimal) { total = it }
-        ServiceField("Importe pagado", paid, KeyboardType.Decimal) { paid = it }
+        if (type != TripServiceType.GENERAL_INFO) {
+            Text("Reserva y proveedor", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            ServiceField(if (type == TripServiceType.HOTEL || type == TripServiceType.APARTMENT) "Alojamiento" else if (type.group == "Transporte") "Compañía u operador" else "Proveedor", provider) { provider = it }
+            ServiceField("Localizador o referencia", code) { code = it }
+            ServiceField(when (type) {
+                TripServiceType.FLIGHT -> "Aeropuertos de origen y destino"
+                TripServiceType.TRAIN, TripServiceType.BUS -> "Estaciones de salida y llegada"
+                TripServiceType.BOAT -> "Puertos de salida y llegada"
+                TripServiceType.HOTEL, TripServiceType.APARTMENT, TripServiceType.OTHER_STAY -> "Dirección del alojamiento"
+                else -> "Dirección o ubicación"
+            }, location) { location = it }
+            Text("Fechas y horarios locales", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ServiceDateChoice("Inicio", startDate, { startDate = it }, Modifier.weight(1f))
+                ServiceDateChoice("Fin", endDate, { endDate = it }, Modifier.weight(1f))
+            }
+            ServiceField("Hora de inicio (opcional, HH:mm)", startTime) { startTime = it }
+            ServiceField("Hora de finalización (opcional, HH:mm)", endTime) { endTime = it }
+            if (startDate != null && endDate != null && endDate!! >= startDate!!) {
+                val days = endDate!! - startDate!! + 1
+                Text(if (type in setOf(TripServiceType.HOTEL, TripServiceType.APARTMENT, TripServiceType.OTHER_STAY)) "$days ${if (days == 1L) "noche" else "noches"}" else "$days ${if (days == 1L) "día" else "días"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (trip.participantIds.isNotEmpty()) {
+                Text("Participantes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                people.filter { it.id in trip.participantIds }.forEach { person ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(person.id in participantIds, { checked -> participantIds = if (checked) participantIds + person.id else participantIds - person.id })
+                        Text(person.name)
+                    }
+                }
+            }
+            Text("Contacto y condiciones", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            ServiceField("Teléfono", phone) { phone = it }
+            ServiceField("Correo", email) { email = it }
+            ServiceField("Cancelación, acceso u otras condiciones", cancellationInfo, singleLine = false) { cancellationInfo = it }
+            Text("Costes y pagos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            ServiceField("Moneda ISO 4217", currencyCode) { currencyCode = it.uppercase().take(3) }
+            ServiceField("Coste total", total, KeyboardType.Decimal) { total = it }
+            ServiceField("Importe pagado", paid, KeyboardType.Decimal) { paid = it }
+            ServiceDateChoice("Fecha límite de pago", paymentDueDate, { paymentDueDate = it }, Modifier.fillMaxWidth())
+        }
+        Text("Enlaces", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        links.forEach { link ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text(link.title, fontWeight = FontWeight.SemiBold); Text(link.url, style = MaterialTheme.typography.bodySmall) }
+                TextButton(onClick = { links = links.filterNot { it.id == link.id } }) { Text("Quitar", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ServiceField("Título del enlace", linkTitle, modifier = Modifier.weight(1f)) { linkTitle = it }
+            TextButton(onClick = {
+                val normalized = linkUrl.trim()
+                if (linkTitle.isNotBlank() && (normalized.startsWith("https://", true) || normalized.startsWith("http://", true)) && runCatching { java.net.URI(normalized).host?.isNotBlank() == true }.getOrDefault(false)) {
+                    links = links + com.majyd.casa.data.model.TripServiceLink(UUID.randomUUID().toString(), linkTitle.trim(), normalized)
+                    linkTitle = ""
+                    linkUrl = ""
+                } else formError = "Introduce un título y una URL HTTP o HTTPS válida."
+            }) { Text("Añadir") }
+        }
+        ServiceField("URL HTTP o HTTPS", linkUrl) { linkUrl = it }
+        if (activities.isNotEmpty()) {
+            Text("Actividades vinculadas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            activities.forEach { activity ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(activity.id in relatedActivityIds, { checked -> relatedActivityIds = if (checked) relatedActivityIds + activity.id else relatedActivityIds - activity.id })
+                    Text(activity.title, Modifier.weight(1f))
+                }
+            }
+        }
+        if (preparations.isNotEmpty()) {
+            Text("Preparativos vinculados", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            preparations.forEach { preparation ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(preparation.id in relatedPreparationIds, { checked -> relatedPreparationIds = if (checked) relatedPreparationIds + preparation.id else relatedPreparationIds - preparation.id })
+                    Column(Modifier.weight(1f)) { Text(preparation.name); Text("${preparation.category} · ${if (preparation.completed) "Completado" else "Pendiente"}", style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        }
         ServiceField("Notas", notes, singleLine = false) { notes = it }
+        formError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) { Text("Cancelar") }
             Button(onClick = {
-                fun minor(value: String): Long? = value.trim().takeIf { it.isNotEmpty() }?.replace(',', '.')?.let { runCatching { BigDecimal(it).setScale(2, RoundingMode.HALF_UP).movePointRight(2).longValueExact() }.getOrNull() }
-                viewModel.saveService(existing, TripServiceItem(existing?.id.orEmpty(), trip.id, type, title, provider, code, location = location, contactPhone = phone, contactEmail = email, notes = notes, participantIds = existing?.participantIds.orEmpty().intersect(trip.participantIds), currencyCode = existing?.currencyCode ?: "EUR", totalAmountMinor = minor(total), paidAmountMinor = minor(paid)), onSaved, onStale = {})
+                val currency = runCatching { Currency.getInstance(currencyCode) }.getOrNull()
+                val fractionDigits = currency?.defaultFractionDigits?.takeIf { it >= 0 }
+                fun minor(value: String): Long? = value.trim().takeIf { it.isNotEmpty() }?.replace(',', '.')?.let { raw ->
+                    fractionDigits?.let { scale -> runCatching { BigDecimal(raw).setScale(scale, RoundingMode.UNNECESSARY).movePointRight(scale).longValueExact() }.getOrNull() }
+                }
+                val totalMinor = minor(total)
+                val paidMinor = minor(paid)
+                val startMinute = startTime.toServiceMinutesOrNull()
+                val endMinute = endTime.toServiceMinutesOrNull()
+                formError = when {
+                    type == TripServiceType.GENERAL_INFO -> null
+                    currency == null -> "Introduce un código de moneda ISO 4217 válido."
+                    (total.isNotBlank() && totalMinor == null) || (paid.isNotBlank() && paidMinor == null) -> "El importe no respeta los decimales admitidos por la moneda."
+                    (startDate != null && endDate != null && endDate!! < startDate!!) -> "La fecha final no puede ser anterior a la inicial."
+                    (startTime.isNotBlank() && startMinute == null) || (endTime.isNotBlank() && endMinute == null) -> "Usa el formato de hora HH:mm."
+                    (endMinute != null && startMinute == null) -> "La hora final requiere una hora inicial."
+                    (totalMinor != null && paidMinor != null && paidMinor > totalMinor) -> "El importe pagado supera el coste total."
+                    else -> null
+                }
+                if (formError == null) viewModel.saveService(existing, TripServiceItem(
+                    existing?.id.orEmpty(), trip.id, type, title, provider, code, startDate, endDate, startMinute, endMinute,
+                    location, phone, email, notes, participantIds, currencyCode, totalMinor, paidMinor, paymentDueDate,
+                    cancellationInfo, links, relatedActivityIds, relatedPreparationIds,
+                ), onSaved, onStale = {})
             }, modifier = Modifier.weight(1f), enabled = title.isNotBlank()) { Text(if (existing == null) "Guardar" else "Guardar cambios") }
         }
     }
 }
 
 @Composable
-private fun ServiceField(label: String, value: String, keyboardType: KeyboardType = KeyboardType.Text, singleLine: Boolean = true, onValueChange: (String) -> Unit) {
-    OutlinedTextField(value, onValueChange, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), singleLine = singleLine, keyboardOptions = KeyboardOptions(keyboardType = keyboardType))
+private fun ServiceField(label: String, value: String, keyboardType: KeyboardType = KeyboardType.Text, singleLine: Boolean = true, modifier: Modifier = Modifier, onValueChange: (String) -> Unit) {
+    OutlinedTextField(value, onValueChange, label = { Text(label) }, modifier = modifier.fillMaxWidth(), singleLine = singleLine, keyboardOptions = KeyboardOptions(keyboardType = keyboardType))
+}
+
+private fun Int.serviceTimeLabel(): String = "%02d:%02d".format(this / 60, this % 60)
+
+private fun String.toServiceMinutesOrNull(): Int? = split(":").takeIf { it.size == 2 }?.let { parts ->
+    val hour = parts[0].toIntOrNull() ?: return@let null
+    val minute = parts[1].toIntOrNull() ?: return@let null
+    (hour * 60 + minute).takeIf { hour in 0..23 && minute in 0..59 }
+}
+
+private fun formatMinorUnits(amount: Long, currencyCode: String): String {
+    val scale = runCatching { Currency.getInstance(currencyCode).defaultFractionDigits.coerceAtLeast(0) }.getOrDefault(2)
+    return BigDecimal.valueOf(amount, scale).toPlainString()
 }
 
 @Composable
-private fun TripServiceDetails(service: TripServiceItem, onBack: () -> Unit, onEdit: () -> Unit) {
+private fun ServiceDateChoice(label: String, epochDay: Long?, onSelected: (Long?) -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val date = epochDay?.let(LocalDate::ofEpochDay)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
+        onClick = {
+            val initial = date ?: LocalDate.now()
+            DatePickerDialog(context, { _, year, month, day -> onSelected(LocalDate.of(year, month + 1, day).toEpochDay()) }, initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
+        },
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(date?.format(DateTimeFormatter.ofPattern("dd-MM-yyyy", java.util.Locale("es", "ES"))) ?: "Elegir fecha")
+            }
+            if (date != null) IconButton(onClick = { onSelected(null) }) { DomesticIcon(DomesticIcons.Remove, "Quitar fecha", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error) }
+            else DomesticIcon(DomesticIcons.Calendar, null, Modifier.padding(horizontal = 8.dp).size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun TripServiceDetails(service: TripServiceItem, people: List<Person>, viewModel: TripsViewModel, onBack: () -> Unit, onEdit: () -> Unit) {
+    val context = LocalContext.current
+    val documentFlow = remember(service.id) { viewModel.serviceDocuments(service.id) }
+    val documents by documentFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val activitiesFlow = remember(service.tripId) { viewModel.activities(service.tripId) }
+    val activities by activitiesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val preparationFlow = remember(service.tripId) { viewModel.preparation(service.tripId) }
+    val preparations by preparationFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Documento"
+            val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+            viewModel.addServiceDocument(service.id, uri, name, mime) {}
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = onBack) { Text("Volver") }; Text(service.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         ServiceDetail("Tipo", service.type.label)
         service.provider.takeIf(String::isNotBlank)?.let { ServiceDetail("Proveedor", it) }
         service.confirmationCode.takeIf(String::isNotBlank)?.let { ServiceDetail("Localizador", it) }
+        if (service.startDate != null || service.endDate != null) {
+            val dateLabel = listOfNotNull(
+                service.startDate?.let { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("dd-MM-yyyy", java.util.Locale("es", "ES"))) },
+                service.endDate?.let { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("dd-MM-yyyy", java.util.Locale("es", "ES"))) },
+            ).joinToString(" – ")
+            ServiceDetail("Fechas", dateLabel)
+        }
+        if (service.startMinutes != null || service.endMinutes != null) {
+            ServiceDetail("Horario local", listOfNotNull(service.startMinutes?.serviceTimeLabel(), service.endMinutes?.serviceTimeLabel()).joinToString(" – "))
+        }
         service.location.takeIf(String::isNotBlank)?.let { ServiceDetail("Ubicación", it) }
+        if (service.location.isNotBlank()) TextButton(onClick = {
+            try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(service.location)}"))) }
+            catch (_: ActivityNotFoundException) { Toast.makeText(context, "No hay una aplicación que pueda abrir esta ubicación.", Toast.LENGTH_SHORT).show() }
+        }) {
+            DomesticIcon(DomesticIcons.Location, null, Modifier.size(18.dp))
+            Text("Abrir ubicación")
+        }
         service.contactPhone.takeIf(String::isNotBlank)?.let { ServiceDetail("Teléfono", it) }
         service.contactEmail.takeIf(String::isNotBlank)?.let { ServiceDetail("Correo", it) }
-        service.totalAmountMinor?.let { ServiceDetail("Coste total", "${BigDecimal.valueOf(it, 2).toPlainString()} ${service.currencyCode}") }
-        service.paidAmountMinor?.let { ServiceDetail("Pagado", "${BigDecimal.valueOf(it, 2).toPlainString()} ${service.currencyCode}") }
+        service.participantIds.mapNotNull { id -> people.firstOrNull { it.id == id }?.name }.takeIf { it.isNotEmpty() }?.let { ServiceDetail("Participantes", it.joinToString(", ")) }
+        service.totalAmountMinor?.let { ServiceDetail("Coste total", "${formatMinorUnits(it, service.currencyCode)} ${service.currencyCode}") }
+        service.paidAmountMinor?.let { ServiceDetail("Pagado", "${formatMinorUnits(it, service.currencyCode)} ${service.currencyCode}") }
+        if (service.totalAmountMinor != null || service.paidAmountMinor != null) {
+            val remaining = ((service.totalAmountMinor ?: 0L) - (service.paidAmountMinor ?: 0L)).coerceAtLeast(0L)
+            ServiceDetail("Pendiente", "${formatMinorUnits(remaining, service.currencyCode)} ${service.currencyCode}")
+        }
+        service.paymentDueDate?.let { ServiceDetail("Fecha límite de pago", LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("dd-MM-yyyy", java.util.Locale("es", "ES")))) }
+        service.cancellationInfo.takeIf(String::isNotBlank)?.let { ServiceDetail("Cancelación y condiciones", it) }
+        service.links.forEach { link ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text(link.title, fontWeight = FontWeight.SemiBold); Text(link.url, style = MaterialTheme.typography.bodySmall) }
+                TextButton(onClick = {
+                    val valid = runCatching { java.net.URI(link.url).scheme?.lowercase() in setOf("http", "https") && !java.net.URI(link.url).host.isNullOrBlank() }.getOrDefault(false)
+                    if (valid) try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url))) } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(context, "No hay una aplicación para abrir este enlace.", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Abrir") }
+            }
+        }
+        service.relatedActivityIds.mapNotNull { id -> activities.firstOrNull { it.id == id } }.forEach { activity -> ServiceDetail("Actividad vinculada", activity.title) }
+        service.relatedPreparationIds.mapNotNull { id -> preparations.firstOrNull { it.id == id } }.forEach { item ->
+            ServiceDetail("Preparativo vinculado", "${item.name} · ${item.category} · ${if (item.completed) "Completado" else "Pendiente"}")
+        }
+        documents.takeIf { it.isNotEmpty() }?.let { currentDocuments ->
+            DetailInfoBlock(DomesticIcons.AttachImage, "Documentos") {
+                currentDocuments.forEach { document ->
+                    ServiceDocumentRow(document, onOpen = {
+                        if (!document.availableLocal) return@ServiceDocumentRow
+                        try {
+                            val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", java.io.File(document.localPath))
+                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(contentUri, document.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, "No hay una aplicación compatible con este archivo.", Toast.LENGTH_SHORT).show()
+                        }
+                    }, onDelete = { viewModel.deleteServiceDocument(document.id) })
+                }
+            }
+        }
+        Button(onClick = { documentPicker.launch(arrayOf("application/pdf", "image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Adjuntar PDF o imagen") }
         service.notes.takeIf(String::isNotBlank)?.let { ServiceDetail("Notas", it) }
         HorizontalDivider()
         Button(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("Editar servicio") }
@@ -775,6 +1008,24 @@ private fun TripServiceDetails(service: TripServiceItem, onBack: () -> Unit, onE
 private fun ServiceDetail(label: String, value: String) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary); Text(value) }
+    }
+}
+
+@Composable
+private fun ServiceDocumentRow(document: TripServiceDocumentItem, onOpen: () -> Unit, onDelete: () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
+        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(document.displayName, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (document.availableLocal) "Disponible en este dispositivo · ${document.byteSize / 1024} KB" else "Archivo local no disponible",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (document.availableLocal) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                )
+            }
+            TextButton(onClick = onOpen, enabled = document.availableLocal) { Text("Abrir") }
+            TextButton(onClick = onDelete) { Text("Quitar", color = MaterialTheme.colorScheme.error) }
+        }
     }
 }
 
