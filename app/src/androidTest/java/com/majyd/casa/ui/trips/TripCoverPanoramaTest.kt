@@ -9,8 +9,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.mutableStateOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import android.content.Context
 import android.content.ContentValues
 import android.os.Environment
@@ -19,6 +21,7 @@ import com.majyd.casa.data.model.ColorTheme
 import com.majyd.casa.test.TestComposeActivity
 import com.majyd.casa.ui.theme.CasaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -41,8 +44,9 @@ class TripCoverPanoramaTest {
                     offsetY = -.1f,
                     outputWidth = 600,
                 )
-                assertEquals(600, rendered.width)
-                assertEquals(200, rendered.height)
+                val maximumNativeWidth = kotlin.math.ceil(minOf(width.toFloat(), height * 3f) / 1.4f).toInt()
+                assertEquals(minOf(600, maximumNativeWidth), rendered.width)
+                assertEquals(rendered.width / 3, rendered.height)
                 rendered.recycle()
             } finally {
                 source.recycle()
@@ -111,7 +115,7 @@ class TripCoverPanoramaTest {
 
     @Test
     fun cropControlsAreAccessibleAndApplyZoomPanAndReset() {
-        val source = Bitmap.createBitmap(600, 200, Bitmap.Config.ARGB_8888)
+        val source = Bitmap.createBitmap(800, 200, Bitmap.Config.ARGB_8888)
         var accepted: TripCoverImageDraft? = null
         rule.setContent {
             CasaTheme(darkTheme = false, colorTheme = ColorTheme.GREEN) {
@@ -149,6 +153,100 @@ class TripCoverPanoramaTest {
         assertEquals(1f, requireNotNull(accepted).scale, 0.001f)
         assertEquals(.08f, requireNotNull(accepted).offsetX, 0.001f)
         assertEquals(0f, requireNotNull(accepted).offsetY, 0.001f)
+    }
+
+    @Test
+    fun portraitCropPanReachesBothEdgesWithoutEmptyPixels() {
+        val source = Bitmap.createBitmap(20, 160, Bitmap.Config.ARGB_8888)
+        try {
+            for (y in 0 until source.height) {
+                val color = when {
+                    y < 50 -> android.graphics.Color.RED
+                    y < 110 -> android.graphics.Color.GREEN
+                    else -> android.graphics.Color.BLUE
+                }
+                for (x in 0 until source.width) source.setPixel(x, y, color)
+            }
+            val limits = tripCoverPanLimits(source.width, source.height, 1f)
+            assertTrue("Vertical travel should exceed the old +/-1 limit", limits.y > 1f)
+
+            val top = TripCoverBitmapCache.render(source, 1f, 0f, limits.y, 120)
+            val bottom = TripCoverBitmapCache.render(source, 1f, 0f, -limits.y, 120)
+            try {
+                val topCenterX = top.width / 2
+                val topCenterY = top.height / 2
+                val bottomCenterX = bottom.width / 2
+                val bottomCenterY = bottom.height / 2
+                assertEquals(android.graphics.Color.RED, top.getPixel(topCenterX, topCenterY))
+                assertEquals(android.graphics.Color.BLUE, bottom.getPixel(bottomCenterX, bottomCenterY))
+                assertTrue((0 until top.height).all { y -> top.getPixel(topCenterX, y) != android.graphics.Color.TRANSPARENT })
+                assertTrue((0 until bottom.height).all { y -> bottom.getPixel(bottomCenterX, y) != android.graphics.Color.TRANSPARENT })
+            } finally {
+                top.recycle()
+                bottom.recycle()
+            }
+        } finally {
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun smallCoverRenderDoesNotCreateBitmapLargerThanAvailableCropPixels() {
+        val source = Bitmap.createBitmap(60, 30, Bitmap.Config.ARGB_8888)
+        try {
+            val rendered = TripCoverBitmapCache.render(source, 1f, 0f, 0f, 600)
+            try {
+                assertEquals(60, rendered.width)
+                assertEquals(20, rendered.height)
+            } finally {
+                rendered.recycle()
+            }
+        } finally {
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun cropEditorCapturesAllThemeBrightnessCombinations() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val selectedTheme = mutableStateOf(ColorTheme.GREEN)
+        val selectedDarkMode = mutableStateOf(false)
+        val source = Bitmap.createBitmap(480, 960, Bitmap.Config.ARGB_8888)
+        source.eraseColor(android.graphics.Color.rgb(205, 132, 72))
+        rule.setContent {
+            CasaTheme(darkTheme = selectedDarkMode.value, colorTheme = selectedTheme.value) {
+                Surface {
+                    TripCoverCropDialog(
+                        sessionKey = "crop-visual-${selectedTheme.value.name}-${selectedDarkMode.value}",
+                        bitmap = source,
+                        initialScale = 1f,
+                        initialOffsetX = 0f,
+                        initialOffsetY = 0f,
+                        onAccept = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+        for (theme in ColorTheme.entries) {
+            for (dark in listOf(false, true)) {
+                rule.runOnIdle {
+                    selectedTheme.value = theme
+                    selectedDarkMode.value = dark
+                }
+                rule.waitForIdle()
+                rule.onNodeWithText("Ajustar carátula").assertIsDisplayed()
+                rule.onNodeWithText("Usar foto").assertIsDisplayed()
+                rule.onNodeWithContentDescription("Acercar fotografía").assertIsDisplayed()
+                val screenshot = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+                try {
+                    val file = File(context.cacheDir, "arc02r2-crop-${theme.name.lowercase()}-${if (dark) "dark" else "light"}.png")
+                    file.outputStream().use { output -> check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, output)) }
+                } finally {
+                    screenshot.recycle()
+                }
+            }
+        }
     }
 
     private fun assertAtLeast48Dp(node: androidx.compose.ui.test.SemanticsNodeInteraction) {

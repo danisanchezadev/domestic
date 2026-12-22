@@ -46,3 +46,7 @@ Esta evidencia actualiza únicamente ARC02/VIA07-R6; no cambia el estado indepen
 ## Actualización de cierre ARC02-R1/VIA07-R6 (2026-12-21)
 
 El selector de fotografías quedó corregido y validado en AVD: tras elegir y recortar una imagen, se guardó en un viaje QA y persistió en la ficha tras relanzar la app. La suite final se repitió completa: 103 unit tests sin fallos y 111 instrumented tests, 2 E2E omitidos por requerir peer real y 0 fallos. Este resultado solo actualiza ARC02-R1/VIA07-R6; no cambia las fases globales VIA10/VIA13 ni habilita sincronización binaria de carátulas, que permanece fuera de alcance. Detalle en `INFORME_ARC02_R1_VIA07_R6.md`.
+
+## ARC02-R2 + VIA07-R7 (2026-12-22)
+
+ARC02-R2 + VIA07-R7: **CONSEGUIDO** en el alcance local. CAR06–CAR09 corregidos con regresiones; Photo Picker, quitar/guardar, nueva selección, reinicio, los tres grupos y visibilidad de carátula verificados en AVD. Editor inspeccionado en seis combinaciones. Un borrador no confirmado se descarta tras interrupción y tiene lease finita; la imagen persistida sobrevive. No cambia la limitación de sincronización binaria ni el estado de los demás módulos. Detalle: `INFORME_ARC02_R2_VIA07_R7.md`.

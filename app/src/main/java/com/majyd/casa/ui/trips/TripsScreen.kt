@@ -93,6 +93,7 @@ import com.majyd.casa.data.model.AppPreferences
 import com.majyd.casa.data.model.ColorTheme
 import com.majyd.casa.data.model.TripActivityTypes
 import com.majyd.casa.data.model.TripItem
+import com.majyd.casa.data.files.TripAttachmentStore
 import com.majyd.casa.data.model.TripStatus
 import com.majyd.casa.data.model.TripPreparationRules
 import com.majyd.casa.data.model.TripDateRules
@@ -175,6 +176,8 @@ fun TripsScreen(
     var editFormRevision by rememberSaveable { mutableStateOf(0) }
     var latestTripForEdit by remember { mutableStateOf<TripItem?>(null) }
     var tripEditConflict by remember { mutableStateOf(false) }
+    var conflictDraft by remember { mutableStateOf<TripEditorDraftSnapshot?>(null) }
+    var activeCoverDraftIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var creatingTrip by rememberSaveable { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<TripItem?>(null) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -208,11 +211,14 @@ fun TripsScreen(
     val editingTrip = latestTripForEdit?.takeIf { it.id == editingTripId }
         ?: editingTripId?.let { id -> trips.firstOrNull { it.id == id } }
         ?: if (creatingTrip) TripItem("", "", "", null, null, emptySet(), "") else null
-    LaunchedEffect(editingTripId, trips, tripsLoadState) {
+    LaunchedEffect(editingTripId, trips, tripsLoadState, activeCoverDraftIds) {
         if (editingTripId != null && tripsLoadState == TripsViewModel.TripsLoadState.LOADED && trips.none { it.id == editingTripId }) {
+            activeCoverDraftIds.forEach(viewModel::discardTripCoverDraft)
+            activeCoverDraftIds = emptyList()
             editingTripId = null
             editingExpectedVersion = null
             latestTripForEdit = null
+            conflictDraft = null
         }
     }
     LaunchedEffect(selected, trips, tripsLoadState) {
@@ -230,32 +236,39 @@ fun TripsScreen(
         TripEditorScreen(
             trip = editingTrip,
             formRevision = editFormRevision,
+            restoredDraft = conflictDraft,
             people = household.people,
             preferences = preferences,
             viewModel = viewModel,
             saving = savingTrip,
-            onBack = { editingTripId = null; editingExpectedVersion = null; latestTripForEdit = null; creatingTrip = false },
-            onSave = { name, destination, start, end, notes, participants, coverId, pendingCoverDraftId, cropScale, cropX, cropY ->
-                viewModel.saveTrip(editingTrip.id.takeIf { it.isNotBlank() }, editingExpectedVersion, name, destination, start, end, participants, notes, coverId, pendingCoverDraftId, cropScale, cropX, cropY, onSaved = {
+            onDraftsChanged = { activeCoverDraftIds = it.toList() },
+            onConflictDraftApplied = { conflictDraft = null },
+            onBack = { activeCoverDraftIds = emptyList(); editingTripId = null; editingExpectedVersion = null; latestTripForEdit = null; conflictDraft = null; creatingTrip = false },
+            onSave = { snapshot ->
+                val name = editingTrip.name.ifBlank { snapshot.destination.trim() }
+                viewModel.saveTrip(editingTrip.id.takeIf { it.isNotBlank() }, editingExpectedVersion, name, snapshot.destination.trim(), snapshot.startDate, snapshot.endDate, snapshot.participantIds, editingTrip.notes, snapshot.coverAttachmentId, snapshot.pendingCoverDraftId, snapshot.cropScale, snapshot.cropOffsetX, snapshot.cropOffsetY, onSaved = {
                     editingTripId = null
                     editingExpectedVersion = null
                     latestTripForEdit = null
+                    conflictDraft = null
+                    activeCoverDraftIds = emptyList()
                     creatingTrip = false
-                }, onStale = { latest -> latestTripForEdit = latest; tripEditConflict = true })
+                }, onStale = { latest -> latestTripForEdit = latest; conflictDraft = snapshot; tripEditConflict = true })
             },
         )
         if (tripEditConflict) AlertDialog(
             onDismissRequest = { tripEditConflict = false },
             title = { Text("El viaje cambió en otro dispositivo") },
-            text = { Text("Puedes seguir revisando el borrador o recargar los datos actuales. La fotografía y su encuadre se conservarán.") },
+            text = { Text("Al recargar se usarán los datos más recientes en los campos que no modificaste; tus cambios y la carátula se conservarán.") },
             confirmButton = {
                 Button(onClick = {
                     latestTripForEdit?.let { latest ->
+                        conflictDraft = conflictDraft?.let { reconcileTripEditorDraft(latest, it) }
                         editingExpectedVersion = latest.version
                         editFormRevision++
                     }
                     tripEditConflict = false
-                }) { Text("Recargar y conservar foto") }
+                }) { Text("Recargar y conservar cambios") }
             },
             dismissButton = { TextButton(onClick = { tripEditConflict = false }) { Text("Seguir revisando") } },
         )
@@ -318,7 +331,7 @@ fun TripsScreen(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     onBack = onBack,
                     onSettings = { settingsOpen = true },
-                    onCreate = { creatingTrip = true; editingTripId = null; editingExpectedVersion = null; latestTripForEdit = null; editFormRevision++ },
+                    onCreate = { creatingTrip = true; editingTripId = null; editingExpectedVersion = null; latestTripForEdit = null; conflictDraft = null; activeCoverDraftIds = emptyList(); editFormRevision++ },
                     onOpen = { selected = it.id; itineraryDayToOpen = null; section = "detail" },
                     onOpenItinerary = {
                         selected = it.id
@@ -326,7 +339,7 @@ fun TripsScreen(
                         itineraryNavigationRequestId++
                         section = "itinerary"
                     },
-                    onEdit = { editingTripId = it.id; editingExpectedVersion = it.version; latestTripForEdit = null; creatingTrip = false; editFormRevision++ },
+                    onEdit = { editingTripId = it.id; editingExpectedVersion = it.version; latestTripForEdit = null; conflictDraft = null; activeCoverDraftIds = emptyList(); creatingTrip = false; editFormRevision++ },
                     onDelete = { deleteCandidate = it },
                     showAllPlanning = showAllPlanning,
                     onToggleAllPlanning = { showAllPlanning = it },
@@ -346,7 +359,7 @@ fun TripsScreen(
                     itineraryDayToOpen,
                     itineraryNavigationRequestId,
                     onBack = { section = "detail" },
-                    onEditDates = { editingTripId = current.id; editingExpectedVersion = current.version; latestTripForEdit = null; creatingTrip = false; editFormRevision++ },
+                    onEditDates = { editingTripId = current.id; editingExpectedVersion = current.version; latestTripForEdit = null; conflictDraft = null; activeCoverDraftIds = emptyList(); creatingTrip = false; editFormRevision++ },
                 )
                 "catalog" -> CatalogScreen(current, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding), { section = "preparation" })
                 "information" -> TripInformationScreen(current, household.people, viewModel, Modifier.fillMaxSize().padding(padding))
@@ -357,7 +370,7 @@ fun TripsScreen(
                     viewModel = viewModel,
                     modifier = Modifier.fillMaxSize().padding(padding),
                     onBack = { selected = null },
-                    onEdit = { editingTripId = current.id; editingExpectedVersion = current.version; latestTripForEdit = null; creatingTrip = false; editFormRevision++ },
+                    onEdit = { editingTripId = current.id; editingExpectedVersion = current.version; latestTripForEdit = null; conflictDraft = null; activeCoverDraftIds = emptyList(); creatingTrip = false; editFormRevision++ },
                     onDelete = { deleteCandidate = current },
                     onPreparation = { section = "preparation" },
                     onPreparationItem = { item -> preparationItemToEdit = item.id; section = "preparation" },
@@ -1713,25 +1726,47 @@ private val preparationCatalog = listOf("Documentación personal" to listOf("DNI
 private fun TripEditorScreen(
     trip: TripItem,
     formRevision: Int,
+    restoredDraft: TripEditorDraftSnapshot?,
     people: List<com.majyd.casa.data.model.Person>,
     preferences: AppPreferences,
     viewModel: TripsViewModel,
     saving: Boolean,
     onBack: () -> Unit,
-    onSave: (String, String, Long?, Long?, String, Set<String>, String?, String?, Float, Float, Float) -> Unit,
+    onDraftsChanged: (Set<String>) -> Unit,
+    onConflictDraftApplied: () -> Unit,
+    onSave: (TripEditorDraftSnapshot) -> Unit,
 ) {
-    var destination by rememberSaveable(trip.id, formRevision) { mutableStateOf(trip.destination.ifBlank { trip.name }) }
-    var start by rememberSaveable(trip.id, formRevision) { mutableStateOf(trip.startDate) }
-    var end by rememberSaveable(trip.id, formRevision) { mutableStateOf(trip.endDate) }
-    var selectedIds by rememberSaveable(trip.id, formRevision) { mutableStateOf(trip.participantIds.toList()) }
-    var coverId by rememberSaveable(trip.id) { mutableStateOf(trip.coverAttachmentId) }
-    var pendingCoverDraftId by rememberSaveable(trip.id) { mutableStateOf<String?>(null) }
-    var cropSourceId by rememberSaveable(trip.id) { mutableStateOf<String?>(null) }
-    var cropSourceIsDraft by rememberSaveable(trip.id) { mutableStateOf(false) }
-    var cropDialogOpen by rememberSaveable(trip.id) { mutableStateOf(false) }
-    var cropScale by rememberSaveable(trip.id) { mutableStateOf(trip.coverCropScale) }
-    var cropOffsetX by rememberSaveable(trip.id) { mutableStateOf(trip.coverCropOffsetX) }
-    var cropOffsetY by rememberSaveable(trip.id) { mutableStateOf(trip.coverCropOffsetY) }
+    val initialBaseline = restoredDraft?.baseTrip ?: trip
+    val baselineDestination by rememberSaveable(trip.id, formRevision) { mutableStateOf(initialBaseline.destination.ifBlank { initialBaseline.name }) }
+    val baselineStart by rememberSaveable(trip.id, formRevision) { mutableStateOf(initialBaseline.startDate) }
+    val baselineEnd by rememberSaveable(trip.id, formRevision) { mutableStateOf(initialBaseline.endDate) }
+    val baselineParticipants by rememberSaveable(trip.id, formRevision) { mutableStateOf(initialBaseline.participantIds.toList()) }
+    val baselineCoverId by rememberSaveable(trip.id, formRevision) { mutableStateOf(initialBaseline.coverAttachmentId) }
+    val baselineCropScale by rememberSaveable(trip.id, formRevision) { mutableStateOf(initialBaseline.coverCropScale) }
+    val baselineCropX by rememberSaveable(trip.id, formRevision) { mutableStateOf(initialBaseline.coverCropOffsetX) }
+    val baselineCropY by rememberSaveable(trip.id, formRevision) { mutableStateOf(initialBaseline.coverCropOffsetY) }
+    val baselineTrip = trip.copy(
+        destination = baselineDestination,
+        startDate = baselineStart,
+        endDate = baselineEnd,
+        participantIds = baselineParticipants.toSet(),
+        coverAttachmentId = baselineCoverId,
+        coverCropScale = baselineCropScale,
+        coverCropOffsetX = baselineCropX,
+        coverCropOffsetY = baselineCropY,
+    )
+    var destination by rememberSaveable(trip.id, formRevision) { mutableStateOf(restoredDraft?.destination ?: trip.destination.ifBlank { trip.name }) }
+    var start by rememberSaveable(trip.id, formRevision) { mutableStateOf(if (restoredDraft != null) restoredDraft.startDate else trip.startDate) }
+    var end by rememberSaveable(trip.id, formRevision) { mutableStateOf(if (restoredDraft != null) restoredDraft.endDate else trip.endDate) }
+    var selectedIds by rememberSaveable(trip.id, formRevision) { mutableStateOf((restoredDraft?.participantIds ?: trip.participantIds).toList()) }
+    var coverId by rememberSaveable(trip.id, formRevision) { mutableStateOf(if (restoredDraft != null) restoredDraft.coverAttachmentId else trip.coverAttachmentId) }
+    var pendingCoverDraftId by rememberSaveable(trip.id, formRevision) { mutableStateOf(restoredDraft?.pendingCoverDraftId) }
+    var cropSourceId by rememberSaveable(trip.id, formRevision) { mutableStateOf<String?>(null) }
+    var cropSourceIsDraft by rememberSaveable(trip.id, formRevision) { mutableStateOf(false) }
+    var cropDialogOpen by rememberSaveable(trip.id, formRevision) { mutableStateOf(false) }
+    var cropScale by rememberSaveable(trip.id, formRevision) { mutableStateOf(restoredDraft?.cropScale ?: trip.coverCropScale) }
+    var cropOffsetX by rememberSaveable(trip.id, formRevision) { mutableStateOf(restoredDraft?.cropOffsetX ?: trip.coverCropOffsetX) }
+    var cropOffsetY by rememberSaveable(trip.id, formRevision) { mutableStateOf(restoredDraft?.cropOffsetY ?: trip.coverCropOffsetY) }
     var cropSource by remember { mutableStateOf<Bitmap?>(null) }
     var cropSourceUsesCurrentTransform by rememberSaveable(trip.id) { mutableStateOf(false) }
     var coverProcessing by remember { mutableStateOf(false) }
@@ -1739,6 +1774,24 @@ private fun TripEditorScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    LaunchedEffect(formRevision) {
+        if (restoredDraft != null) onConflictDraftApplied()
+    }
+
+    LaunchedEffect(pendingCoverDraftId, cropSourceId, cropSourceIsDraft) {
+        val ownedDraftIds = buildSet {
+            pendingCoverDraftId?.let(::add)
+            if (cropSourceIsDraft) cropSourceId?.let(::add)
+        }
+        if (ownedDraftIds.isNotEmpty()) {
+            val renewalPeriod = TripAttachmentStore.STALE_FILE_AGE_MS / 3
+            while (true) {
+                ownedDraftIds.forEach { id -> runCatching { viewModel.retainTripCoverDraft(id) } }
+                delay(renewalPeriod)
+            }
+        }
+    }
 
     fun processSelectedPhoto(uri: Uri?) {
         if (uri != null && !coverProcessing && !saving) scope.launch {
@@ -1756,12 +1809,15 @@ private fun TripEditorScreen(
                 cropSource = selectedBitmap
                 cropSourceUsesCurrentTransform = false
                 cropDialogOpen = true
+                onDraftsChanged(listOfNotNull(pendingCoverDraftId, sourceId).toSet())
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 importedId?.let { withContext(kotlinx.coroutines.NonCancellable) { viewModel.discardTripCoverDraftNow(it) } }
+                onDraftsChanged(listOfNotNull(pendingCoverDraftId).toSet())
                 decoded?.recycle()
                 throw cancelled
             } catch (failure: Exception) {
                 importedId?.let { runCatching { viewModel.discardTripCoverDraftNow(it) } }
+                onDraftsChanged(listOfNotNull(pendingCoverDraftId).toSet())
                 decoded?.recycle()
                 coverError = failure.message ?: "No se pudo procesar la fotografía."
             } finally {
@@ -1800,12 +1856,14 @@ private fun TripEditorScreen(
         val wasDraft = cropSourceIsDraft
         cropSourceIsDraft = false
         cropSourceUsesCurrentTransform = false
-        if (wasDraft && candidateId != null && candidateId != pendingCoverDraftId) scope.launch { viewModel.discardTripCoverDraftNow(candidateId) }
+        if (wasDraft && candidateId != null && candidateId != pendingCoverDraftId) viewModel.discardTripCoverDraft(candidateId)
+        onDraftsChanged(listOfNotNull(pendingCoverDraftId).toSet())
     }
     fun requestBack() {
         if (saving) return
         if (cropDialogOpen) { cancelCrop(); return }
         pendingCoverDraftId?.let(viewModel::discardTripCoverDraft)
+        onDraftsChanged(emptySet())
         onBack()
     }
     BackHandler(enabled = !saving) { requestBack() }
@@ -1846,8 +1904,18 @@ private fun TripEditorScreen(
                             }
                             error = validation
                             if (validation == null && !saving) {
-                                val internalName = trip.name.ifBlank { destination.trim() }.let { if (trip.id.isBlank()) destination.trim() else it }
-                                onSave(internalName, destination.trim(), start, end, trip.notes, selectedIds.toSet(), coverId, pendingCoverDraftId, cropScale, cropOffsetX, cropOffsetY)
+                                onSave(TripEditorDraftSnapshot(
+                                    baseTrip = baselineTrip,
+                                    destination = destination,
+                                    startDate = start,
+                                    endDate = end,
+                                    participantIds = selectedIds.toSet(),
+                                    coverAttachmentId = coverId,
+                                    pendingCoverDraftId = pendingCoverDraftId,
+                                    cropScale = cropScale,
+                                    cropOffsetX = cropOffsetX,
+                                    cropOffsetY = cropOffsetY,
+                                ))
                             }
                         },
                         enabled = destination.isNotBlank() && !saving && !coverProcessing,
@@ -1926,6 +1994,7 @@ private fun TripEditorScreen(
                                 pendingCoverDraftId?.let(viewModel::discardTripCoverDraft)
                                 coverId = null
                                 pendingCoverDraftId = null
+                                onDraftsChanged(emptySet())
                                 cropScale = 1f
                                 cropOffsetX = 0f
                                 cropOffsetY = 0f
@@ -1991,7 +2060,8 @@ private fun TripEditorScreen(
                 cropSourceIsDraft = false
                 cropDialogOpen = false
                 cropSourceUsesCurrentTransform = false
-                if (previousPendingId != null && previousPendingId != acceptedId) viewModel.discardTripCoverDraftNow(previousPendingId)
+                onDraftsChanged(listOfNotNull(pendingCoverDraftId).toSet())
+                if (previousPendingId != null && previousPendingId != acceptedId) viewModel.discardTripCoverDraft(previousPendingId)
             },
             onDismiss = ::cancelCrop,
         )
@@ -2014,7 +2084,7 @@ internal fun LocalTripCoverImage(
         val targetWidth = maxOf(
             if (constraints.hasBoundedWidth) constraints.maxWidth else 0,
             if (constraints.hasBoundedHeight) (constraints.maxHeight.toLong() * 3L).coerceAtMost(TripCoverBitmapCache.MAX_RENDER_SIDE.toLong()).toInt() else 0,
-        ).coerceIn(128, TripCoverBitmapCache.MAX_RENDER_SIDE)
+        ).coerceIn(1, TripCoverBitmapCache.MAX_RENDER_SIDE)
         val state by produceState<CoverRenderState>(CoverRenderState.Loading, id, scale, offsetX, offsetY, targetWidth) {
             value = withContext(Dispatchers.IO) {
                 try {

@@ -14,6 +14,7 @@ import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
 import com.majyd.casa.data.local.entities.TripAttachmentEntity
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripItem
+import com.majyd.casa.data.model.TripCoverCropRules
 import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripLuggageCategories
 import com.majyd.casa.data.model.TripPreparationItem
@@ -298,7 +299,10 @@ class RoomTripRepository @Inject constructor(
     }
 
     override suspend fun saveTripWithCover(id: String?, expectedVersion: Long?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String, coverAttachmentId: String?, cropScale: Float, cropOffsetX: Float, cropOffsetY: Float): TripItem? {
-        if (cropScale !in 1f..4f || cropOffsetX !in -1f..1f || cropOffsetY !in -1f..1f) return null
+        if (cropScale !in TripCoverCropRules.MIN_SCALE..TripCoverCropRules.MAX_SCALE ||
+            cropOffsetX !in -TripCoverCropRules.MAX_ABS_OFFSET..TripCoverCropRules.MAX_ABS_OFFSET ||
+            cropOffsetY !in -TripCoverCropRules.MAX_ABS_OFFSET..TripCoverCropRules.MAX_ABS_OFFSET
+        ) return null
         val device = deviceManager.ensureDevice()
         val before = id?.let { dao.getTripForHousehold(it, device.householdId) }
         if (coverAttachmentId != null) {

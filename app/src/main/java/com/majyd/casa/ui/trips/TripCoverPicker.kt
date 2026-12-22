@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.majyd.casa.data.model.TripCoverCropRules
 import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
 import java.io.ByteArrayOutputStream
@@ -55,7 +57,25 @@ internal data class TripCoverImageDraft(
     val offsetY: Float,
 )
 
-internal suspend fun decodeTripCover(context: Context, uri: Uri, maxDecodeSide: Int = MAX_SOURCE_SIDE): Bitmap = withContext(Dispatchers.IO) {
+internal data class TripCoverPanLimits(val x: Float, val y: Float)
+
+internal fun tripCoverPanLimits(imageWidth: Int, imageHeight: Int, scale: Float): TripCoverPanLimits {
+    val width = imageWidth.coerceAtLeast(1).toFloat()
+    val height = imageHeight.coerceAtLeast(1).toFloat()
+    val boundedScale = scale.coerceIn(1f, 4f)
+    val base = maxOf(3f / width, 1f / height)
+    val drawWidth = width * base * boundedScale
+    val drawHeight = height * base * boundedScale
+    return TripCoverPanLimits((drawWidth - 3f).coerceAtLeast(0f) / 6f, (drawHeight - 1f).coerceAtLeast(0f) / 2f)
+}
+
+internal suspend fun decodeTripCover(
+    context: Context,
+    uri: Uri,
+    maxDecodeSide: Int = MAX_SOURCE_SIDE,
+    cropOutputWidth: Int? = null,
+    cropScale: Float = 1f,
+): Bitmap = withContext(Dispatchers.IO) {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     val boundsInput = context.contentResolver.openInputStream(uri)
         ?: error("No se pudo abrir la fotografía seleccionada.")
@@ -64,7 +84,12 @@ internal suspend fun decodeTripCover(context: Context, uri: Uri, maxDecodeSide: 
         "La fotografía está dañada o tiene dimensiones demasiado grandes."
     }
     var sample = 1
-    val decodeSide = maxDecodeSide.coerceIn(128, MAX_SOURCE_SIDE)
+    val decodeSide = cropOutputWidth?.let { outputWidth ->
+        val width = outputWidth.coerceAtLeast(1).toFloat()
+        val outputHeight = width / 3f
+        val base = maxOf(width / bounds.outWidth, outputHeight / bounds.outHeight)
+        ceil(maxOf(bounds.outWidth, bounds.outHeight) * base * cropScale.coerceIn(1f, 4f)).toInt()
+    }?.coerceIn(1, MAX_SOURCE_SIDE) ?: maxDecodeSide.coerceIn(1, MAX_SOURCE_SIDE)
     while (bounds.outWidth / sample > decodeSide || bounds.outHeight / sample > decodeSide) sample *= 2
     val decoded = context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
@@ -99,21 +124,31 @@ internal fun TripCoverCropDialog(
     val scope = rememberCoroutineScope()
     var saving by remember(sessionKey) { mutableStateOf(false) }
     var error by rememberSaveable(sessionKey) { mutableStateOf<String?>(null) }
-    var scale by rememberSaveable(sessionKey) { mutableFloatStateOf(initialScale.coerceIn(1f, 4f)) }
-    var offsetX by rememberSaveable(sessionKey) { mutableFloatStateOf(initialOffsetX.coerceIn(-1f, 1f)) }
-    var offsetY by rememberSaveable(sessionKey) { mutableFloatStateOf(initialOffsetY.coerceIn(-1f, 1f)) }
+    var scale by rememberSaveable(sessionKey) { mutableFloatStateOf(initialScale.coerceIn(TripCoverCropRules.MIN_SCALE, TripCoverCropRules.MAX_SCALE)) }
+    val initialLimits = tripCoverPanLimits(bitmap.width, bitmap.height, scale)
+    var offsetX by rememberSaveable(sessionKey) { mutableFloatStateOf(initialOffsetX.coerceIn(-initialLimits.x, initialLimits.x)) }
+    var offsetY by rememberSaveable(sessionKey) { mutableFloatStateOf(initialOffsetY.coerceIn(-initialLimits.y, initialLimits.y)) }
     DisposableEffect(bitmap) { onDispose { if (!bitmap.isRecycled) bitmap.recycle() } }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Ajustar carátula", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
                 Text("Arrastra la imagen y usa dos dedos para acercar o alejar.", style = MaterialTheme.typography.bodyMedium)
+                val panLimits = tripCoverPanLimits(bitmap.width, bitmap.height, scale)
+                fun changeScale(next: Float) {
+                    scale = next.coerceIn(TripCoverCropRules.MIN_SCALE, TripCoverCropRules.MAX_SCALE)
+                    val nextLimits = tripCoverPanLimits(bitmap.width, bitmap.height, scale)
+                    offsetX = offsetX.coerceIn(-nextLimits.x, nextLimits.x)
+                    offsetY = offsetY.coerceIn(-nextLimits.y, nextLimits.y)
+                }
                 Box(Modifier.fillMaxWidth().aspectRatio(3f).clip(RoundedCornerShape(16.dp))) {
-                    Canvas(Modifier.fillMaxWidth().aspectRatio(3f).pointerInput(bitmap) {
+                    Canvas(Modifier.fillMaxSize().pointerInput(bitmap, scale) {
                         detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 4f)
-                            offsetX = (offsetX + pan.x / size.width).coerceIn(-1f, 1f)
-                            offsetY = (offsetY + pan.y / size.height).coerceIn(-1f, 1f)
+                            val nextScale = (scale * zoom).coerceIn(TripCoverCropRules.MIN_SCALE, TripCoverCropRules.MAX_SCALE)
+                            scale = nextScale
+                            val nextLimits = tripCoverPanLimits(bitmap.width, bitmap.height, nextScale)
+                            offsetX = (offsetX + pan.x / size.width).coerceIn(-nextLimits.x, nextLimits.x)
+                            offsetY = (offsetY + pan.y / size.height).coerceIn(-nextLimits.y, nextLimits.y)
                         }
                     }) {
                         val base = maxOf(size.width / bitmap.width, size.height / bitmap.height)
@@ -125,17 +160,17 @@ internal fun TripCoverCropDialog(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    IconButton(onClick = { scale = (scale / 1.2f).coerceAtLeast(1f) }) { DomesticIcon(DomesticIcons.Remove, "Alejar fotografía") }
-                    IconButton(onClick = { scale = (scale * 1.2f).coerceAtMost(4f) }) { DomesticIcon(DomesticIcons.Add, "Acercar fotografía") }
-                    IconButton(onClick = { offsetX = 0f; offsetY = 0f; scale = 1f }) { DomesticIcon(DomesticIcons.Restore, "Restablecer encuadre") }
+                    IconButton(onClick = { changeScale(scale / 1.2f) }) { DomesticIcon(DomesticIcons.Remove, "Alejar fotografía") }
+                    IconButton(onClick = { changeScale(scale * 1.2f) }) { DomesticIcon(DomesticIcons.Add, "Acercar fotografía") }
+                    IconButton(onClick = { offsetX = 0f; offsetY = 0f; changeScale(1f) }) { DomesticIcon(DomesticIcons.Restore, "Restablecer encuadre") }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    IconButton(onClick = { offsetX = (offsetX - .08f).coerceAtLeast(-1f) }) { DomesticIcon(DomesticIcons.ChevronLeft, "Mover fotografía a la izquierda") }
+                    IconButton(onClick = { offsetX = (offsetX - .08f).coerceAtLeast(-panLimits.x) }) { DomesticIcon(DomesticIcons.ChevronLeft, "Mover fotografía a la izquierda") }
                     Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-                        IconButton(onClick = { offsetY = (offsetY - .08f).coerceAtLeast(-1f) }) { DomesticIcon(DomesticIcons.Collapse, "Mover fotografía arriba") }
-                        IconButton(onClick = { offsetY = (offsetY + .08f).coerceAtMost(1f) }) { DomesticIcon(DomesticIcons.Expand, "Mover fotografía abajo") }
+                        IconButton(onClick = { offsetY = (offsetY - .08f).coerceAtLeast(-panLimits.y) }) { DomesticIcon(DomesticIcons.Collapse, "Mover fotografía arriba") }
+                        IconButton(onClick = { offsetY = (offsetY + .08f).coerceAtMost(panLimits.y) }) { DomesticIcon(DomesticIcons.Expand, "Mover fotografía abajo") }
                     }
-                    IconButton(onClick = { offsetX = (offsetX + .08f).coerceAtMost(1f) }) { DomesticIcon(DomesticIcons.ChevronRight, "Mover fotografía a la derecha") }
+                    IconButton(onClick = { offsetX = (offsetX + .08f).coerceAtMost(panLimits.x) }) { DomesticIcon(DomesticIcons.ChevronRight, "Mover fotografía a la derecha") }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancelar") }
@@ -187,17 +222,22 @@ internal object TripCoverBitmapCache {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
 
-    internal fun render(source: Bitmap, scale: Float, offsetX: Float, offsetY: Float, outputWidth: Int): Bitmap =
-        source.toPanorama(scale, offsetX, offsetY, outputWidth.coerceIn(128, MAX_SOURCE_SIDE))
+    internal fun render(source: Bitmap, scale: Float, offsetX: Float, offsetY: Float, outputWidth: Int): Bitmap {
+        val boundedScale = scale.coerceIn(TripCoverCropRules.MIN_SCALE, TripCoverCropRules.MAX_SCALE)
+        val requestedWidth = outputWidth.coerceIn(1, MAX_SOURCE_SIDE)
+        val nativeCropWidth = minOf(source.width.toFloat(), source.height * 3f) / boundedScale
+        return source.toPanorama(boundedScale, offsetX, offsetY, minOf(requestedWidth, ceil(nativeCropWidth).toInt().coerceAtLeast(1)))
+    }
 
     suspend fun load(context: Context, uri: Uri, id: String, scale: Float, offsetX: Float, offsetY: Float, outputWidth: Int): Bitmap = withContext(Dispatchers.IO) {
-        val width = outputWidth.coerceIn(128, MAX_SOURCE_SIDE)
+        val width = outputWidth.coerceIn(1, MAX_SOURCE_SIDE)
         val key = "$id:${scale.toBits()}:${offsetX.toBits()}:${offsetY.toBits()}:$width"
         synchronized(cache) { cache.get(key) }?.let { return@withContext it }
-        val requiredSide = ceil(width * scale.coerceIn(1f, 4f)).toInt().coerceAtMost(MAX_SOURCE_SIDE)
-        val source = decodeTripCover(context, uri, requiredSide)
+        val boundedScale = scale.coerceIn(TripCoverCropRules.MIN_SCALE, TripCoverCropRules.MAX_SCALE)
+        val source = decodeTripCover(context, uri, cropOutputWidth = width, cropScale = boundedScale)
         val panorama = try {
-            source.toPanorama(scale, offsetX, offsetY, width).let { rendered ->
+            val nativeCropWidth = minOf(source.width.toFloat(), source.height * 3f) / boundedScale
+            source.toPanorama(boundedScale, offsetX, offsetY, minOf(width, ceil(nativeCropWidth).toInt().coerceAtLeast(1))).let { rendered ->
                 if (rendered === source) rendered.copy(Bitmap.Config.ARGB_8888, false) else rendered
             }
         }
@@ -209,12 +249,12 @@ internal object TripCoverBitmapCache {
 
     private fun Bitmap.toPanorama(scale: Float, offsetX: Float, offsetY: Float, outputWidth: Int): Bitmap {
         val outputHeight = (outputWidth / 3f).roundToInt().coerceAtLeast(1)
-        val boundedScale = scale.coerceIn(1f, 4f)
+        val boundedScale = scale.coerceIn(TripCoverCropRules.MIN_SCALE, TripCoverCropRules.MAX_SCALE)
         val base = maxOf(outputWidth.toFloat() / width, outputHeight.toFloat() / height)
         val drawWidth = width * base * boundedScale
         val drawHeight = height * base * boundedScale
-        val left = ((outputWidth - drawWidth) / 2f + offsetX.coerceIn(-1f, 1f) * outputWidth).coerceIn(outputWidth - drawWidth, 0f)
-        val top = ((outputHeight - drawHeight) / 2f + offsetY.coerceIn(-1f, 1f) * outputHeight).coerceIn(outputHeight - drawHeight, 0f)
+        val left = ((outputWidth - drawWidth) / 2f + offsetX.coerceIn(-TripCoverCropRules.MAX_ABS_OFFSET, TripCoverCropRules.MAX_ABS_OFFSET) * outputWidth).coerceIn(outputWidth - drawWidth, 0f)
+        val top = ((outputHeight - drawHeight) / 2f + offsetY.coerceIn(-TripCoverCropRules.MAX_ABS_OFFSET, TripCoverCropRules.MAX_ABS_OFFSET) * outputHeight).coerceIn(outputHeight - drawHeight, 0f)
         val sourceScale = base * boundedScale
         val x = (-left / sourceScale).roundToInt().coerceIn(0, width - 1)
         val y = (-top / sourceScale).roundToInt().coerceIn(0, height - 1)

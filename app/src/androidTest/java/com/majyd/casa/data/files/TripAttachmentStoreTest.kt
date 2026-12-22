@@ -29,8 +29,28 @@ class TripAttachmentStoreTest {
             assertArrayEquals(bytes, store.readCoverDraft(id))
             assertNotNull(store.coverDraftUri(id))
             store.retainCoverDraft(id)
-            store.removeStaleTemporaryFiles(minimumAgeMs = 0)
+            store.removeStaleTemporaryFiles(minimumAgeMs = 60_000)
             assertTrue(store.readCoverDraft(id).isNotEmpty())
+        } finally {
+            store.deleteCoverDraft(id)
+            source.delete()
+        }
+    }
+
+    @Test
+    fun retainedDraftLeaseRefreshesAgeButDoesNotProtectAnExpiredOrphanForever() = runBlocking {
+        val source = createJpeg()
+        val id = store.writeCoverDraft(source.readBytes())
+        val file = File(File(context.filesDir, "trip-attachments"), "$id.draft")
+        try {
+            assertTrue(file.setLastModified(System.currentTimeMillis() - 48L * 60L * 60L * 1000L))
+            store.retainCoverDraft(id)
+            store.removeStaleTemporaryFiles(minimumAgeMs = 60_000)
+            assertTrue(store.readCoverDraft(id).isNotEmpty())
+
+            assertTrue(file.setLastModified(System.currentTimeMillis() - 48L * 60L * 60L * 1000L))
+            store.removeStaleTemporaryFiles(minimumAgeMs = 60_000)
+            assertFalse(runCatching { store.readCoverDraft(id) }.isSuccess)
         } finally {
             store.deleteCoverDraft(id)
             source.delete()

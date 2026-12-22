@@ -20,6 +20,13 @@ data class TripItem(
     val version: Long = 0L,
 )
 
+object TripCoverCropRules {
+    const val MIN_SCALE = 1f
+    const val MAX_SCALE = 4f
+    // Stored offsets are viewport-width/height units; this safely bounds every normalized source (max side 2048) at max zoom.
+    const val MAX_ABS_OFFSET = 16_384f
+}
+
 data class TripPreparationItem(
     val id: String,
     val tripId: String,

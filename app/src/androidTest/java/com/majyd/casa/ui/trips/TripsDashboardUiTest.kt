@@ -556,6 +556,33 @@ class TripsDashboardUiTest {
     }
 
     @Test
+    fun staleTripEditKeepsLocalChangesAndReloadsUntouchedRemoteFields() {
+        val today = LocalDate.now().toEpochDay()
+        val initial = trip("conflict-trip", "Destino original", today + 1, today + 3).copy(version = 1L)
+        val fixture = launch(listOf(initial))
+
+        rule.onAllNodesWithContentDescription("Opciones del viaje").onFirst().performClick()
+        rule.onNodeWithText("Editar viaje").performClick()
+        rule.onNode(hasSetTextAction()).performTextClearance()
+        rule.onNode(hasSetTextAction()).performTextInput("Destino editado localmente")
+
+        val remote = initial.copy(destination = "Destino remoto", startDate = today + 4, endDate = today + 9, version = 2L)
+        rule.runOnIdle { fixture.repository.trips.value = listOf(remote) }
+        rule.onNodeWithText("Guardar cambios").performClick()
+        rule.onNodeWithText("El viaje cambió en otro dispositivo").assertIsDisplayed()
+        rule.onNodeWithText("Recargar y conservar cambios").performClick()
+
+        rule.onNodeWithText("Destino editado localmente").assertIsDisplayed()
+        rule.onNodeWithText("Duración: 6 días").assertIsDisplayed()
+        rule.onNodeWithText("Guardar cambios").performClick()
+        rule.waitUntil(5_000) {
+            fixture.repository.trips.value.singleOrNull()?.let {
+                it.destination == "Destino editado localmente" && it.startDate == today + 4 && it.endDate == today + 9 && it.version == 3L
+            } == true
+        }
+    }
+
+    @Test
     fun newTripEditorRemainsReadableAcrossAllThemeBrightnessCombinations() {
         val fixture = launch(emptyList())
         rule.onNodeWithContentDescription("Nuevo viaje").performClick()
@@ -977,6 +1004,27 @@ class TripsDashboardUiTest {
             val item = TripItem(id ?: UUID.randomUUID().toString(), name, destination, startDate, endDate, participantIds, notes)
             trips.value = trips.value.filterNot { it.id == item.id } + item
             return item
+        }
+        override suspend fun getTripForEdit(id: String): TripItem? = trips.value.firstOrNull { it.id == id }
+        override suspend fun saveTripWithCover(id: String?, expectedVersion: Long?, name: String, destination: String, startDate: Long?, endDate: Long?, participantIds: Set<String>, notes: String, coverAttachmentId: String?, cropScale: Float, cropOffsetX: Float, cropOffsetY: Float): TripItem? {
+            val current = id?.let { tripId -> trips.value.firstOrNull { it.id == tripId } }
+            if (id != null && (current == null || current.version != expectedVersion)) return null
+            val saved = TripItem(
+                id = id ?: UUID.randomUUID().toString(),
+                name = name,
+                destination = destination,
+                startDate = startDate,
+                endDate = endDate,
+                participantIds = participantIds,
+                notes = notes,
+                coverAttachmentId = coverAttachmentId,
+                coverCropScale = cropScale,
+                coverCropOffsetX = cropOffsetX,
+                coverCropOffsetY = cropOffsetY,
+                version = (current?.version ?: 0L) + 1L,
+            )
+            trips.value = trips.value.filterNot { it.id == saved.id } + saved
+            return saved
         }
         override suspend fun deleteTrip(id: String) { trips.value = trips.value.filterNot { it.id == id } }
         override suspend fun savePreparation(id: String?, expectedVersion: Long?, expectedCatalogDecisionVersion: Long?, tripId: String, name: String, category: String, completed: Boolean, catalogId: String?, dueDate: Long?, assignedPersonId: String?, notes: String): TripPreparationSaveResult {
