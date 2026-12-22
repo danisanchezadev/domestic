@@ -124,10 +124,10 @@ class ModuleIconTest {
                     rule.onNodeWithText("Cerrar").performClick()
                 }
                 "trips" -> {
-                    click("Nuevo viaje")
+                    rule.onNodeWithContentDescription("Nuevo viaje", useUnmergedTree = true).performClick()
                     capture("trip-form")
                     click("Volver")
-                    rule.onNodeWithContentDescription("Nuevo viaje").assertIsDisplayed()
+                    rule.onNodeWithContentDescription("Nuevo viaje", useUnmergedTree = true).assertIsDisplayed()
                 }
                 "menu" -> {
                     rule.onNodeWithText("Catalogo de platos").performClick()

@@ -1,6 +1,7 @@
 package com.majyd.casa.ui.trips
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -9,12 +10,20 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
 import com.majyd.casa.data.model.ColorTheme
 import com.majyd.casa.test.TestComposeActivity
 import com.majyd.casa.ui.theme.CasaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.runBlocking
 
 @RunWith(AndroidJUnit4::class)
 class TripCoverPanoramaTest {
@@ -38,6 +47,65 @@ class TripCoverPanoramaTest {
             } finally {
                 source.recycle()
             }
+        }
+    }
+
+    @Test
+    fun pickerImageBoundsProbeDoesNotTreatExpectedNullDecodeAsUnreadable() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = File(context.cacheDir, "trip-cover-picker-${System.nanoTime()}.jpg")
+        val source = Bitmap.createBitmap(480, 320, Bitmap.Config.ARGB_8888)
+        try {
+            FileOutputStream(file).use { output -> check(source.compress(Bitmap.CompressFormat.JPEG, 90, output)) }
+            val decoded = decodeTripCover(context, Uri.fromFile(file))
+            try {
+                assertEquals(480, decoded.width)
+                assertEquals(320, decoded.height)
+            } finally {
+                decoded.recycle()
+            }
+        } finally {
+            source.recycle()
+            file.delete()
+        }
+    }
+
+    @Test
+    fun mediaStorePngAndJpegUrisDecodeThroughContentResolver() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val resolver = context.contentResolver
+        val source = Bitmap.createBitmap(480, 320, Bitmap.Config.ARGB_8888)
+        try {
+            listOf(
+                Triple("png", "image/png", Bitmap.CompressFormat.PNG),
+                Triple("jpg", "image/jpeg", Bitmap.CompressFormat.JPEG),
+            ).forEach { (extension, mimeType, format) ->
+                val uri = requireNotNull(resolver.insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, "domestic-cover-test-${System.nanoTime()}.$extension")
+                        put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/DomesticTest")
+                    },
+                ))
+                try {
+                    resolver.openOutputStream(uri)?.use { output ->
+                        check(source.compress(format, 90, output))
+                    } ?: error("MediaStore no abrió el destino de prueba")
+
+                    val decoded = decodeTripCover(context, uri)
+                    try {
+                        assertEquals(480, decoded.width)
+                        assertEquals(320, decoded.height)
+                    } finally {
+                        decoded.recycle()
+                    }
+                } finally {
+                    resolver.delete(uri, null, null)
+                }
+            }
+        } finally {
+            source.recycle()
         }
     }
 

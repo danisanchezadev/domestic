@@ -57,8 +57,9 @@ internal data class TripCoverImageDraft(
 
 internal suspend fun decodeTripCover(context: Context, uri: Uri, maxDecodeSide: Int = MAX_SOURCE_SIDE): Bitmap = withContext(Dispatchers.IO) {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        ?: error("No se pudo leer la fotografía seleccionada.")
+    val boundsInput = context.contentResolver.openInputStream(uri)
+        ?: error("No se pudo abrir la fotografía seleccionada.")
+    boundsInput.use { BitmapFactory.decodeStream(it, null, bounds) }
     require(bounds.outWidth > 0 && bounds.outHeight > 0 && bounds.outWidth.toLong() * bounds.outHeight <= 80_000_000L) {
         "La fotografía está dañada o tiene dimensiones demasiado grandes."
     }

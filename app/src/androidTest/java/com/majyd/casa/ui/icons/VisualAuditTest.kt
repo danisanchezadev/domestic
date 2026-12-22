@@ -123,7 +123,9 @@ class VisualAuditTest {
         val full = InstrumentationRegistry.getArguments().getString("ico04") == "true"
         for (route in listOf("trips", "calendar", "calendar_settings", "recipe_book", "economy", "dishes")) {
             rule.runOnIdle { nav.navigate(route) }
-            if (route == "trips") rule.onNodeWithContentDescription("Nuevo viaje").performClick()
+            if (route == "trips") {
+                rule.onNodeWithContentDescription("Nuevo viaje", useUnmergedTree = true).performClick()
+            }
             for (dark in listOf(false, true)) for ((i, theme) in ColorTheme.entries.withIndex()) {
                 if (!full && (i != 0 || !dark)) continue
                 rule.runOnIdle {

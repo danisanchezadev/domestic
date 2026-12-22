@@ -16,6 +16,8 @@ import com.majyd.casa.data.model.TripLuggageSaveResult
 import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.model.TripServiceType
 import com.majyd.casa.data.model.TripServiceSaveResult
+import com.majyd.casa.data.model.TripDashboardRules
+import com.majyd.casa.data.model.TripStatus
 import com.majyd.casa.sync.DeviceManager
 import com.majyd.casa.sync.RoomSyncOperationRepository
 import com.majyd.casa.sync.SyncChangeNotifier
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,6 +35,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
 class RoomTripPreparationIntegrityTest {
@@ -329,6 +333,38 @@ class RoomTripPreparationIntegrityTest {
             cropOffsetY = 0f,
         )
         assertEquals("Edición válida", versioned?.name)
+    }
+
+    @Test
+    fun tripDatesRemainEpochDaysFromSaveThroughRoomObservationAndDashboardRules() = runBlocking {
+        val start = LocalDate.now().plusDays(3).toEpochDay()
+        val end = LocalDate.now().plusDays(5).toEpochDay()
+        val saved = requireNotNull(repository.saveTripWithCover(
+            id = null,
+            expectedVersion = null,
+            name = "Viaje con fechas",
+            destination = "Destino de prueba",
+            startDate = start,
+            endDate = end,
+            participantIds = emptySet(),
+            notes = "",
+            coverAttachmentId = null,
+            cropScale = 1f,
+            cropOffsetX = 0f,
+            cropOffsetY = 0f,
+        ))
+
+        assertEquals(start, saved.startDate)
+        assertEquals(end, saved.endDate)
+        assertEquals(start, database.tripDao().getTrip(saved.id)?.startDate)
+        assertEquals(end, database.tripDao().getTrip(saved.id)?.endDate)
+
+        val observed = requireNotNull(repository.observeTrips().first().single { it.id == saved.id })
+        assertEquals(start, observed.startDate)
+        assertEquals(end, observed.endDate)
+        assertEquals(TripStatus.UPCOMING, TripDashboardRules.status(observed, LocalDate.now().toEpochDay()))
+        assertEquals(3L, TripDashboardRules.inclusiveDuration(observed.startDate, observed.endDate))
+        assertFalse(TripDashboardRules.dateLabel(observed).contains("pendientes"))
     }
 
     @Test

@@ -21,7 +21,6 @@ import com.majyd.casa.data.repository.TripRepository
 import com.majyd.casa.data.repository.SettingsRepository
 import com.majyd.casa.data.model.AppPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,14 +127,12 @@ class TripsViewModel @Inject constructor(
         }
     }
 
-    fun saveTrip(id: String?, expectedVersion: Long?, name: String, destination: String, start: String, end: String, participants: Set<String>, notes: String, selectedCoverId: String?, pendingCoverDraftId: String?, cropScale: Float, cropOffsetX: Float, cropOffsetY: Float, onSaved: () -> Unit, onStale: (TripItem) -> Unit) = viewModelScope.launch {
+    fun saveTrip(id: String?, expectedVersion: Long?, name: String, destination: String, startDate: Long?, endDate: Long?, participants: Set<String>, notes: String, selectedCoverId: String?, pendingCoverDraftId: String?, cropScale: Float, cropOffsetX: Float, cropOffsetY: Float, onSaved: () -> Unit, onStale: (TripItem) -> Unit) = viewModelScope.launch {
         if (!saveTripMutex.tryLock()) return@launch
         _savingTrip.value = true
         var importedCoverId: String? = null
         var committed = false
         try {
-            val startDate = start.toLocalDateOrNull()?.toEpochDay()
-            val endDate = end.toLocalDateOrNull()?.toEpochDay()
             importedCoverId = pendingCoverDraftId?.let { repository.importTripCoverDraft(it) }
             val result = repository.saveTripWithCover(id, expectedVersion, name, destination, startDate, endDate, participants, notes, importedCoverId ?: selectedCoverId, cropScale, cropOffsetX, cropOffsetY)
             if (result != null) {
@@ -318,7 +315,6 @@ class TripsViewModel @Inject constructor(
     private fun <T> kotlinx.coroutines.flow.Flow<T>.recoverObservation() =
         ObservationRecovery.run { recover(::observationFailed) }
 
-    private fun String.toLocalDateOrNull() = runCatching { if (isBlank()) null else LocalDate.parse(this) }.getOrNull()
     private fun String.toMinutesOrNull(): Int? = split(":").takeIf { it.size == 2 }?.let { (h, m) -> h.toIntOrNull()?.times(60)?.plus(m.toIntOrNull() ?: return@let null) }?.takeIf { it in 0..1439 }
     private fun duration(start: Int?, end: Int?): Int? = if (start == null || end == null) null else if (end >= start) end - start else (24 * 60 - start) + end
 }

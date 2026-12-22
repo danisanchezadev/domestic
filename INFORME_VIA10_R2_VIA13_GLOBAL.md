@@ -42,3 +42,7 @@ La consolidación global NO está conseguida. Permanecen fases parciales y la tr
 El bloqueo de AVD anterior dejó de ser vigente: `Medium_Phone_API_36.0` se inició y conectó mediante ADB (API 36, `/data` 16 GB total/14 GB libre). La suite global posterior terminó 110 pruebas instrumentadas, 2 omitidas al requerir un peer E2E real y 0 fallos; además pasaron `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest`, `verifyIconography`, `verifyStringEncoding` y `lintDebug`. La APK se instaló y arrancó, sin fatal/ANR observado.
 
 Esta evidencia actualiza únicamente ARC02/VIA07-R6; no cambia el estado independiente de las fases VIA10/VIA13 ni elimina la limitación existente de transferencia binaria. Los recorridos manuales de ciclo de vida de carátula y la inspección visual real de las capturas siguen pendientes; consultar `INFORME_ARC02_R1_VIA07_R6.md` para el desglose. La consolidación global continúa parcial.
+
+## Actualización de cierre ARC02-R1/VIA07-R6 (2026-12-21)
+
+El selector de fotografías quedó corregido y validado en AVD: tras elegir y recortar una imagen, se guardó en un viaje QA y persistió en la ficha tras relanzar la app. La suite final se repitió completa: 103 unit tests sin fallos y 111 instrumented tests, 2 E2E omitidos por requerir peer real y 0 fallos. Este resultado solo actualiza ARC02-R1/VIA07-R6; no cambia las fases globales VIA10/VIA13 ni habilita sincronización binaria de carátulas, que permanece fuera de alcance. Detalle en `INFORME_ARC02_R1_VIA07_R6.md`.

@@ -48,3 +48,11 @@ La conclusión anterior describe el estado de una ejecución anterior y queda su
 - Alcance no verificado manualmente: no se recorrió en UI real toda la secuencia selector → recreación → guardar/cancelar/cambiar/quitar → reinicio; las seis combinaciones de tema/brillo se comprobaron con aserciones de UI, pero no se revisaron capturas visualmente. La migración instrumentada sí quedó incluida en la suite global. Por ello, cierre global: PARCIAL, no «conseguido» visual/end-to-end.
 
 Antipatrones relevantes revisados: F02/F07/F09 (acciones y estados/error/borrador), A03 (área táctil), D02/D24 (compensación y publicación segura), P01/P18/P24 (IO, bitmaps y caché), S15/S16/S20/S21 (acceso y archivos), T01/T07/T08 (prueba de comportamiento, causa y evidencia visual).
+
+## Continuación ARC02-R1/VIA07-R6 (2026-12-21)
+
+El falso error de lectura de la imagen se reprodujo en el AVD y se corrigió en el sondeo de dimensiones: el `null` devuelto por `BitmapFactory` con `inJustDecodeBounds` es esperado y ya no se interpreta como stream ilegible. La prueba instrumentada de regresión pasa. El flujo manual real Photo Picker → recorte → formulario → guardado → ficha → cierre forzado/reapertura conservó la carátula local. La suite final pasó: 103 unit tests y 111 instrumented tests, con 2 E2E omitidos por necesitar peer real y 0 fallos; además pasaron compilación, lint, iconografía y codificación. Transferencia binaria y E2E entre peers siguen fuera/no verificadas respectivamente; no se amplía aquí ARC03.
+
+## Actualización CAR10/VIA07 (2026-12-21)
+
+La lectura manual de una captura PNG elegida con Photo Picker nativo y URI de proveedor MediaStore se completó en el AVD: recorte y preview abrieron correctamente. Se añadieron tests de ContentResolver con MediaStore PNG/JPEG. También se corrigió la pérdida de fechas al guardar: el formulario pasaba epoch-day como decimal y el ViewModel esperaba ISO, ocultando el parseo fallido como `null`; ahora se pasan epoch-day `Long?` directamente. Un viaje QA independiente quedó guardado y su tarjeta muestra `22 – 24 de diciembre de 2026`. Suite final: 113 instrumented, 2 omitidos (peer E2E), 0 fallos; unit tests, assemble, lint, iconography, string encoding y diff-check pasaron. Véase `INFORME_ARC02_R1_VIA07_R6.md` para detalle. No se modificó el viaje Berlín del usuario.

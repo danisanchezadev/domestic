@@ -581,7 +581,7 @@ class TripsDashboardUiTest {
         val fixture = createFixture(emptyList())
         val restorationTester = StateRestorationTester(rule)
         restorationTester.setContent {
-            val currentPreferences by fixture.settings.preferences.collectAsState(initial = fixture.preferences)
+            val currentPreferences by fixture.settings.preferences.collectAsState(initial = fixture.initialPreferences)
             CasaTheme(currentPreferences.darkMode, currentPreferences.colorTheme) {
                 Surface(Modifier.testTag("via08-screen")) {
                     TripsScreen(preferences = currentPreferences, onBack = {}, viewModel = fixture.viewModel, timeSource = fixture.time)

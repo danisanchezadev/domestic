@@ -1718,7 +1718,7 @@ private fun TripEditorScreen(
     viewModel: TripsViewModel,
     saving: Boolean,
     onBack: () -> Unit,
-    onSave: (String, String, String, String, String, Set<String>, String?, String?, Float, Float, Float) -> Unit,
+    onSave: (String, String, Long?, Long?, String, Set<String>, String?, String?, Float, Float, Float) -> Unit,
 ) {
     var destination by rememberSaveable(trip.id, formRevision) { mutableStateOf(trip.destination.ifBlank { trip.name }) }
     var start by rememberSaveable(trip.id, formRevision) { mutableStateOf(trip.startDate) }
@@ -1739,8 +1739,9 @@ private fun TripEditorScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-                if (uri != null && !coverProcessing && !saving) scope.launch {
+
+    fun processSelectedPhoto(uri: Uri?) {
+        if (uri != null && !coverProcessing && !saving) scope.launch {
             coverProcessing = true
             coverError = null
             var decoded: Bitmap? = null
@@ -1763,9 +1764,13 @@ private fun TripEditorScreen(
                 importedId?.let { runCatching { viewModel.discardTripCoverDraftNow(it) } }
                 decoded?.recycle()
                 coverError = failure.message ?: "No se pudo procesar la fotografía."
-            } finally { coverProcessing = false }
+            } finally {
+                coverProcessing = false
+            }
         }
     }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), onResult = ::processSelectedPhoto)
     LaunchedEffect(cropDialogOpen, cropSourceId) {
         val sourceId = cropSourceId
         if (cropDialogOpen && sourceId != null && cropSource == null) {
@@ -1842,7 +1847,7 @@ private fun TripEditorScreen(
                             error = validation
                             if (validation == null && !saving) {
                                 val internalName = trip.name.ifBlank { destination.trim() }.let { if (trip.id.isBlank()) destination.trim() else it }
-                                onSave(internalName, destination.trim(), start?.toString().orEmpty(), end?.toString().orEmpty(), trip.notes, selectedIds.toSet(), coverId, pendingCoverDraftId, cropScale, cropOffsetX, cropOffsetY)
+                                onSave(internalName, destination.trim(), start, end, trip.notes, selectedIds.toSet(), coverId, pendingCoverDraftId, cropScale, cropOffsetX, cropOffsetY)
                             }
                         },
                         enabled = destination.isNotBlank() && !saving && !coverProcessing,
@@ -1883,7 +1888,7 @@ private fun TripEditorScreen(
             }
             item {
                 EditorCard(null, "Destino") {
-                    OutlinedTextField(destination, { destination = it; error = null }, Modifier.fillMaxWidth(), placeholder = { Text("Dublín, Irlanda") }, singleLine = true, isError = error?.contains("destino", true) == true, shape = RoundedCornerShape(14.dp))
+                    OutlinedTextField(destination, { destination = it; error = null }, Modifier.fillMaxWidth(), placeholder = { Text("Ciudad o país") }, singleLine = true, isError = error?.contains("destino", true) == true, shape = RoundedCornerShape(14.dp))
                 }
             }
             item {
