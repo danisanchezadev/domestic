@@ -7,6 +7,7 @@ import com.majyd.casa.data.model.HouseholdState
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
+import com.majyd.casa.data.model.TripPackingCatalog
 import com.majyd.casa.data.model.TripPreparationItem
 import com.majyd.casa.data.model.TripPreparationSaveResult
 import com.majyd.casa.data.model.TripLuggageSaveResult
@@ -198,7 +199,12 @@ class TripsViewModel @Inject constructor(
         }
     }
     fun addLuggageIfMissing(tripId: String, existing: List<TripLuggageItem>, name: String, sourceKey: String? = null, category: String = "Otros") {
-        if (sourceKey != null || existing.none { it.name.equals(name, ignoreCase = true) }) addLuggage(tripId, name, 1, sourceKey, category)
+        val preset = sourceKey?.let(TripPackingCatalog.entryBySourceKey::get)
+        val exists = existing.any { current ->
+            if (preset == null) current.name.trim().equals(name.trim(), ignoreCase = true)
+            else TripPackingCatalog.matchesExistingItem(preset, current.name, current.sourceKey)
+        }
+        if (!exists) addLuggage(tripId, name, 1, sourceKey, category)
     }
     fun addActivity(tripId: String, dayIndex: Int, time: String, title: String, type: String, location: String, dateEpochDay: Long? = null, endTime: String = "", notes: String = "", durationMinutes: Int? = null) = operation {
         val start = time.toMinutesOrNull()

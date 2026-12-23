@@ -17,6 +17,17 @@ class TripPackingCatalogTest {
     }
 
     @Test
+    fun luggageCategoriesUseApprovedLabelsAndKeepLegacyStoredValuesReadable() {
+        assertEquals(
+            listOf("Ropa", "Calzado", "Higiene", "Salud", "Documentación", "Tecnología", "Accesorios", "Equipamiento especial", "Otros"),
+            TripLuggageCategories.values,
+        )
+        assertEquals("Higiene", TripLuggageCategories.canonical("Higiene personal"))
+        assertEquals("Salud", TripLuggageCategories.canonical("Salud y medicación"))
+        assertEquals("Otros", TripLuggageCategories.canonical("Categoría desconocida"))
+    }
+
+    @Test
     fun legacyPresetKeysRemainStable() {
         val expected = setOf(
             "general:ropa interior", "general:camisetas", "general:pijama", "general:cepillo de dientes",
@@ -37,5 +48,12 @@ class TripPackingCatalogTest {
         assertTrue(TripPackingTemplate.WARM in canonical.templates)
         assertEquals("general:gafas de sol", TripPackingCatalog.canonicalSourceKey("calor:gafas de sol"))
         assertEquals(setOf("general:gafas de sol", "calor:gafas de sol"), TripPackingCatalog.compatibleSourceKeys("calor:gafas de sol"))
+    }
+
+    @Test
+    fun templateRecognizesLegacyKeysAndManuallyCreatedItemsByName() {
+        val preset = TripPackingCatalog.entryBySourceKey.getValue("general:gafas de sol")
+        assertTrue(TripPackingCatalog.matchesExistingItem(preset, "Gafas de sol", null))
+        assertTrue(TripPackingCatalog.matchesExistingItem(preset, "Gafas de sol", "calor:gafas de sol"))
     }
 }

@@ -10,14 +10,20 @@ object TripLuggageCategories {
     val values = listOf(
         "Ropa",
         "Calzado",
-        "Higiene personal",
-        "Salud y medicación",
+        "Higiene",
+        "Salud",
         "Documentación",
         "Tecnología",
         "Accesorios",
         "Equipamiento especial",
         "Otros",
     )
+
+    fun canonical(value: String): String = when (value) {
+        "Higiene personal" -> "Higiene"
+        "Salud y medicación" -> "Salud"
+        else -> value.takeIf { it in values } ?: "Otros"
+    }
 }
 
 data class TripPackingPreset(
@@ -43,20 +49,20 @@ object TripPackingCatalog {
         add("general:calzado habitual", "Calzado habitual", "Calzado", TripPackingTemplate.GENERAL)
         add("general:calzado comodo", "Calzado cómodo", "Calzado", TripPackingTemplate.GENERAL)
         add("general:calzado adicional", "Calzado adicional", "Calzado", TripPackingTemplate.GENERAL)
-        add("general:cepillo de dientes", "Cepillo de dientes", "Higiene personal", TripPackingTemplate.GENERAL)
-        add("general:pasta de dientes", "Pasta de dientes", "Higiene personal", TripPackingTemplate.GENERAL)
-        add("general:desodorante", "Desodorante", "Higiene personal", TripPackingTemplate.GENERAL)
-        add("general:gel", "Gel", "Higiene personal", TripPackingTemplate.GENERAL)
-        add("general:champu", "Champú", "Higiene personal", TripPackingTemplate.GENERAL)
-        add("general:peine o cepillo", "Peine o cepillo", "Higiene personal", TripPackingTemplate.GENERAL)
-        add("general:productos de higiene personal", "Productos de higiene personal", "Higiene personal", TripPackingTemplate.GENERAL)
-        add("general:panuelos", "Pañuelos", "Higiene personal", TripPackingTemplate.GENERAL)
-        add("general:toalla", "Toalla", "Higiene personal", TripPackingTemplate.GENERAL)
-        add("general:medicacion habitual", "Medicación habitual", "Salud y medicación", TripPackingTemplate.GENERAL)
-        add("general:botiquin", "Botiquín", "Salud y medicación", TripPackingTemplate.GENERAL)
-        add("general:gafas graduadas", "Gafas graduadas", "Salud y medicación", TripPackingTemplate.GENERAL)
-        add("general:lentillas y accesorios", "Lentillas y accesorios", "Salud y medicación", TripPackingTemplate.GENERAL)
-        add("general:productos sanitarios personales", "Productos sanitarios personales", "Salud y medicación", TripPackingTemplate.GENERAL)
+        add("general:cepillo de dientes", "Cepillo de dientes", "Higiene", TripPackingTemplate.GENERAL)
+        add("general:pasta de dientes", "Pasta de dientes", "Higiene", TripPackingTemplate.GENERAL)
+        add("general:desodorante", "Desodorante", "Higiene", TripPackingTemplate.GENERAL)
+        add("general:gel", "Gel", "Higiene", TripPackingTemplate.GENERAL)
+        add("general:champu", "Champú", "Higiene", TripPackingTemplate.GENERAL)
+        add("general:peine o cepillo", "Peine o cepillo", "Higiene", TripPackingTemplate.GENERAL)
+        add("general:productos de higiene personal", "Productos de higiene personal", "Higiene", TripPackingTemplate.GENERAL)
+        add("general:panuelos", "Pañuelos", "Higiene", TripPackingTemplate.GENERAL)
+        add("general:toalla", "Toalla", "Higiene", TripPackingTemplate.GENERAL)
+        add("general:medicacion habitual", "Medicación habitual", "Salud", TripPackingTemplate.GENERAL)
+        add("general:botiquin", "Botiquín", "Salud", TripPackingTemplate.GENERAL)
+        add("general:gafas graduadas", "Gafas graduadas", "Salud", TripPackingTemplate.GENERAL)
+        add("general:lentillas y accesorios", "Lentillas y accesorios", "Salud", TripPackingTemplate.GENERAL)
+        add("general:productos sanitarios personales", "Productos sanitarios personales", "Salud", TripPackingTemplate.GENERAL)
         add("general:documentacion", "Documentación", "Documentación", TripPackingTemplate.GENERAL)
         add("general:dni", "DNI", "Documentación", TripPackingTemplate.GENERAL)
         add("general:pasaporte", "Pasaporte", "Documentación", TripPackingTemplate.GENERAL)
@@ -90,7 +96,7 @@ object TripPackingCatalog {
         add("frio:gorro", "Gorro", "Accesorios", TripPackingTemplate.COLD)
         add("frio:calcetines termicos", "Calcetines térmicos", "Ropa", TripPackingTemplate.COLD)
         add("frio:calzado impermeable", "Calzado para frío", "Calzado", TripPackingTemplate.COLD)
-        add("frio:proteccion labial", "Protección labial", "Higiene personal", TripPackingTemplate.COLD)
+        add("frio:proteccion labial", "Protección labial", "Higiene", TripPackingTemplate.COLD)
         add("frio:equipamiento de invierno", "Equipamiento de invierno", "Equipamiento especial", TripPackingTemplate.COLD)
 
         add("calor:ropa ligera", "Ropa ligera", "Ropa", TripPackingTemplate.WARM)
@@ -98,8 +104,8 @@ object TripPackingCatalog {
         add("calor:bañador", "Bañador", "Ropa", TripPackingTemplate.WARM)
         add("calor:sandalias", "Sandalias", "Calzado", TripPackingTemplate.WARM)
         add("calor:gorra o sombrero", "Gorra o sombrero", "Accesorios", TripPackingTemplate.WARM)
-        add("calor:protector solar", "Protector solar", "Higiene personal", TripPackingTemplate.WARM)
-        add("calor:repelente de insectos", "Repelente de insectos", "Higiene personal", TripPackingTemplate.WARM)
+        add("calor:protector solar", "Protector solar", "Higiene", TripPackingTemplate.WARM)
+        add("calor:repelente de insectos", "Repelente de insectos", "Higiene", TripPackingTemplate.WARM)
         add("calor:toalla de playa", "Toalla de playa", "Accesorios", TripPackingTemplate.WARM)
         add("calor:bolsa impermeable", "Bolsa impermeable", "Accesorios", TripPackingTemplate.WARM)
         add("calor:equipamiento de playa o piscina", "Equipamiento de playa o piscina", "Equipamiento especial", TripPackingTemplate.WARM)
@@ -117,4 +123,8 @@ object TripPackingCatalog {
         val canonical = canonicalSourceKey(sourceKey)
         return sourceKeyAliases.filterValues { it == canonical }.keys + canonical
     }
+
+    fun matchesExistingItem(preset: TripPackingPreset, itemName: String, itemSourceKey: String?): Boolean =
+        (itemSourceKey != null && itemSourceKey in compatibleSourceKeys(preset.sourceKey)) ||
+            itemName.trim().equals(preset.name.trim(), ignoreCase = true)
 }

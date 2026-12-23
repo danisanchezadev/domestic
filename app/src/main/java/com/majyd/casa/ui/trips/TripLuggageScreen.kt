@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +54,7 @@ import com.majyd.casa.data.model.TripPackingCatalog
 import com.majyd.casa.data.model.TripPackingTemplate
 import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
+import java.text.Collator
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -89,7 +91,7 @@ internal fun TripLuggageScreen(
         ColorTheme.ULTRAMAR -> R.drawable.travel_header_ultramar
     }
     var page by rememberSaveable { mutableStateOf(LuggagePage.LIST) }
-    var filter by rememberSaveable { mutableStateOf(LuggageFilter.PENDING) }
+    var filter by remember(trip.id) { mutableStateOf(LuggageFilter.PENDING) }
     var query by rememberSaveable { mutableStateOf("") }
     var categoryFilter by rememberSaveable { mutableStateOf("Todas") }
     var expandedTemplateCategories by rememberSaveable { mutableStateOf(TripLuggageCategories.values.toSet()) }
@@ -130,51 +132,72 @@ internal fun TripLuggageScreen(
                 item { Text(if (observation is TripsObservation.Failed) "No se pudo cargar el equipaje. Vuelve a intentarlo." else "Cargando equipaje…", modifier = Modifier.padding(12.dp)) }
             } else {
                 val preparedCount = luggage.count { it.prepared }
-                item {
+                if (luggage.isNotEmpty()) item {
                     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("Preparados $preparedCount de ${luggage.size}", fontWeight = FontWeight.Bold)
-                            androidx.compose.material3.LinearProgressIndicator(progress = { if (luggage.isEmpty()) 0f else preparedCount.toFloat() / luggage.size }, modifier = Modifier.fillMaxWidth())
+                            androidx.compose.material3.LinearProgressIndicator(progress = { preparedCount.toFloat() / luggage.size }, modifier = Modifier.fillMaxWidth())
                             Text("${luggage.size - preparedCount} pendientes", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LuggageActionCard("Añadir desde plantilla", DomesticIcons.Trips, { page = LuggagePage.TEMPLATES; selectedSourceKeys = emptySet() }, Modifier.weight(1f))
-                        LuggageActionCard("Nuevo elemento", DomesticIcons.Add, ::openNew, Modifier.weight(1f))
+                        LuggageActionCard("Plantillas", DomesticIcons.Trips, { page = LuggagePage.TEMPLATES; selectedSourceKeys = emptySet() }, Modifier.weight(1f))
+                        LuggageActionCard("Nuevo artículo", DomesticIcons.Add, ::openNew, Modifier.weight(1f))
                     }
                 }
-                item {
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Buscar en el equipaje") }, leadingIcon = { DomesticIcon(DomesticIcons.Search, null) })
-                }
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        LuggageFilter.entries.forEach { option ->
-                            TextButton(onClick = { filter = option }) { Text(when (option) { LuggageFilter.PENDING -> "Pendientes"; LuggageFilter.PREPARED -> "Preparados"; LuggageFilter.ALL -> "Todos" }, fontWeight = if (filter == option) FontWeight.Bold else FontWeight.Normal) }
-                        }
-                        Box {
-                            TextButton(onClick = { categoryMenu = true }) { Text(categoryFilter); DomesticIcon(DomesticIcons.Expand, null, Modifier.size(16.dp)) }
-                            DropdownMenu(categoryMenu, { categoryMenu = false }) {
-                                (listOf("Todas") + TripLuggageCategories.values).forEach { category ->
-                                    DropdownMenuItem(text = { Text(category) }, onClick = { categoryFilter = category; categoryMenu = false })
+                if (luggage.isEmpty()) {
+                    item { Text("Tu lista de equipaje está vacía. Añade artículos desde Plantillas o créalos manualmente.", modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
+                } else {
+                    item {
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Buscar en el equipaje") }, leadingIcon = { DomesticIcon(DomesticIcons.Search, null) })
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LuggageFilter.entries.forEach { option ->
+                                TextButton(onClick = { filter = option }) { Text(when (option) { LuggageFilter.PENDING -> "Pendientes"; LuggageFilter.PREPARED -> "Preparados"; LuggageFilter.ALL -> "Todos" }, fontWeight = if (filter == option) FontWeight.Bold else FontWeight.Normal) }
+                            }
+                            Box {
+                                TextButton(onClick = { categoryMenu = true }) {
+                                    Text(if (categoryFilter == "Todas") categoryFilter else TripLuggageCategories.canonical(categoryFilter))
+                                    DomesticIcon(DomesticIcons.Expand, null, Modifier.size(16.dp))
+                                }
+                                DropdownMenu(categoryMenu, { categoryMenu = false }) {
+                                    (listOf("Todas") + TripLuggageCategories.values).forEach { category ->
+                                        DropdownMenuItem(text = { Text(category) }, onClick = { categoryFilter = category; categoryMenu = false })
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                val visible = luggage.filter { item ->
-                    (filter == LuggageFilter.ALL || (filter == LuggageFilter.PREPARED) == item.prepared) &&
-                        (categoryFilter == "Todas" || item.category == categoryFilter) &&
-                        (query.isBlank() || item.name.contains(query.trim(), ignoreCase = true))
-                }.sortedWith(compareBy<TripLuggageItem> { it.category.lowercase() }.thenBy { it.name.lowercase() })
-                if (visible.isEmpty()) item { Text(if (luggage.isEmpty()) "Aún no hay artículos. Añade uno desde el catálogo o créalo." else "No hay artículos para estos filtros.", modifier = Modifier.padding(12.dp)) }
-                TripLuggageCategories.values.forEach { category ->
-                    val group = visible.filter { it.category == category }
-                    if (group.isNotEmpty()) {
-                        item(key = "luggage-category-$category") { Text(category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp)) }
-                        items(group, key = { it.id }) { item ->
-                            LuggageItemCard(item, onToggle = { viewModel.toggleLuggage(item) }, onEdit = { openEdit(item) }, onDelete = { deleteCandidate = item })
+                    val visible = luggage.filter { item ->
+                        (filter == LuggageFilter.ALL || (filter == LuggageFilter.PREPARED) == item.prepared) &&
+                            (categoryFilter == "Todas" || TripLuggageCategories.canonical(item.category) == TripLuggageCategories.canonical(categoryFilter)) &&
+                            (query.isBlank() || item.name.contains(query.trim(), ignoreCase = true))
+                    }
+                    val visibleByCategory = visible.groupBy { TripLuggageCategories.canonical(it.category) }
+                    if (visible.isEmpty()) item {
+                        Text(
+                            if (luggage.all { it.prepared }) "Equipaje completo: todos los artículos están preparados."
+                            else "No hay artículos para estos filtros.",
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                    TripLuggageCategories.values.forEach { category ->
+                        val group = visibleByCategory[category].orEmpty().sortedBySpanishName { it.name }
+                        if (group.isNotEmpty()) {
+                            val categoryItems = luggage.filter { TripLuggageCategories.canonical(it.category) == category }
+                            val categoryPrepared = categoryItems.count { it.prepared }
+                            item(key = "luggage-category-$category") {
+                                Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(category, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("$categoryPrepared/${categoryItems.size} preparados", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            items(group, key = { it.id }) { item ->
+                                LuggageItemCard(item, onToggle = { viewModel.toggleLuggage(item) }, onEdit = { openEdit(item) }, onDelete = { deleteCandidate = item })
+                            }
                         }
                     }
                 }
@@ -193,7 +216,9 @@ internal fun TripLuggageScreen(
                 }
             }
             TripLuggageCategories.values.forEach { category ->
-                val presets = TripPackingCatalog.entries.filter { it.category == category && selectedTemplate in it.templates.map(TripPackingTemplate::name) }
+                val presets = TripPackingCatalog.entries
+                    .filter { it.category == category && selectedTemplate in it.templates.map(TripPackingTemplate::name) }
+                    .sortedBySpanishName { it.name }
                 if (presets.isNotEmpty()) {
                     val categoryExpanded = category in expandedTemplateCategories
                     item(key = "template-category-$category") {
@@ -206,7 +231,9 @@ internal fun TripLuggageScreen(
                         }
                     }
                     if (categoryExpanded) items(presets, key = { it.sourceKey }) { preset ->
-                        val included = luggage.orEmpty().any { it.sourceKey == preset.sourceKey }
+                        val included = luggage.orEmpty().any { item ->
+                            TripPackingCatalog.matchesExistingItem(preset, item.name, item.sourceKey)
+                        }
                         val checked = preset.sourceKey in selectedSourceKeys
                         Card(Modifier.fillMaxWidth().clickable(enabled = !included) { selectedSourceKeys = if (checked) selectedSourceKeys - preset.sourceKey else selectedSourceKeys + preset.sourceKey }, colors = CardDefaults.cardColors(containerColor = if (included) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -224,7 +251,10 @@ internal fun TripLuggageScreen(
                     selected.forEach { viewModel.addLuggageIfMissing(trip.id, luggage.orEmpty(), it.name, it.sourceKey, it.category) }
                     selectedSourceKeys = emptySet()
                     page = LuggagePage.LIST
-                }, enabled = selectedSourceKeys.isNotEmpty() && luggage != null, modifier = Modifier.fillMaxWidth()) { Text("Añadir seleccionados (${selectedSourceKeys.size})") }
+                }, enabled = selectedSourceKeys.isNotEmpty() && luggage != null, modifier = Modifier.fillMaxWidth()) {
+                    val count = selectedSourceKeys.size
+                    Text(if (count == 1) "Añadir 1 artículo" else "Añadir $count artículos")
+                }
             }
         } else {
             item { LuggageEditor(item = editing, onSave = { name, category, quantity ->
@@ -244,15 +274,15 @@ internal fun TripLuggageScreen(
 @Composable
 private fun LuggageItemCard(item: TripLuggageItem, onToggle: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = if (item.prepared) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(item.prepared, { onToggle() })
             DomesticIcon(luggageCategoryIcon(item.category), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(item.name, fontWeight = FontWeight.SemiBold)
-                if (item.quantity > 1) Text("Cantidad: ${item.quantity}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f).clickable(onClick = onEdit).padding(vertical = 8.dp)) {
+                Text(item.name, fontWeight = FontWeight.SemiBold, textDecoration = if (item.prepared) TextDecoration.LineThrough else TextDecoration.None)
             }
+            Text("×${item.quantity}", modifier = Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Box {
                 IconButton(onClick = { menu = true }) { DomesticIcon(DomesticIcons.More, "Más opciones") }
                 DropdownMenu(menu, { menu = false }) {
@@ -266,19 +296,27 @@ private fun LuggageItemCard(item: TripLuggageItem, onToggle: () -> Unit, onEdit:
 
 private fun luggageCategoryIcon(category: String): DomesticIcons = when (category) {
     "Ropa", "Calzado", "Equipamiento especial" -> DomesticIcons.Trips
-    "Higiene personal" -> DomesticIcons.Household
-    "Salud y medicación" -> DomesticIcons.Contacts
+    "Higiene", "Higiene personal" -> DomesticIcons.Household
+    "Salud", "Salud y medicación" -> DomesticIcons.Contacts
     "Documentación" -> DomesticIcons.Calendar
     "Tecnología" -> DomesticIcons.Settings
     "Accesorios" -> DomesticIcons.Shopping
     else -> DomesticIcons.Information
 }
 
+private fun <T> List<T>.sortedBySpanishName(name: (T) -> String): List<T> {
+    val collator = Collator.getInstance(Locale("es", "ES")).apply { strength = Collator.PRIMARY }
+    return sortedWith { first, second ->
+        collator.compare(name(first), name(second)).takeIf { it != 0 }
+            ?: name(first).compareTo(name(second), ignoreCase = true)
+    }
+}
+
 @Composable
 private fun LuggageEditor(item: TripLuggageItem?, onSave: (String, String, Int) -> Unit, stale: Boolean, onCancel: () -> Unit) {
     var name by remember(item?.id) { mutableStateOf(item?.name.orEmpty()) }
     var quantityText by remember(item?.id) { mutableStateOf((item?.quantity ?: 1).toString()) }
-    var category by remember(item?.id) { mutableStateOf(item?.category ?: "Otros") }
+    var category by remember(item?.id) { mutableStateOf(TripLuggageCategories.canonical(item?.category ?: "Otros")) }
     var categoryMenu by remember { mutableStateOf(false) }
     val quantity = quantityText.toIntOrNull()
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
