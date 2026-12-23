@@ -206,6 +206,24 @@ class TripSyncApplier @Inject constructor(
         }
         val local = dao.getService(payload.id)
         if (local != null && local.tripId != payload.tripId) return false
+        val nestedDocument = payload.serviceDocument
+        if (nestedDocument != null) {
+            if (nestedDocument.serviceId != payload.id || nestedDocument.tripId != payload.tripId ||
+                nestedDocument.tripId.isBlank() ||
+                !isValidAttachmentMetadata(nestedDocument.id, nestedDocument.mimeType, nestedDocument.byteSize, nestedDocument.sha256) ||
+                !isSafeDisplayName(nestedDocument.displayName) || (payload.deleted && !nestedDocument.deleted)
+            ) return false
+            val existingDocument = dao.getServiceDocument(nestedDocument.id)
+            if (existingDocument != null && (existingDocument.tripId != nestedDocument.tripId ||
+                    existingDocument.serviceId != nestedDocument.serviceId || existingDocument.attachmentId != nestedDocument.id)
+            ) return false
+            val existingAttachment = dao.getAttachment(nestedDocument.id)
+            if (existingAttachment != null && (existingAttachment.householdId != payload.householdId ||
+                    existingAttachment.byteSize != nestedDocument.byteSize ||
+                    existingAttachment.mimeType != nestedDocument.mimeType ||
+                    !existingAttachment.sha256.equals(nestedDocument.sha256, ignoreCase = true))
+            ) return false
+        }
         if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId })) {
             dao.upsertService(TripServiceEntity(
                 id = payload.id, tripId = payload.tripId, serviceType = serviceType, title = payload.title, provider = payload.provider,
@@ -226,7 +244,7 @@ class TripSyncApplier @Inject constructor(
                 }
             }
         }
-        payload.serviceDocument?.let { document ->
+        nestedDocument?.let { document ->
             if (document.serviceId != payload.id || document.tripId != payload.tripId) return false
             val documentPayload = TripSyncPayload(
                 kind = "service_document", id = document.id, householdId = payload.householdId,

@@ -33,7 +33,7 @@ class SyncModelsTest {
     @Test
     fun syncAttempt_countsVerifiedAttachmentTransferAsSuccessfulWork() {
         val withFiles = SyncAttemptResult(
-            SyncResult(0, 0, 0, 0, AttachmentSyncResult(AttachmentSyncState.NEGOTIATED, received = 1)),
+            SyncResult(0, 0, 0, 0, AttachmentSyncResult(AttachmentSyncState.COMPLETE, received = 1)),
             "phone-b",
             100L,
             250L,

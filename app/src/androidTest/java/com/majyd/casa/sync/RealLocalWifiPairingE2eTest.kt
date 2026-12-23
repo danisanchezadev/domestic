@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,7 +43,7 @@ class RealLocalWifiPairingE2eTest {
 
         assertEquals(householdId, entryPoint.deviceManager().ensureDevice().householdId)
         assertNotNull(result.attachmentSync)
-        assertEquals(AttachmentSyncState.NEGOTIATED, result.attachmentSync?.state)
+        assertTrue(result.attachmentSync?.state in setOf(AttachmentSyncState.COMPLETE, AttachmentSyncState.PARTIAL))
         println("ARC03_PAIR_RESULT received=${result.received} applied=${result.applied} attachments=${result.attachmentSync}")
     }
 }

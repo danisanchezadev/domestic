@@ -9,6 +9,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.ByteArrayInputStream
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNotNull
@@ -20,6 +22,25 @@ import org.junit.runner.RunWith
 class TripAttachmentStoreTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val store = TripAttachmentStore(context)
+
+    @Test
+    fun deletionWaitsUntilAnOpenedVerifiedTransferStreamIsClosed() = runBlocking {
+        val source = createPng()
+        val stored = store.importUri(Uri.fromFile(source), "Lease.png", "image/png")
+        val stream = store.openVerified(stored.localPath, stored.byteSize, stored.sha256)
+        try {
+            val deletion = async { store.delete(stored.localPath) }
+            delay(50)
+            assertFalse(deletion.isCompleted)
+            stream.close()
+            deletion.await()
+            assertFalse(store.exists(stored.localPath))
+        } finally {
+            runCatching { stream.close() }
+            runCatching { store.delete(stored.localPath) }
+            source.delete()
+        }
+    }
 
     @Test
     fun coverDraftSurvivesTemporarySweepWhileRetainedAndCanBeImportedThenRemoved() = runBlocking {

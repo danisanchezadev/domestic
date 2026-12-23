@@ -9,12 +9,10 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import javax.crypto.Mac
 
-internal class SyncCrypto(authToken: String) {
+internal class SyncCrypto private constructor(private val key: SecretKeySpec) {
     private val random = SecureRandom()
-    private val key = SecretKeySpec(
-        MessageDigest.getInstance("SHA-256").digest(authToken.toByteArray(StandardCharsets.UTF_8)),
-        "AES",
-    )
+
+    constructor(authToken: String) : this(tokenKey(authToken))
 
     fun encrypt(value: String): String {
         val nonce = ByteArray(NONCE_SIZE).also(random::nextBytes)
@@ -50,7 +48,22 @@ internal class SyncCrypto(authToken: String) {
     fun proof(clientNonce: String, serverNonce: String): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(key.encoded, "HmacSHA256"))
-        return Base64.getEncoder().encodeToString(mac.doFinal((clientNonce + serverNonce).toByteArray(StandardCharsets.UTF_8)))
+        return Base64.getEncoder().encodeToString(
+            mac.doFinal((clientNonce + serverNonce).toByteArray(StandardCharsets.UTF_8)),
+        )
+    }
+
+    fun proofContext(vararg fields: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key.encoded, "HmacSHA256"))
+        return Base64.getEncoder().encodeToString(mac.doFinal(encodeContext("domestic-sync-proof-v1", *fields)))
+    }
+
+    fun deriveArc03Session(vararg transcript: String): SyncCrypto {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key.encoded, "HmacSHA256"))
+        val sessionKey = mac.doFinal(encodeContext("domestic-arc03-session-key-v1", *transcript))
+        return SyncCrypto(SecretKeySpec(sessionKey, "AES"))
     }
 
     companion object {
@@ -59,6 +72,23 @@ internal class SyncCrypto(authToken: String) {
             first.toByteArray(StandardCharsets.UTF_8),
             second.toByteArray(StandardCharsets.UTF_8),
         )
+
+        private fun tokenKey(authToken: String) = SecretKeySpec(
+            MessageDigest.getInstance("SHA-256").digest(authToken.toByteArray(StandardCharsets.UTF_8)),
+            "AES",
+        )
+
+        private fun encodeContext(label: String, vararg fields: String): ByteArray {
+            val output = java.io.ByteArrayOutputStream()
+            java.io.DataOutputStream(output).use { data ->
+                (listOf(label) + fields).forEach { field ->
+                    val bytes = field.toByteArray(StandardCharsets.UTF_8)
+                    data.writeInt(bytes.size)
+                    data.write(bytes)
+                }
+            }
+            return output.toByteArray()
+        }
 
         private const val NONCE_SIZE = 12
         private const val TAG_BITS = 128

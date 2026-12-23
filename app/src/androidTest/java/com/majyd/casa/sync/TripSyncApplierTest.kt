@@ -112,6 +112,33 @@ class TripSyncApplierTest {
     }
 
     @Test
+    fun invalidNestedDocumentDoesNotPartiallyPersistItsService() = runTest {
+        val nested = ServiceDocumentSyncRecord(
+            id = "60c14b62-37d1-457f-8bf5-09cb2d61d192",
+            tripId = "trip-1",
+            serviceId = "service-atomic",
+            displayName = "Documento.pdf",
+            mimeType = "application/pdf",
+            byteSize = 100,
+            sha256 = "bad-hash",
+            deleted = false,
+            createdAt = 1,
+            updatedAt = 1,
+            version = 1,
+            updatedByDevice = "remote",
+        )
+        val service = TripSyncPayload(
+            kind = "service", id = "service-atomic", householdId = HOUSEHOLD, tripId = "trip-1",
+            title = "Servicio inválido", serviceType = "HOTEL", currencyCode = "EUR",
+            serviceDocument = nested, deleted = false, createdAt = 1, updatedAt = 1, version = 1, updatedByDevice = "remote",
+        )
+
+        assertFalse(applier.apply(operation("service-atomic-invalid", "trip_service", service, 1)))
+        assertNull(database.tripDao().getService("service-atomic"))
+        assertNull(database.tripDao().getServiceDocument(nested.id))
+    }
+
+    @Test
     fun repeatedOperationIsIdempotent() = runTest {
         val operation = operation("prep-repeat", "trip_preparation", preparationPayload(1, "Pasaportes"), 1)
         assertTrue(applier.apply(operation))

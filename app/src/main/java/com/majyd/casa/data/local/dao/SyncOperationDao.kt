@@ -21,4 +21,10 @@ interface SyncOperationDao {
 
     @Query("SELECT * FROM sync_operations WHERE operationId = :operationId LIMIT 1")
     suspend fun get(operationId: String): SyncOperationEntity?
+
+    @Query("SELECT * FROM sync_operations WHERE householdId = :householdId AND entityType = :entityType AND entityId = :entityId ORDER BY version DESC, updatedAt DESC, createdAt DESC LIMIT 1")
+    suspend fun latestForEntity(householdId: String, entityType: String, entityId: String): SyncOperationEntity?
+
+    @Query("SELECT * FROM sync_operations WHERE householdId = :householdId AND entityType = 'trip_service' AND entityId = :serviceId AND payload LIKE '%' || :documentId || '%' ORDER BY createdAt DESC LIMIT 1")
+    suspend fun latestServiceOperationContaining(householdId: String, serviceId: String, documentId: String): SyncOperationEntity?
 }

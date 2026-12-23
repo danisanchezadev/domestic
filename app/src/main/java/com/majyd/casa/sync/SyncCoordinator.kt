@@ -181,7 +181,6 @@ class SyncCoordinator @Inject constructor(
                     try {
                         attachmentFileSync.acceptOnce(
                             operationPort = PORT,
-                            token = settingsRepository.getSyncAuthToken(),
                             localDeviceId = device.deviceId,
                             householdId = { deviceManager.ensureDevice().householdId },
                             authorizedAuthToken = { remoteId ->
@@ -231,7 +230,8 @@ class SyncCoordinator @Inject constructor(
                                         settingsRepository.getSyncAuthToken(),
                                     )
                                     val fileResult = attachmentFileSync.synchronize(
-                                        peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId, current.householdId,
+                                        peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId,
+                                        peer.deviceId.orEmpty(), current.householdId,
                                     )
                                     syncResult.copy(attachmentSync = fileResult)
                                     val peerId = peer.deviceId ?: peer.serviceName
@@ -292,7 +292,8 @@ class SyncCoordinator @Inject constructor(
                     manual = true,
                 ) { progress -> onProgress(progress.copy(remoteDevice = peer.serviceName)) }
                 val attachments = attachmentFileSync.synchronize(
-                    peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId, current.householdId,
+                    peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId,
+                    peer.deviceId.orEmpty(), current.householdId,
                 )
                 ordinary.copy(attachmentSync = attachments)
             } catch (error: SyncFailureException) {
@@ -360,7 +361,8 @@ class SyncCoordinator @Inject constructor(
                     ?: AuthorizedDeviceEntity(remoteId, householdId, peer.serviceName, now),
             )
             val attachmentSync = attachmentFileSync.synchronize(
-                peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId, householdId,
+                peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId,
+                remoteId, householdId,
             )
             SyncResult(0, 0, incoming.count { !it.applied }, incoming.count { !it.applied }, attachmentSync)
         }
@@ -381,7 +383,8 @@ class SyncCoordinator @Inject constructor(
                     settingsRepository.getSyncAuthToken(),
                 )
                 attachmentFileSync.synchronize(
-                    peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId, current.householdId,
+                    peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId,
+                    peer.deviceId.orEmpty(), current.householdId,
                 )
             }
             true

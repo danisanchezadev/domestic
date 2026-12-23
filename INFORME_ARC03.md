@@ -63,3 +63,21 @@ Ids pertinentes: `D01`, `D02`, `D05`, `D24`, `D30`, `S15`, `S16`, `S20`, `S21`, 
 4. Repetir suite instrumentada completa y revisar estados visuales pendiente/disponible/danado en dispositivo.
 
 No hacer commit/push ni declarar ARC03 CONSEGUIDO hasta cerrar estos puntos.
+
+## Actualización ARC03-R1
+
+Se está trabajando en `INFORME_ARC03_R1.md`. La intervención identificó y está corrigiendo pruebas criptográficas incompletas del servidor, fallback de credencial, bootstrap global del historial, falta de rotación de lotes, contabilización de límites por sentido, resultado que ocultaba archivos no disponibles, carrera de operaciones sobre el mismo archivo y posible persistencia parcial de servicio/documento.
+
+Las correcciones actuales añaden prueba HMAC del servidor y contexto de sesión/dirección/tipo/secuencia, límite temporal de socket, presupuesto compartido de 50 MiB, resultado parcial, selección rotatoria acotada, búsquedas de bootstrap focalizadas y locks por archivo. El secreto criptográfico continúa siendo compartido por hogar; por tanto, la identidad individual de un dispositivo no queda demostrada ante otro miembro que posea ese secreto. La corrección no se debe describir como autenticación fuerte por dispositivo.
+
+La prueba JVM dirigida anterior a los últimos cambios pasó, pero la suite completa, `compileDebugAndroidTest`, las regresiones instrumentadas y los escenarios entre dos instalaciones deben quedar registrados con su resultado definitivo en el informe R1. ADB sigue sin responder durante el inventario en la sesión actual, con los dos AVD existentes listados y sin proceso/listener visible. No se declara completado el recorrido real de ARC03 ni se cambia el resultado global de **PARCIAL**.
+
+### Estado actualizado de ARC03-R1 (2026-12-23)
+
+El inventario ADB posterior sí respondió: `emulator-5554` Medium Phone API 36.0 y `emulator-5556` Medium Tablet están conectados, con 11 GiB y 2.5 GiB disponibles en `/data`, respectivamente. Esto sustituye el diagnóstico histórico de ADB no disponible, pero no demuestra que ambos AVD compartan LAN ni que haya pairing ARC03.
+
+Se ejecutaron las regresiones ARC03 instrumentadas en ambos AVD: `TripAttachmentStoreTest` 9/9 y `TripSyncApplierTest` 13/13. La suite global de instrumentación terminó fallida: 38 fallos en Phone, mayoritariamente jerarquías Compose no disponibles y un fallo de `EconomyResponsiveTest`; 1 fallo en Tablet en una aserción de `TripsDashboardUiTest`. No se modificaron esos módulos/pruebas ajenos al alcance. Tres tests E2E opt-in de pairing/sync se omitieron por falta de configuración QA (host/peer/household/credenciales); no cuentan como éxito.
+
+La validación de build final (`testDebugUnitTest`, `verifyIconography`, `verifyStringEncoding`, `lintDebug`, `assembleDebug` y compilación instrumentada) terminó `BUILD SUCCESSFUL`; `git diff --check` no detectó whitespace inválido. El fixture de concurrencia del store se corrigió para importar PNG como `image/png`, conservando la validación real de tipo.
+
+Las correcciones criptográficas no acreditan identidad individual exclusiva: el protocolo sigue usando el secreto compartido del hogar; un miembro autorizado con ese secreto podría suplantar otro ID autorizado. Sigue pendiente demostrar pairing de alto nivel entre dos instalaciones aisladas y la transferencia real/offline de carátula y PDF, reintentos, borrados/conflictos y peer anterior a ARC03. Resultado vigente: **PARCIAL**, no `CONSEGUIDO`. Ver detalle y evidencias en `INFORME_ARC03_R1.md`.

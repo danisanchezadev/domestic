@@ -7,6 +7,7 @@ import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
@@ -16,6 +17,9 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 data class StoredTripAttachment(
     val id: String,
@@ -33,6 +37,7 @@ class TripAttachmentStore @Inject constructor(
 ) {
     private val directory: File get() = File(context.filesDir, DIRECTORY_NAME)
     private val verifiedFiles = mutableMapOf<String, VerificationStamp>()
+    private val fileLocks = ConcurrentHashMap<String, Mutex>()
 
     suspend fun writeCoverDraft(bytes: ByteArray): String = withContext(Dispatchers.IO) {
         require(bytes.isNotEmpty() && bytes.size <= MAX_COVER_BYTES) { "La fotografía optimizada está vacía o supera el límite permitido." }
@@ -136,9 +141,11 @@ class TripAttachmentStore @Inject constructor(
     }
 
     suspend fun delete(localReference: String): Unit = withContext(Dispatchers.IO) {
-        val file = resolve(localReference)
-        if (file.exists()) check(file.delete()) { "No se pudo eliminar el archivo local." }
-        synchronized(verifiedFiles) { verifiedFiles.remove(localReference) }
+        lockFor(localReference).withLock {
+            val file = resolve(localReference)
+            if (file.exists()) check(file.delete()) { "No se pudo eliminar el archivo local." }
+            synchronized(verifiedFiles) { verifiedFiles.remove(localReference) }
+        }
         Unit
     }
 
@@ -172,8 +179,23 @@ class TripAttachmentStore @Inject constructor(
     }
 
     suspend fun openVerified(localReference: String, byteSize: Long, expectedSha256: String): InputStream = withContext(Dispatchers.IO) {
-        require(verifyIntegrity(localReference, byteSize, expectedSha256)) { "El archivo local no superó la verificación de integridad." }
-        resolve(localReference).inputStream().buffered(BUFFER_SIZE)
+        val lock = lockFor(localReference)
+        lock.lock()
+        try {
+            require(verifyIntegrity(localReference, byteSize, expectedSha256)) { "El archivo local no superó la verificación de integridad." }
+            val stream = resolve(localReference).inputStream().buffered(BUFFER_SIZE)
+            object : FilterInputStream(stream) {
+                private var released = false
+                override fun close() {
+                    if (released) return
+                    released = true
+                    try { super.close() } finally { lock.unlock() }
+                }
+            }
+        } catch (error: Throwable) {
+            lock.unlock()
+            throw error
+        }
     }
 
     suspend fun receiveVerified(
@@ -188,47 +210,49 @@ class TripAttachmentStore @Inject constructor(
             "Los metadatos del adjunto no son válidos."
         }
         require(expectedMimeType in SUPPORTED_MIME_TYPES) { "El formato del adjunto no está admitido." }
-        val destination = resolve(sharedId)
-        if (destination.isFile && destination.length() == expectedSize && verifyIntegrity(sharedId, expectedSize, expectedSha256)) {
-            source.use { input ->
-                val scratch = ByteArray(BUFFER_SIZE)
-                while (input.read(scratch) >= 0) kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            }
-            return@withContext false
-        }
-        check(directory.exists() || directory.mkdirs()) { "No se pudo preparar el almacenamiento privado." }
-        val temporary = File(directory, "$sharedId.part")
-        val digest = MessageDigest.getInstance("SHA-256")
-        var total = 0L
-        try {
-            source.buffered(BUFFER_SIZE).use { input ->
-                FileOutputStream(temporary).use { output ->
-                    val buffer = ByteArray(BUFFER_SIZE)
-                    while (true) {
-                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        total += read
-                        require(total <= expectedSize && total <= MAX_BYTES) { "La transferencia excede el tamaño anunciado." }
-                        digest.update(buffer, 0, read)
-                        output.write(buffer, 0, read)
-                    }
-                    output.fd.sync()
+        lockFor(sharedId).withLock {
+            val destination = resolve(sharedId)
+            if (destination.isFile && destination.length() == expectedSize && verifyIntegrity(sharedId, expectedSize, expectedSha256)) {
+                source.use { input ->
+                    val scratch = ByteArray(BUFFER_SIZE)
+                    while (input.read(scratch) >= 0) kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 }
+                return@withContext false
             }
-            require(total == expectedSize) { "La transferencia quedó incompleta." }
-            require(digest.digest().toHex().equals(expectedSha256, ignoreCase = true)) { "El SHA-256 recibido no coincide." }
-            validateContent(temporary, expectedMimeType)
-            if (destination.exists()) check(destination.delete()) { "No se pudo sustituir el adjunto local dañado." }
-            check(temporary.renameTo(destination)) { "No se pudo publicar el adjunto verificado." }
-            synchronized(verifiedFiles) { verifiedFiles[sharedId] = VerificationStamp(total, destination.lastModified(), expectedSha256.lowercase()) }
-            true
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            temporary.delete()
-            throw cancelled
-        } catch (error: Exception) {
-            temporary.delete()
-            throw error
+            check(directory.exists() || directory.mkdirs()) { "No se pudo preparar el almacenamiento privado." }
+            val temporary = File(directory, "$sharedId.part")
+            val digest = MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            try {
+                source.buffered(BUFFER_SIZE).use { input ->
+                    FileOutputStream(temporary).use { output ->
+                        val buffer = ByteArray(BUFFER_SIZE)
+                        while (true) {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            require(total <= expectedSize && total <= MAX_BYTES) { "La transferencia excede el tamaño anunciado." }
+                            digest.update(buffer, 0, read)
+                            output.write(buffer, 0, read)
+                        }
+                        output.fd.sync()
+                    }
+                }
+                require(total == expectedSize) { "La transferencia quedó incompleta." }
+                require(digest.digest().toHex().equals(expectedSha256, ignoreCase = true)) { "El SHA-256 recibido no coincide." }
+                validateContent(temporary, expectedMimeType)
+                if (destination.exists()) check(destination.delete()) { "No se pudo sustituir el adjunto local dañado." }
+                check(temporary.renameTo(destination)) { "No se pudo publicar el adjunto verificado." }
+                synchronized(verifiedFiles) { verifiedFiles[sharedId] = VerificationStamp(total, destination.lastModified(), expectedSha256.lowercase()) }
+                true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                temporary.delete()
+                throw cancelled
+            } catch (error: Exception) {
+                temporary.delete()
+                throw error
+            }
         }
     }
 
@@ -246,12 +270,21 @@ class TripAttachmentStore @Inject constructor(
 
     suspend fun removeStaleTemporaryFiles(maximum: Int = 4, minimumAgeMs: Long = STALE_FILE_AGE_MS) = withContext(Dispatchers.IO) {
         val cutoff = System.currentTimeMillis() - minimumAgeMs
-        directory.listFiles()?.asSequence()?.filter { file ->
+        val candidates = directory.listFiles()?.asSequence()?.filter { file ->
             file.isFile && file.lastModified() < cutoff && (
                 file.name.endsWith(".part") || (file.name.endsWith(".draft") && UUID_PATTERN.matches(file.name.removeSuffix(".draft")))
             )
-        }?.take(maximum)?.forEach { file ->
-            if (runCatching { file.canonicalFile.parentFile == directory.canonicalFile }.getOrDefault(false)) file.delete()
+        }?.take(maximum)?.toList().orEmpty()
+        for (file in candidates) {
+            val isPart = file.name.endsWith(".part")
+            val id = file.name.removeSuffix(if (isPart) ".part" else ".draft")
+            if (!UUID_PATTERN.matches(id)) continue
+            val deleteIfStillStale = {
+                if (file.exists() && file.lastModified() < cutoff &&
+                    runCatching { file.canonicalFile.parentFile == directory.canonicalFile }.getOrDefault(false)
+                ) file.delete()
+            }
+            if (isPart) lockFor(id).withLock { deleteIfStillStale() } else deleteIfStillStale()
         }
     }
 
@@ -270,6 +303,8 @@ class TripAttachmentStore @Inject constructor(
         check(file.parentFile == base) { "La referencia no pertenece al almacenamiento privado de viajes." }
         return file
     }
+
+    private fun lockFor(id: String): Mutex = fileLocks.computeIfAbsent(id) { Mutex() }
 
     private fun validateContent(file: File, declaredMime: String) {
         val detectedMime = when {

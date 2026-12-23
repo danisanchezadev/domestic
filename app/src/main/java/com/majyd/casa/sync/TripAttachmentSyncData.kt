@@ -4,10 +4,12 @@ import androidx.room.withTransaction
 import com.majyd.casa.data.files.TripAttachmentStore
 import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.TripAttachmentEntity
-import kotlinx.coroutines.flow.first
 import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -27,88 +29,121 @@ class TripAttachmentSyncData @Inject constructor(
     private val operationRepository: SyncOperationRepository,
     private val deviceManager: DeviceManager,
 ) {
+    private val bootstrapMutex = Mutex()
+    private val batchSelector = AttachmentBatchSelector()
+
     suspend fun ensureLegacyMetadataOperations(householdId: String) {
+        bootstrapMutex.withLock {
         val device = deviceManager.ensureDevice()
         if (device.householdId != householdId) return
         val dao = database.tripDao()
-        val history = operationRepository.observeAll(householdId).first()
+        val operationDao = database.syncOperationDao()
         for (trip in dao.getTripsWithCovers(householdId)) {
             val attachment = dao.getAttachment(trip.coverAttachmentId ?: continue) ?: continue
-            val currentRepresentation = history.asSequence()
-                .filter { it.entityType == "trip" && it.entityId == trip.id }
-                .mapNotNull { TripSyncPayloadCodec.decode(it.payload) }
-                .any { it.coverAttachmentSpecified && it.coverAttachmentId == trip.coverAttachmentId && it.version == trip.version }
-            if (!currentRepresentation) {
-                database.withTransaction {
-                    val current = dao.getTripForHousehold(trip.id, householdId) ?: return@withTransaction
-                    if (current.deleted || current.coverAttachmentId != attachment.id) return@withTransaction
-                    val updated = current.copy(updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
-                    dao.upsertTrip(updated)
-                    val payload = TripSyncPayload(
-                        kind = "trip", id = updated.id, householdId = householdId, name = updated.name,
-                        destination = updated.destination, startDate = updated.startDate, endDate = updated.endDate,
-                        participantIdsJson = updated.participantIdsJson, notes = updated.notes, deleted = false,
-                        createdAt = updated.createdAt, updatedAt = updated.updatedAt, version = updated.version,
-                        updatedByDevice = updated.updatedByDevice, coverAttachmentId = attachment.id,
-                        coverAttachmentSpecified = true, coverDisplayName = attachment.displayName,
-                        coverMimeType = attachment.mimeType, coverByteSize = attachment.byteSize,
-                        coverSha256 = attachment.sha256, coverCropAttachmentId = attachment.id,
-                        coverCropScale = updated.coverCropScale, coverCropOffsetX = updated.coverCropOffsetX,
-                        coverCropOffsetY = updated.coverCropOffsetY,
-                    )
-                    operationRepository.enqueue(
-                        householdId, device.deviceId, "trip", updated.id, TripSyncPayloadCodec.encode(payload),
-                        updated.version, updated.updatedAt, false, "ATTACHMENT_METADATA", updated.createdAt,
-                    )
+            database.withTransaction {
+                val current = dao.getActiveTripForHousehold(trip.id, householdId) ?: return@withTransaction
+                val currentAttachment = dao.getAttachment(current.coverAttachmentId ?: return@withTransaction) ?: return@withTransaction
+                if (currentAttachment.id != attachment.id || currentAttachment.deleted || currentAttachment.cleanupPending) return@withTransaction
+                val latest = operationDao.latestForEntity(householdId, "trip", current.id)
+                    ?.let { TripSyncPayloadCodec.decode(it.payload) }
+                if (latest?.coverAttachmentSpecified == true && latest.coverAttachmentId == currentAttachment.id && latest.version == current.version) {
+                    return@withTransaction
                 }
+                val updated = current.copy(updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
+                dao.upsertTrip(updated)
+                val payload = TripSyncPayload(
+                    kind = "trip", id = updated.id, householdId = householdId, name = updated.name,
+                    destination = updated.destination, startDate = updated.startDate, endDate = updated.endDate,
+                    participantIdsJson = updated.participantIdsJson, notes = updated.notes, deleted = false,
+                    createdAt = updated.createdAt, updatedAt = updated.updatedAt, version = updated.version,
+                    updatedByDevice = updated.updatedByDevice, coverAttachmentId = currentAttachment.id,
+                    coverAttachmentSpecified = true, coverDisplayName = currentAttachment.displayName,
+                    coverMimeType = currentAttachment.mimeType, coverByteSize = currentAttachment.byteSize,
+                    coverSha256 = currentAttachment.sha256, coverCropAttachmentId = currentAttachment.id,
+                    coverCropScale = updated.coverCropScale, coverCropOffsetX = updated.coverCropOffsetX,
+                    coverCropOffsetY = updated.coverCropOffsetY,
+                )
+                operationRepository.enqueue(
+                    householdId, device.deviceId, "trip", updated.id, TripSyncPayloadCodec.encode(payload),
+                    updated.version, updated.updatedAt, false, "ATTACHMENT_METADATA", System.currentTimeMillis(),
+                )
             }
         }
-        val currentOperations = operationRepository.observeAll(householdId).first()
-        val activeDocs = dao.getActiveServiceDocumentsForHousehold(householdId)
-        for (document in activeDocs) {
-            val represented = currentOperations.asSequence()
-                .filter { it.entityType == "trip_service" }
-                .mapNotNull { TripSyncPayloadCodec.decode(it.payload)?.serviceDocument }
-                .any { it.id == document.id && it.version == document.version && !it.deleted && it.sha256.equals(document.sha256, true) }
-            if (represented) continue
-            val service = dao.getService(document.serviceId) ?: continue
-            val record = ServiceDocumentSyncRecord(
-                document.id, document.tripId, document.serviceId, document.displayName, document.mimeType,
-                document.byteSize, document.sha256, document.deleted, document.createdAt,
-                document.updatedAt, document.version, document.updatedByDevice.ifBlank { device.deviceId },
-            )
-            val payload = TripSyncPayload(
-                kind = "service", id = service.id, householdId = householdId, tripId = service.tripId,
-                title = service.title, serviceType = service.serviceType, provider = service.provider,
-                confirmationCode = service.confirmationCode, serviceStartDate = service.startDate,
-                serviceEndDate = service.endDate, serviceStartMinutes = service.startMinutes,
-                serviceEndMinutes = service.endMinutes, location = service.location, contactPhone = service.contactPhone,
-                contactEmail = service.contactEmail, notes = service.notes, serviceParticipantIdsJson = service.participantsJson,
-                currencyCode = service.currencyCode, totalAmountMinor = service.totalAmountMinor,
-                paidAmountMinor = service.paidAmountMinor, paymentDueDate = service.paymentDueDate,
-                cancellationInfo = service.cancellationInfo, linksJson = service.linksJson,
-                relatedActivityIdsJson = service.relatedActivityIdsJson, relatedPreparationIdsJson = service.relatedPreparationIdsJson,
-                serviceDocument = record,
-                deleted = service.deleted, createdAt = service.createdAt, updatedAt = service.updatedAt,
-                version = service.version, updatedByDevice = service.updatedByDevice.ifBlank { device.deviceId },
-            )
-            operationRepository.enqueue(
-                householdId, payload.updatedByDevice, "trip_service", service.id,
-                TripSyncPayloadCodec.encode(payload), service.version, service.updatedAt, service.deleted,
-                "ARC03_BOOTSTRAP", service.createdAt,
-            )
+        for (snapshot in dao.getActiveServiceDocumentsForHousehold(householdId)) {
+            database.withTransaction {
+                val document = dao.getServiceDocument(snapshot.id)
+                    ?.takeIf { it.tripId == snapshot.tripId && it.serviceId == snapshot.serviceId && !it.deleted && !it.cleanupPending }
+                    ?: return@withTransaction
+                val service = dao.getService(document.serviceId)
+                    ?.takeIf { it.tripId == document.tripId && !it.deleted }
+                    ?: return@withTransaction
+                val trip = dao.getActiveTripForHousehold(document.tripId, householdId) ?: return@withTransaction
+                val attachment = dao.getAttachment(document.attachmentId)
+                    ?.takeIf { it.householdId == householdId && !it.deleted && !it.cleanupPending && it.id == document.id }
+                    ?: return@withTransaction
+                if (attachment.byteSize != document.byteSize || attachment.mimeType != document.mimeType ||
+                    !attachment.sha256.equals(document.sha256, ignoreCase = true)
+                ) return@withTransaction
+                val latest = operationDao.latestServiceOperationContaining(householdId, service.id, document.id)
+                    ?.let { TripSyncPayloadCodec.decode(it.payload)?.serviceDocument }
+                if (latest?.id == document.id && latest.version == document.version && !latest.deleted &&
+                    latest.sha256.equals(document.sha256, ignoreCase = true)
+                ) return@withTransaction
+                val record = ServiceDocumentSyncRecord(
+                    document.id, document.tripId, document.serviceId, document.displayName, document.mimeType,
+                    document.byteSize, document.sha256, document.deleted, document.createdAt,
+                    document.updatedAt, document.version, document.updatedByDevice.ifBlank { device.deviceId },
+                )
+                val payload = TripSyncPayload(
+                    kind = "service", id = service.id, householdId = householdId, tripId = service.tripId,
+                    title = service.title, serviceType = service.serviceType, provider = service.provider,
+                    confirmationCode = service.confirmationCode, serviceStartDate = service.startDate,
+                    serviceEndDate = service.endDate, serviceStartMinutes = service.startMinutes,
+                    serviceEndMinutes = service.endMinutes, location = service.location, contactPhone = service.contactPhone,
+                    contactEmail = service.contactEmail, notes = service.notes, serviceParticipantIdsJson = service.participantsJson,
+                    currencyCode = service.currencyCode, totalAmountMinor = service.totalAmountMinor,
+                    paidAmountMinor = service.paidAmountMinor, paymentDueDate = service.paymentDueDate,
+                    cancellationInfo = service.cancellationInfo, linksJson = service.linksJson,
+                    relatedActivityIdsJson = service.relatedActivityIdsJson, relatedPreparationIdsJson = service.relatedPreparationIdsJson,
+                    serviceDocument = record,
+                    deleted = service.deleted, createdAt = service.createdAt, updatedAt = service.updatedAt,
+                    version = service.version, updatedByDevice = service.updatedByDevice.ifBlank { device.deviceId },
+                )
+                operationRepository.enqueue(
+                    householdId, payload.updatedByDevice, "trip_service", service.id,
+                    TripSyncPayloadCodec.encode(payload), service.version, service.updatedAt, service.deleted,
+                    "ARC03_BOOTSTRAP", System.currentTimeMillis(),
+                )
+            }
+        }
         }
     }
 
-    suspend fun activeFiles(householdId: String): List<SharedFileManifest> =
-        database.tripDao().getActiveAttachments(householdId)
-            .filter { it.byteSize in 1..TripAttachmentStore.MAX_BYTES && it.sha256.matches(SHA256_PATTERN) }
-            .map { it.toManifest() }
-
-    suspend fun missingFileIds(householdId: String): List<String> =
-        activeFiles(householdId).filterNot { store.verifyIntegrity(it.id, it.byteSize, it.sha256) }
-            .map { it.id }
-            .take(MAX_FILES_PER_SESSION)
+    suspend fun missingFileIds(householdId: String): List<String> {
+        val dao = database.tripDao()
+        val count = dao.countActiveAttachments(householdId)
+        if (count == 0) {
+            batchSelector.reset(householdId)
+            return emptyList()
+        }
+        val windowSize = MAX_FILES_PER_SESSION
+        val start = batchSelector.nextStart(householdId, count, windowSize)
+        val selected = ArrayList<TripAttachmentEntity>(windowSize)
+        var offset = start
+        var remaining = minOf(windowSize, count)
+        while (selected.size < windowSize && remaining > 0) {
+            val take = minOf(remaining, count - offset)
+            selected += dao.getActiveAttachmentWindow(householdId, take, offset)
+            offset = (offset + take) % count
+            remaining -= take
+        }
+        val missing = ArrayList<String>(windowSize)
+        for (attachment in selected) {
+            if (attachment.byteSize !in 1..TripAttachmentStore.MAX_BYTES || !attachment.sha256.matches(SHA256_PATTERN)) continue
+            if (!store.verifyIntegrity(attachment.id, attachment.byteSize, attachment.sha256)) missing += attachment.id
+        }
+        return missing
+    }
 
     suspend fun openSource(householdId: String, id: String): Pair<SharedFileManifest, InputStream>? {
         val dao = database.tripDao()
@@ -152,5 +187,20 @@ class TripAttachmentSyncData @Inject constructor(
     companion object {
         const val MAX_FILES_PER_SESSION = 32
         private val SHA256_PATTERN = Regex("[0-9a-fA-F]{64}")
+    }
+}
+
+internal class AttachmentBatchSelector {
+    private val offsets = ConcurrentHashMap<String, Int>()
+
+    fun nextStart(householdId: String, itemCount: Int, batchSize: Int): Int {
+        require(itemCount > 0 && batchSize > 0)
+        val start = offsets.compute(householdId) { _, previous -> (previous ?: 0) % itemCount } ?: 0
+        offsets[householdId] = (start + minOf(itemCount, batchSize)) % itemCount
+        return start
+    }
+
+    fun reset(householdId: String) {
+        offsets.remove(householdId)
     }
 }

@@ -40,4 +40,22 @@ class SyncCryptoTest {
         val tampered = encrypted.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
         assertThrows(Exception::class.java) { crypto.decryptBytes(tampered, aad) }
     }
+
+    @Test
+    fun arc03ProofAndSessionKeyAreBoundToRolesAndFullTranscript() {
+        val crypto = SyncCrypto("household-secret")
+        val common = arrayOf("client-id", "server-id", "home-id", "client-nonce", "server-nonce", "ARC03_V1")
+        val clientProof = crypto.proofContext("client", *common)
+        val serverProof = crypto.proofContext("server", *common)
+
+        assertNotEquals(clientProof, serverProof)
+        assertNotEquals(clientProof, crypto.proofContext("client", *common.copyOf().also { it[1] = "other-server" }))
+
+        val session = crypto.deriveArc03Session(*common)
+        val encrypted = session.encryptBytes(byteArrayOf(1, 2, 3), "client-to-server|file|0".toByteArray())
+        assertEquals(listOf<Byte>(1, 2, 3), session.decryptBytes(encrypted, "client-to-server|file|0".toByteArray()).toList())
+        assertThrows(Exception::class.java) {
+            session.decryptBytes(encrypted, "server-to-client|file|0".toByteArray())
+        }
+    }
 }
