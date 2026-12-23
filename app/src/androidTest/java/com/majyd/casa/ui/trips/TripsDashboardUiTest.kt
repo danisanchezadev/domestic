@@ -241,8 +241,7 @@ class TripsDashboardUiTest {
         rule.onNodeWithText("Viaje futuro").assertExists()
         rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Viaje realizado"))
         rule.onNodeWithText("Viaje realizado").assertExists()
-        rule.onNodeWithText("Revisión del catálogo: 2/${com.majyd.casa.data.model.TripCatalog.entries.size}").assertExists()
-        rule.onNodeWithText("Tareas completadas: 1/2").assertExists()
+        rule.onNodeWithText("Preparativos completados: 1/2").assertExists()
 
         for (theme in ColorTheme.entries) {
             for (dark in listOf(false, true)) {
@@ -674,8 +673,7 @@ class TripsDashboardUiTest {
         rule.onNodeWithText("Dublín").performClick()
         rule.onNodeWithTag("trip-detail-screen").assertExists()
         rule.onNodeWithText("Comienza tu viaje en").assertIsDisplayed()
-        rule.onNodeWithText("Revisión de preparativos: 2/${TripCatalog.entries.size}").assertIsDisplayed()
-        rule.onNodeWithText("Tareas completadas: 1/2").assertIsDisplayed()
+        rule.onNodeWithText("Preparativos completados: 1/2").assertIsDisplayed()
         rule.onNodeWithText("Próximo preparativo", substring = true).assertDoesNotExist()
         capture("via09-detail-planning-green-light")
 
@@ -714,34 +712,22 @@ class TripsDashboardUiTest {
     }
 
     @Test
-    fun catalogBulkActionsIgnoreEveryPresentationFilterAndNeverMarkEverythingRequired() {
+    fun catalogStartsCollapsedAndSelectingRowPersistsARequiredDecision() {
         val trip = trip("via10-bulk", "Dublín", LocalDate.now().toEpochDay() + 5, LocalDate.now().toEpochDay() + 8)
         val category = TripCatalog.categories.first()
-        val firstRequired = category.entries[0]
-        val alreadyNotRequired = category.entries[1]
+        val firstEntry = category.entries[0]
         val fixture = launch(listOf(trip))
-        fixture.repository.setDecisions(trip.id, listOf(
-            TripCatalogDecisionItem(trip.id, firstRequired.id, com.majyd.casa.data.model.TripCatalogStates.REQUIRED),
-            TripCatalogDecisionItem(trip.id, alreadyNotRequired.id, com.majyd.casa.data.model.TripCatalogStates.NOT_REQUIRED),
-        ))
-        rule.waitForIdle()
         rule.onNodeWithText("Dublín").performClick()
         rule.onNodeWithTag("trip-preparation-summary").performScrollTo().performClick()
-        rule.onNodeWithText("Catálogo de preparativos").performClick()
+        rule.onNodeWithText("Consultar y seleccionar preparativos").performClick()
         rule.waitForIdle()
-
-        listOf("Todas", "Sin revisar", "Necesarias", "No necesarias").forEach { filter ->
-            rule.onNodeWithText(filter).performClick()
-            rule.onNodeWithContentDescription("Acciones para ${category.name}").performClick()
-            rule.onNodeWithText("Marcar necesarias").assertDoesNotExist()
-            rule.onNodeWithText("Marcar no necesarias").performClick()
-            rule.onNodeWithText("24 comprobaciones en el alcance completo", substring = true).assertIsDisplayed()
-            rule.onNodeWithText("Cambiarán 23 decisiones", substring = true).assertIsDisplayed()
-            rule.onNodeWithText("Cancelar").performClick()
-            rule.waitForIdle()
-        }
-
-        assertEquals(2, fixture.repository.catalogDecisions(trip.id).value.size)
+        rule.onNodeWithText(firstEntry.name).assertDoesNotExist()
+        rule.onNodeWithText(category.name).performClick()
+        rule.onNodeWithText(category.subcategories.first().name!!).performClick()
+        rule.onNodeWithText(firstEntry.name).performClick()
+        rule.waitForIdle()
+        assertEquals(com.majyd.casa.data.model.TripCatalogStates.REQUIRED, fixture.repository.catalogDecisions(trip.id).value.single().state)
+        assertEquals(firstEntry.id, fixture.repository.catalogDecisions(trip.id).value.single().catalogId)
         assertTrue(fixture.repository.preparation(trip.id).value.isEmpty())
     }
 

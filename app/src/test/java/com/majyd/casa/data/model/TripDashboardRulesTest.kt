@@ -70,7 +70,7 @@ class TripDashboardRulesTest {
         assertEquals("Fechas pendientes", TripDashboardRules.dateLabel(trip("none", null, null)))
     }
 
-    @Test fun preparationProgressIgnoresDuplicateUnknownAndUnreviewedDecisions() {
+    @Test fun preparationProgressCountsActiveHistoricalTasksAndExcludesWithdrawnSelections() {
         val decisions = listOf(
             TripCatalogDecisionItem("trip", "known-required", TripCatalogStates.REQUIRED),
             TripCatalogDecisionItem("trip", "known-required", TripCatalogStates.REQUIRED),
@@ -90,12 +90,9 @@ class TripDashboardRulesTest {
             tasks,
             decisions,
             setOf("known-required", "known-not-required", "known-open"),
-            totalCatalogEntries = 3,
         )
-        assertEquals(2, summary.reviewedCatalogEntries)
-        assertEquals(3, summary.totalCatalogEntries)
-        assertEquals(1, summary.completedTasks)
-        assertEquals(2, summary.totalTasks)
+        assertEquals(2, summary.completedTasks)
+        assertEquals(3, summary.totalTasks)
     }
 
     @Test fun limitsNormalizeOnlyToSupportedChoices() {

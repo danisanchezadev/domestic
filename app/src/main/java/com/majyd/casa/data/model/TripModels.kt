@@ -225,8 +225,6 @@ data class TripDashboardSettings(
 }
 
 data class TripPreparationProgress(
-    val reviewedCatalogEntries: Int,
-    val totalCatalogEntries: Int,
     val completedTasks: Int,
     val totalTasks: Int,
     val pendingTasks: Int = 0,
@@ -274,7 +272,6 @@ object TripDashboardRules {
         preparations: List<TripPreparationItem>,
         decisions: List<TripCatalogDecisionItem>,
         validCatalogIds: Set<String>,
-        totalCatalogEntries: Int,
         todayEpochDay: Long = today(),
     ): TripPreparationProgress {
         val validDecisions = decisions
@@ -285,12 +282,10 @@ object TripDashboardRules {
             .associateBy { it.catalogId }
         val uniqueTasks = preparations.distinctBy { it.catalogId?.let { id -> "catalog:$id" } ?: "custom:${it.id}" }
             .filter { item ->
-                if (item.catalogId == null) true
-                else item.catalogId in validCatalogIds && validDecisions[item.catalogId]?.state == TripCatalogStates.REQUIRED
+                val catalogId = item.catalogId
+                catalogId == null || catalogId !in validCatalogIds || validDecisions[catalogId]?.state == TripCatalogStates.REQUIRED
             }
         return TripPreparationProgress(
-            reviewedCatalogEntries = validDecisions.size,
-            totalCatalogEntries = totalCatalogEntries,
             completedTasks = uniqueTasks.count { it.completed },
             totalTasks = uniqueTasks.size,
             pendingTasks = uniqueTasks.count { !it.completed },

@@ -131,7 +131,7 @@ internal fun TripDetailScreen(
     val services = (servicesState as? TripsObservation.Loaded)?.value
     val validCatalogIds = remember { TripCatalog.entries.mapTo(mutableSetOf()) { it.id } }
     val progress = if (preparation != null && decisions != null) {
-        TripDashboardRules.preparationProgress(preparation, decisions, validCatalogIds, TripCatalog.entries.size)
+        TripDashboardRules.preparationProgress(preparation, decisions, validCatalogIds)
     } else null
     val duration = TripDashboardRules.inclusiveDuration(trip.startDate, trip.endDate)
     val currentDay = TripDashboardRules.currentDay(trip.startDate, today)
@@ -369,17 +369,10 @@ private fun PreparationSummaryCard(
                 "No se pudo cargar el progreso de preparación",
             )
         } else {
-            Text("Revisión de preparativos: ${progress.reviewedCatalogEntries}/${progress.totalCatalogEntries}", style = MaterialTheme.typography.bodySmall)
-            LinearProgressIndicator(
-                progress = { (progress.reviewedCatalogEntries.toFloat() / progress.totalCatalogEntries.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-            )
-            Spacer(Modifier.height(4.dp))
             if (progress.totalTasks == 0) {
-                Text("Sin tareas de preparación", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Sin preparativos seleccionados", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Text("Tareas completadas: ${progress.completedTasks}/${progress.totalTasks}", style = MaterialTheme.typography.bodySmall)
+                Text("Preparativos completados: ${progress.completedTasks}/${progress.totalTasks}", style = MaterialTheme.typography.bodySmall)
                 LinearProgressIndicator(
                     progress = { (progress.completedTasks.toFloat() / progress.totalTasks).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth(),

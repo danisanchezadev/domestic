@@ -51,6 +51,6 @@ class TripPreparationRulesTest {
             "Organizacion personal" to "Distribuir responsabilidades",
             "Comprobaciones finales" to "Confirmar dispositivos cargados",
         ).map { (category, name) -> TripCatalog.id(category, name) }
-        assertTrue(legacyIds.all { id -> id in TripCatalog.entryById })
+        assertTrue(legacyIds.all { id -> id in TripCatalog.entryById }, legacyIds.filterNot { id -> id in TripCatalog.entryById }.toString())
     }
 }
