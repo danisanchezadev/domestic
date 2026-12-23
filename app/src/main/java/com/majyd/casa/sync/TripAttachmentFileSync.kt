@@ -4,8 +4,9 @@ import com.majyd.casa.sync.transport.SocketAttachmentFileTransport
 import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.delay
 
-enum class AttachmentSyncState { COMPLETE, PARTIAL, UNSUPPORTED, OFFLINE, INTERRUPTED, AUTHENTICATION_FAILED, INTEGRITY_FAILED, FAILED }
+enum class AttachmentSyncState { COMPLETE, PENDING, PARTIAL, UNSUPPORTED, OFFLINE, INTERRUPTED, AUTHENTICATION_FAILED, INTEGRITY_FAILED, FAILED }
 
 data class AttachmentSyncResult(
     val state: AttachmentSyncState,
@@ -13,6 +14,7 @@ data class AttachmentSyncResult(
     val sent: Int = 0,
     val unavailable: Int = 0,
     val rejected: Int = 0,
+    val batches: Int = 0,
 )
 
 @Singleton
@@ -30,23 +32,42 @@ class TripAttachmentFileSync @Inject constructor(
         remoteDeviceId: String,
         householdId: String,
     ): AttachmentSyncResult = try {
-        val result = transport.exchange(
-            host = host,
-            port = operationPort + SocketAttachmentFileTransport.PORT_OFFSET,
-            authToken = token,
-            localDeviceId = localDeviceId,
-            remoteDeviceId = remoteDeviceId,
-            householdId = householdId,
-            requestedIds = data.missingFileIds(householdId),
-            openFile = data::openSource,
-            receiveFile = { manifest, input -> data.receive(householdId, manifest, input) },
-        )
+        val activeCount = data.activeAttachmentCount(householdId)
+        val batchSize = TripAttachmentSyncData.MAX_FILES_PER_SESSION
+        val rounds = AttachmentBatchPlan.rounds(activeCount, batchSize, MAX_BATCH_ROUNDS)
+        var received = 0
+        var sent = 0
+        var unavailable = 0
+        var rejected = 0
+        repeat(rounds) { round ->
+            if (round > 0) delay(NEXT_BATCH_RETRY_DELAY_MS)
+            val result = transport.exchange(
+                host = host,
+                port = operationPort + SocketAttachmentFileTransport.PORT_OFFSET,
+                authToken = token,
+                localDeviceId = localDeviceId,
+                remoteDeviceId = remoteDeviceId,
+                householdId = householdId,
+                requestedIds = data.missingFileIds(householdId),
+                openFile = data::openSource,
+                receiveFile = { manifest, input -> data.receive(householdId, manifest, input) },
+            )
+            received += result.received
+            sent += result.sent
+            unavailable += result.unavailable
+            rejected += result.rejected
+        }
         AttachmentSyncResult(
-            state = if (result.unavailable + result.rejected > 0) AttachmentSyncState.PARTIAL else AttachmentSyncState.COMPLETE,
-            received = result.received,
-            sent = result.sent,
-            unavailable = result.unavailable,
-            rejected = result.rejected,
+            state = when {
+                rejected > 0 -> AttachmentSyncState.PARTIAL
+                unavailable > 0 || AttachmentBatchPlan.isCapped(activeCount, batchSize, MAX_BATCH_ROUNDS) -> AttachmentSyncState.PENDING
+                else -> AttachmentSyncState.COMPLETE
+            },
+            received = received,
+            sent = sent,
+            unavailable = unavailable,
+            rejected = rejected,
+            batches = rounds,
         )
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
@@ -80,4 +101,9 @@ class TripAttachmentFileSync @Inject constructor(
         openFile = data::openSource,
         receiveFile = { manifest, input -> data.receive(manifest.householdId, manifest, input) },
     )
+
+    private companion object {
+        const val MAX_BATCH_ROUNDS = 4
+        const val NEXT_BATCH_RETRY_DELAY_MS = 1_100L
+    }
 }

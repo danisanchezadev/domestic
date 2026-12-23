@@ -56,6 +56,7 @@
     <string name="sync_success_changes">Sincronización completada correctamente. Se enviaron %1$d cambios y se recibieron %2$d.</string>
     <string name="sync_attachments_unsupported">Los datos se sincronizaron, pero el otro móvil no admite la transferencia de archivos. Actualiza Domestic para compartirlos.</string>
     <string name="sync_attachments_offline">Los datos se sincronizaron, pero no se pudo conectar para transferir archivos. Se intentará de nuevo al sincronizar.</string>
+    <string name="sync_attachments_pending">La transferencia sigue pendiente. Se volverá a intentar al sincronizar.</string>
     <string name="sync_attachments_failed">Los datos se sincronizaron, pero algunos archivos no se recibieron. Se intentará de nuevo al sincronizar.</string>
     <string name="sync_cancelled_result">Sincronización cancelada.</string>
 </resources>

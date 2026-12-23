@@ -1,5 +1,11 @@
 # ARC03-R1 — Consolidación y cierre de sincronización de archivos
 
+## Actualización posterior (ARC03-R2, 2026-12-23)
+
+La evidencia de pairing y archivos ya no es la descrita como pendiente en el cierre histórico de R1: en R2 se vinculó mediante `SyncCoordinator` entre dos instalaciones QA aisladas por puente ADB y se transfirieron dos adjuntos a nivel de bytes (`received=2`, `COMPLETE`), verificados y disponibles offline tras reiniciar B. El fixture de documento era solo un encabezado PDF mínimo, no un PDF estructuralmente válido; el E2E posterior con PDF válido quedó bloqueado por timeout y pérdida de respuesta de `adb shell`. Véase [INFORME_ARC03_R2.md](INFORME_ARC03_R2.md).
+
+R2 corrigió además el orden de operaciones de pairing y eliminó una ronda vacía. El cursor sigue siendo volátil ante reinicio y la autenticación individual por dispositivo requiere decisión explícita; no se implementó por solicitud del usuario. Estos datos no cambian el resultado global a `CONSEGUIDO`.
+
 Referencia indicada: `7d7e6ffe8e881cf599a0aeae34eb7125420d12f9`.
 Estado de esta intervención: **PARCIAL / NO ACEPTADA**. Hay correcciones de código y pruebas locales; aún no se ha demostrado una transferencia ARC03 entre dos instalaciones. No se ha hecho commit ni push.
 

@@ -58,3 +58,11 @@ Estas normas complementan, no sustituyen, la arquitectura, decisiones de product
 - Respetar unidades escalables y layouts adaptables; en Android conservar objetivos táctiles de al menos 48 dp para controles, nombres/estados accesibles, contraste y comportamiento con texto ampliado, teclado e insets según aplique. No comunicar estados solo mediante color.
 - No añadir pruebas, documentos, capas o automatizaciones por volumen. Priorizar integridad y seguridad (P0), regresiones funcionales/accesibilidad grave (P1), deuda y fricción relevantes (P2), y preferencias/refinamientos (P3). Ninguna puntuación compensa un P0 abierto.
 - Estado final permitido: `CONSEGUIDO`, `PARCIAL`, `BLOQUEADO` o `NO VERIFICADO`, según alcance y evidencia real. Compilar no demuestra por sí solo el comportamiento.
+
+### Proporcionalidad de seguridad y prioridades de Domestic
+
+- Domestic es una aplicación de uso personal y familiar, con almacenamiento local y sincronización por Wi-Fi, sin servicios en la nube. Priorizar el desarrollo funcional y la experiencia de usuario, aplicando medidas de seguridad proporcionadas a este contexto.
+- No iniciar mecanismos adicionales de seguridad, autenticación criptográfica individual por dispositivo ni cambios al sistema de emparejamiento sin una especificación explícita del usuario. Mantener las salvaguardas existentes y no degradar la seguridad deliberadamente.
+- Documentar de forma veraz las limitaciones de seguridad y distinguir autorización del hogar de identidad individual del dispositivo. No presentar ARC03 como cerrada mientras sus criterios de aceptación sigan pendientes.
+- El estado parcial de ARC03 no bloquea el desarrollo de nuevas funcionalidades autorizadas. ARC04 queda aplazada hasta una nueva especificación.
+- No iniciar funcionalidades adicionales fuera de la especificación de trabajo activa.

@@ -5,6 +5,19 @@ import org.junit.Test
 
 class AttachmentBatchSelectorTest {
     @Test
+    fun batchPlanUsesOnlyTheWindowsNeededToCoverActiveAttachments() {
+        assertEquals(1, AttachmentBatchPlan.rounds(0, 32, 4))
+        assertEquals(1, AttachmentBatchPlan.rounds(1, 32, 4))
+        assertEquals(1, AttachmentBatchPlan.rounds(32, 32, 4))
+        assertEquals(2, AttachmentBatchPlan.rounds(33, 32, 4))
+        assertEquals(3, AttachmentBatchPlan.rounds(96, 32, 4))
+        assertEquals(4, AttachmentBatchPlan.rounds(97, 32, 4))
+        assertEquals(false, AttachmentBatchPlan.isCapped(96, 32, 4))
+        assertEquals(false, AttachmentBatchPlan.isCapped(97, 32, 4))
+        assertEquals(true, AttachmentBatchPlan.isCapped(129, 32, 4))
+    }
+
+    @Test
     fun rotatesBoundedWindowsSoEarlyUnavailableFilesCannotStarveLaterFiles() {
         val selector = AttachmentBatchSelector()
         val starts = List(4) { selector.nextStart("home", itemCount = 70, batchSize = 32) }

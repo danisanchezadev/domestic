@@ -10,6 +10,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -145,6 +146,8 @@ class TripAttachmentSyncData @Inject constructor(
         return missing
     }
 
+    suspend fun activeAttachmentCount(householdId: String): Int = database.tripDao().countActiveAttachments(householdId)
+
     suspend fun openSource(householdId: String, id: String): Pair<SharedFileManifest, InputStream>? {
         val dao = database.tripDao()
         val attachment = dao.getAttachment(id) ?: return null
@@ -195,9 +198,13 @@ internal class AttachmentBatchSelector {
 
     fun nextStart(householdId: String, itemCount: Int, batchSize: Int): Int {
         require(itemCount > 0 && batchSize > 0)
-        val start = offsets.compute(householdId) { _, previous -> (previous ?: 0) % itemCount } ?: 0
-        offsets[householdId] = (start + minOf(itemCount, batchSize)) % itemCount
-        return start
+        val start = AtomicInteger()
+        offsets.compute(householdId) { _, previous ->
+            val current = (previous ?: 0) % itemCount
+            start.set(current)
+            (current + minOf(itemCount, batchSize)) % itemCount
+        }
+        return start.get()
     }
 
     fun reset(householdId: String) {

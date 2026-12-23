@@ -19,6 +19,7 @@ pruebas automaticas y validacion manual.
 | Agenda y lugares | Si | Si | Pendiente de repetir |
 | Contactos y categorias | Si | Si | Pendiente de repetir |
 | Menu semanal | Si | Si | Pendiente de prueba en dos dispositivos |
+| Adjuntos de viajes (ARC03) | Si | Parcial | E2E parcial mediante puente QA; ver informe ARC03-R2 |
 | Ajustes y credenciales | Si | No, son locales | Parcial |
 | Busqueda global | No, placeholder | No | No aplica |
 | Economia | Tarjeta placeholder | No | No aplica |
@@ -202,6 +203,9 @@ compartir la Wi-Fi permitida.
 - Listas, productos, fotos y catalogo de habituales.
 - Eventos y lugares de agenda.
 - Contactos y categorias.
+- Metadatos de viajes, carátulas y documentos mediante el canal ARC03 secundario. El intercambio binario se validó parcialmente entre dos instalaciones QA mediante puente ADB; no implica que NSD entre AVD ni una LAN doméstica se hayan probado.
+
+La autenticación actual usa un secreto compartido del hogar y no demuestra identidad criptográfica exclusiva por dispositivo. La transferencia de carátula/documento alcanzó `COMPLETE` en un caso QA; la apertura offline de un PDF estructuralmente válido, conflictos, reintentos, compatibilidad antigua y recorridos bidireccionales siguen pendientes. Consultar `INFORME_ARC03_R2.md`; ARC03 no debe considerarse cerrada todavía.
 - Entradas del menu semanal.
 
 No se sincronizan como preferencias remotas el tema visual, el SSID, el codigo,

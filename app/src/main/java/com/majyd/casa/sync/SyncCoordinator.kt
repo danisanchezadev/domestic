@@ -104,7 +104,7 @@ class SyncCoordinator @Inject constructor(
                                 val current = deviceManager.ensureDevice()
                                 // Send the complete local history so a newly paired device can bootstrap
                                 // data already acknowledged by an earlier synchronization.
-                                syncSession.all(current.householdId)
+                                SyncDependencyOrder.sort(syncSession.all(current.householdId))
                             },
                             authorization = { remoteDeviceId ->
                                 val current = deviceManager.ensureDevice()
@@ -347,9 +347,6 @@ class SyncCoordinator @Inject constructor(
             deviceManager.joinHousehold(householdId)
             settingsRepository.setPairingCode(code)
             settingsRepository.setSyncAuthToken(receivedToken ?: throw SyncFailureException(SyncError.InvalidCredentials))
-            incoming.filterNot { it.applied }.forEach { operation ->
-                if (!syncSession.applyIncoming(operation)) throw SyncFailureException(SyncError.DatabaseApplyError)
-            }
             val now = System.currentTimeMillis()
             authorizedDeviceDao.upsert(
                 authorizedDeviceDao.get(current.deviceId)?.copy(householdId = householdId, displayName = current.displayName, lastSeenAt = now, revoked = false)
@@ -360,6 +357,9 @@ class SyncCoordinator @Inject constructor(
                 authorizedDeviceDao.get(remoteId)?.copy(householdId = householdId, displayName = peer.serviceName, lastSeenAt = now, revoked = false)
                     ?: AuthorizedDeviceEntity(remoteId, householdId, peer.serviceName, now),
             )
+            SyncDependencyOrder.sort(incoming.filterNot { it.applied }).forEach { operation ->
+                if (!syncSession.applyIncoming(operation)) throw SyncFailureException(SyncError.DatabaseApplyError)
+            }
             val attachmentSync = attachmentFileSync.synchronize(
                 peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId,
                 remoteId, householdId,

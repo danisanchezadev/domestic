@@ -109,10 +109,9 @@ class TripsDashboardUiTest {
         rule.onNodeWithText("Active Two").assertExists()
         rule.onNodeWithText("Active Three").assertExists()
         rule.onNodeWithText("No hay viajes realizados.").assertDoesNotExist()
-        rule.onNodeWithText("Ver todos los viajes realizados (2)").assertExists()
-        capture("via08r1-active-limits-disabled")
-
         rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Ver todos los viajes realizados (2)"))
+        rule.onNodeWithText("Ver todos los viajes realizados (2)").assertIsDisplayed()
+        capture("via08r1-active-limits-disabled")
         rule.onNodeWithText("Ver todos los viajes realizados (2)").performClick()
         rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Past One"))
         rule.onNodeWithText("Past One").assertIsDisplayed()

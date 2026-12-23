@@ -37,7 +37,7 @@ class SyncSession @Inject constructor(
         manual: Boolean = false,
         onProgress: (SyncProgress) -> Unit = {},
     ): SyncResult {
-        val pending = operationRepository.observePending(householdId).first()
+        val pending = SyncDependencyOrder.sort(operationRepository.observePending(householdId).first())
         val device = deviceManager.ensureDevice()
         val incoming = transport.exchange(
             host = host,
@@ -56,7 +56,7 @@ class SyncSession @Inject constructor(
         }
         var applied = 0
         var acknowledged = 0
-        incoming.forEach { operation ->
+        SyncDependencyOrder.sort(incoming).forEach { operation ->
             if (operation.applied && pending.any { it.operationId == operation.operationId }) {
                 operationRepository.markApplied(operation.operationId)
                 acknowledged++

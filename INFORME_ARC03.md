@@ -1,5 +1,13 @@
 # ARC03 - Sincronizacion segura de archivos
 
+## Actualización ARC03-R2 (2026-12-23)
+
+Estado global vigente: **PARCIAL**. Se corrigieron orden de dependencias durante pairing, registro previo de dispositivos autorizados, actualización atómica del selector y una ronda vacía redundante. Se añadió el estado `PENDING` para lotes que exceden el límite por acción. La suite global de build/calidad pasó.
+
+Se consiguió pairing real mediante `SyncCoordinator` y puente ADB entre dos instalaciones QA. Una sesión real transfirió dos adjuntos (`COMPLETE`, `received=2`); B verificó las referencias desde Room/almacén privado y pudo abrir el documento tras detener el peer y reiniciar el proceso. El documento usado en esa transferencia era un fixture de 46 bytes con cabecera PDF, no un PDF válido completo. Un intento posterior con un PDF generado por `PdfDocument` no completó la sesión por timeout de socket/ADB. Por ello, no se declara cerrado el criterio de documento real ni el recorrido principal íntegro.
+
+La ruta de red virtual necesitó forwards temporales `45678` y `45679`; se retiraron. No se demostró descubrimiento NSD entre los AVD ni Wi-Fi doméstica real. Quedan pendientes transferencia inversa, compatibilidad anterior a ARC03, interrupciones/reintentos, conflictos, tombstones, carreras, >32/>128 y suite instrumentada completa. La identidad individual criptográfica no está implementada: el usuario solicitó primero una propuesta y se conserva la credencial compartida del hogar. La propuesta y límites detallados están en [INFORME_ARC03_R2.md](INFORME_ARC03_R2.md).
+
 Fecha: 2026-12-22
 Referencia base: `5166515fd635609e6e2890f99373cf1eced12953`
 Resultado: **PARCIAL**. La persistencia, payloads, canal cifrado por bloques y suites locales estan implementados; el recorrido de pairing/transporte entre dos AVDs no se ha completado, por lo que la sincronizacion de archivos no esta aceptada como funcional.

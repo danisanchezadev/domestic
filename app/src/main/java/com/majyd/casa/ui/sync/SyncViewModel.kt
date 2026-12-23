@@ -350,6 +350,7 @@ class SyncViewModel @Inject constructor(
             } + when (attempt.result.attachmentSync?.state) {
                 com.majyd.casa.sync.AttachmentSyncState.UNSUPPORTED -> " " + context.getString(R.string.sync_attachments_unsupported)
                 com.majyd.casa.sync.AttachmentSyncState.OFFLINE -> " " + context.getString(R.string.sync_attachments_offline)
+                com.majyd.casa.sync.AttachmentSyncState.PENDING -> " " + context.getString(R.string.sync_attachments_pending)
                 com.majyd.casa.sync.AttachmentSyncState.INTERRUPTED,
                 com.majyd.casa.sync.AttachmentSyncState.AUTHENTICATION_FAILED,
                 com.majyd.casa.sync.AttachmentSyncState.INTEGRITY_FAILED,

@@ -20,6 +20,32 @@ import kotlinx.serialization.json.Json
 
 class SyncModelsTest {
     @Test
+    fun dependencyOrderPlacesTripOwnersBeforeServicesAndKeepsSameTypeOrder() {
+        val service = syncOperation("service", "trip_service", "service-1", createdAt = 1L)
+        val tripLater = syncOperation("trip-2", "trip", "trip-2", createdAt = 2L)
+        val tripFirst = syncOperation("trip-1", "trip", "trip-1", createdAt = 3L)
+        val devicePerson = syncOperation("association", "device_person", "device-2", createdAt = 0L)
+        val person = syncOperation("person", "person", "person-1", createdAt = 4L)
+        val ordered = SyncDependencyOrder.sort(listOf(service, tripLater, tripFirst, devicePerson, person))
+
+        assertEquals(listOf("person", "association", "trip-2", "trip-1", "service"), ordered.map { it.operationId })
+    }
+
+    private fun syncOperation(id: String, type: String, entityId: String, createdAt: Long) = SyncOperation(
+        operationId = id,
+        householdId = "home-1",
+        entityType = type,
+        entityId = entityId,
+        payload = "{}",
+        version = 1L,
+        createdAt = createdAt,
+        updatedAt = createdAt,
+        deviceId = "device-1",
+        deleted = false,
+        applied = false,
+    )
+
+    @Test
     fun syncAttempt_distinguishesChangesFromNoChanges() {
         val noChanges = SyncAttemptResult(SyncResult(0, 0, 0, 0), "phone-b", 100L, 150L)
         val withChanges = SyncAttemptResult(SyncResult(2, 2, 1, 1), "phone-b", 100L, 250L)
