@@ -12,6 +12,7 @@ data class SyncResult(
     val acknowledged: Int,
     val received: Int,
     val applied: Int,
+    val attachmentSync: AttachmentSyncResult? = null,
 )
 
 @Singleton

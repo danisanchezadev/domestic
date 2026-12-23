@@ -23,6 +23,7 @@ data class TripServiceWithDocumentCount(
 interface TripDao {
     @Query("SELECT * FROM trips WHERE householdId = :householdId AND deleted = 0 ORDER BY CASE WHEN startDate IS NULL THEN 1 ELSE 0 END, startDate ASC, name COLLATE NOCASE ASC")
     fun observeTrips(householdId: String): Flow<List<TripEntity>>
+    @Query("SELECT * FROM trips WHERE householdId = :householdId AND deleted = 0 AND coverAttachmentId IS NOT NULL") suspend fun getTripsWithCovers(householdId: String): List<TripEntity>
 
     @Query("SELECT * FROM trips WHERE id = :id LIMIT 1")
     suspend fun getTrip(id: String): TripEntity?
@@ -95,16 +96,20 @@ interface TripDao {
     suspend fun getServiceDocument(id: String): TripServiceDocumentEntity?
     @Query("SELECT * FROM trip_service_documents WHERE serviceId = :serviceId AND deleted = 0 ORDER BY createdAt")
     suspend fun getActiveServiceDocuments(serviceId: String): List<TripServiceDocumentEntity>
+    @Query("SELECT * FROM trip_service_documents WHERE serviceId = :serviceId ORDER BY createdAt") suspend fun getAllServiceDocuments(serviceId: String): List<TripServiceDocumentEntity>
     @Query("SELECT * FROM trip_service_documents WHERE tripId = :tripId AND deleted = 0")
     suspend fun getActiveServiceDocumentsForTrip(tripId: String): List<TripServiceDocumentEntity>
+    @Query("SELECT d.* FROM trip_service_documents d JOIN trip_services s ON s.id = d.serviceId JOIN trips t ON t.id = d.tripId WHERE t.householdId = :householdId AND t.deleted = 0 AND s.deleted = 0 AND d.deleted = 0") suspend fun getActiveServiceDocumentsForHousehold(householdId: String): List<TripServiceDocumentEntity>
     @Query("SELECT COUNT(*) FROM trip_service_documents WHERE serviceId = :serviceId AND deleted = 0")
     suspend fun countServiceDocuments(serviceId: String): Int
     @Upsert suspend fun upsertServiceDocument(item: TripServiceDocumentEntity)
     @Query("SELECT * FROM trip_attachments WHERE id = :id LIMIT 1") suspend fun getAttachment(id: String): TripAttachmentEntity?
+    @Query("SELECT DISTINCT a.* FROM trip_attachments a WHERE a.householdId = :householdId AND a.deleted = 0 AND a.cleanupPending = 0 AND (EXISTS (SELECT 1 FROM trips t WHERE t.householdId = :householdId AND t.deleted = 0 AND t.coverAttachmentId = a.id) OR EXISTS (SELECT 1 FROM trip_service_documents d JOIN trips t ON t.id = d.tripId JOIN trip_services s ON s.id = d.serviceId WHERE t.householdId = :householdId AND t.deleted = 0 AND s.deleted = 0 AND d.deleted = 0 AND d.attachmentId = a.id)) ORDER BY a.createdAt") suspend fun getActiveAttachments(householdId: String): List<TripAttachmentEntity>
     @Upsert suspend fun upsertAttachment(item: TripAttachmentEntity)
     @Query("SELECT * FROM trip_attachments WHERE cleanupPending = 1 ORDER BY createdAt LIMIT :limit") suspend fun getPendingAttachmentCleanup(limit: Int): List<TripAttachmentEntity>
     @Query("SELECT (SELECT COUNT(*) FROM trip_service_documents WHERE attachmentId = :id AND deleted = 0) + (SELECT COUNT(*) FROM trips WHERE coverAttachmentId = :id AND deleted = 0)") suspend fun countActiveAttachmentReferences(id: String): Int
     @Query("SELECT (SELECT COUNT(*) FROM trip_service_documents WHERE attachmentId = :id) + (SELECT COUNT(*) FROM trips WHERE coverAttachmentId = :id)") suspend fun countAnyAttachmentReferences(id: String): Int
+    @Query("SELECT (SELECT COUNT(*) FROM trip_service_documents d JOIN trip_services s ON s.id = d.serviceId JOIN trips t ON t.id = d.tripId WHERE d.attachmentId = :id AND d.deleted = 0 AND s.deleted = 0 AND t.deleted = 0) + (SELECT COUNT(*) FROM trips WHERE coverAttachmentId = :id AND deleted = 0)") suspend fun countLiveAttachmentReferences(id: String): Int
     @Query("SELECT * FROM trip_attachments WHERE deleted = 0 AND cleanupPending = 0 AND createdAt < :olderThan AND NOT EXISTS (SELECT 1 FROM trip_service_documents WHERE attachmentId = trip_attachments.id) AND NOT EXISTS (SELECT 1 FROM trips WHERE coverAttachmentId = trip_attachments.id) ORDER BY createdAt LIMIT :limit") suspend fun getOldOrphanAttachments(olderThan: Long, limit: Int): List<TripAttachmentEntity>
     @Query("UPDATE trip_attachments SET deleted = 1, cleanupPending = 1 WHERE id = :id") suspend fun markAttachmentCleanupPending(id: String)
     @Query("UPDATE trip_attachments SET cleanupPending = 0 WHERE id = :id") suspend fun clearAttachmentCleanupPending(id: String)

@@ -66,5 +66,9 @@ data class SyncAttemptResult(
     val finishedAt: Long,
 ) {
     val durationMs: Long get() = (finishedAt - startedAt).coerceAtLeast(0L)
-    val phase: SyncPhase get() = if (result.sent == 0 && result.received == 0) SyncPhase.NO_CHANGES else SyncPhase.SUCCESS
+    val phase: SyncPhase
+        get() = if (
+            result.sent == 0 && result.received == 0 &&
+            result.attachmentSync?.let { it.sent > 0 || it.received > 0 } != true
+        ) SyncPhase.NO_CHANGES else SyncPhase.SUCCESS
 }

@@ -27,4 +27,17 @@ class SyncCryptoTest {
         assertEquals(proof, SyncCrypto("123456").proof("client", "server"))
         assertNotEquals(proof, SyncCrypto("000000").proof("client", "server"))
     }
+
+    @Test
+    fun binaryBlocksAreAuthenticatedAndBoundToTheirFilePosition() {
+        val crypto = SyncCrypto("pair-token")
+        val bytes = ByteArray(64 * 1024) { (it * 31).toByte() }
+        val aad = "home:file:0".toByteArray()
+        val encrypted = crypto.encryptBytes(bytes, aad)
+
+        assertEquals(bytes.toList(), crypto.decryptBytes(encrypted, aad).toList())
+        assertThrows(Exception::class.java) { crypto.decryptBytes(encrypted, "home:file:1".toByteArray()) }
+        val tampered = encrypted.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        assertThrows(Exception::class.java) { crypto.decryptBytes(tampered, aad) }
+    }
 }

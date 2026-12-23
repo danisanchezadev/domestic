@@ -105,7 +105,10 @@ data class TripServiceDocumentItem(
     val sha256: String,
     val localPath: String,
     val availableLocal: Boolean,
+    val availability: TripAttachmentAvailability = if (availableLocal) TripAttachmentAvailability.LOCAL else TripAttachmentAvailability.PENDING,
 )
+
+enum class TripAttachmentAvailability { LOCAL, PENDING, DAMAGED }
 enum class TripServiceSaveResult { SAVED, INVALID, STALE }
 
 object TripServiceRules {

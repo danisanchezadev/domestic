@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.io.FileOutputStream
+import java.io.ByteArrayInputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertArrayEquals
@@ -121,6 +122,30 @@ class TripAttachmentStoreTest {
             FileOutputStream(destination).use { it.write(changed); it.fd.sync() }
             destination.setLastModified(System.currentTimeMillis() + 5_000)
             assertFalse(store.verifyIntegrity(stored.localPath, stored.byteSize, stored.sha256))
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun receivedAttachmentIsPublishedOnlyAfterSizeHashAndContentVerification() = runBlocking {
+        val source = createPng()
+        val receivedId = "6089bf45-7c83-4d34-a976-3df01674ac36"
+        val damagedId = "60c14b62-37d1-457f-8bf5-09cb2d61d192"
+        try {
+            val stored = store.importUri(Uri.fromFile(source), "Foto.png", "image/png")
+            val bytes = source.readBytes()
+            try {
+                assertTrue(store.receiveVerified(receivedId, stored.byteSize, stored.mimeType, stored.sha256, ByteArrayInputStream(bytes)))
+                assertTrue(store.verifyIntegrity(receivedId, stored.byteSize, stored.sha256))
+                assertFalse(runCatching {
+                    store.receiveVerified(damagedId, stored.byteSize, stored.mimeType, "0".repeat(64), ByteArrayInputStream(bytes))
+                }.isSuccess)
+                assertFalse(store.exists(damagedId))
+            } finally {
+                store.delete(stored.localPath)
+                if (store.exists(receivedId)) store.delete(receivedId)
+            }
         } finally {
             source.delete()
         }

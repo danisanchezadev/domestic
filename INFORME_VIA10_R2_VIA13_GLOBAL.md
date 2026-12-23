@@ -50,3 +50,4 @@ El selector de fotografías quedó corregido y validado en AVD: tras elegir y re
 ## ARC02-R2 + VIA07-R7 (2026-12-22)
 
 ARC02-R2 + VIA07-R7: **CONSEGUIDO** en el alcance local. CAR06–CAR09 corregidos con regresiones; Photo Picker, quitar/guardar, nueva selección, reinicio, los tres grupos y visibilidad de carátula verificados en AVD. Editor inspeccionado en seis combinaciones. Un borrador no confirmado se descarta tras interrupción y tiene lease finita; la imagen persistida sobrevive. No cambia la limitación de sincronización binaria ni el estado de los demás módulos. Detalle: `INFORME_ARC02_R2_VIA07_R7.md`.
+- ARC03 (2026-12-22): estado parcial; pairing real entre AVDs sigue fallando y faltan recorridos de aceptacion. Detalle en `INFORME_ARC03.md`.

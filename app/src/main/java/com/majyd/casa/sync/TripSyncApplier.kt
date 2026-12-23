@@ -8,9 +8,12 @@ import com.majyd.casa.data.local.entities.TripLuggageEntity
 import com.majyd.casa.data.local.entities.TripPreparationEntity
 import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import com.majyd.casa.data.local.entities.TripServiceEntity
+import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
+import com.majyd.casa.data.local.entities.TripAttachmentEntity
 import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripDateRules
+import com.majyd.casa.data.model.TripCoverCropRules
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -47,7 +50,41 @@ class TripSyncApplier @Inject constructor(
                     val local = dao.getTrip(payload.id)
                     if (local != null && local.householdId != payload.householdId) return@withTransaction false
                     if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId })) {
-                        dao.upsertTrip(TripEntity(payload.id, payload.householdId, payload.name, payload.destination, payload.startDate, payload.endDate, payload.participantIdsJson, local?.coverImageBase64, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, local?.coverAttachmentId, local?.coverCropScale ?: 1f, local?.coverCropOffsetX ?: 0f, local?.coverCropOffsetY ?: 0f))
+                        val incomingCoverId = if (payload.coverAttachmentSpecified) payload.coverAttachmentId else local?.coverAttachmentId
+                        if (!payload.deleted && payload.coverAttachmentSpecified && incomingCoverId != null) {
+                            if (!isValidAttachmentMetadata(incomingCoverId, payload.coverMimeType, payload.coverByteSize, payload.coverSha256) ||
+                                payload.coverMimeType !in IMAGE_TYPES || payload.coverByteSize > com.majyd.casa.data.files.TripAttachmentStore.MAX_COVER_BYTES ||
+                                !isSafeDisplayName(payload.coverDisplayName)
+                            ) return@withTransaction false
+                            if (payload.coverCropAttachmentId == incomingCoverId && (
+                                    payload.coverCropScale !in TripCoverCropRules.MIN_SCALE..TripCoverCropRules.MAX_SCALE ||
+                                        payload.coverCropOffsetX !in -TripCoverCropRules.MAX_ABS_OFFSET..TripCoverCropRules.MAX_ABS_OFFSET ||
+                                        payload.coverCropOffsetY !in -TripCoverCropRules.MAX_ABS_OFFSET..TripCoverCropRules.MAX_ABS_OFFSET
+                                    )) return@withTransaction false
+                            val existingAttachment = dao.getAttachment(incomingCoverId)
+                            if (existingAttachment != null && existingAttachment.householdId != payload.householdId) return@withTransaction false
+                            if (existingAttachment != null && (existingAttachment.byteSize != payload.coverByteSize ||
+                                    existingAttachment.mimeType != payload.coverMimeType ||
+                                    !existingAttachment.sha256.equals(payload.coverSha256, ignoreCase = true))) return@withTransaction false
+                            dao.upsertAttachment(TripAttachmentEntity(incomingCoverId, payload.householdId, payload.coverDisplayName, payload.coverMimeType, payload.coverByteSize, payload.coverSha256, incomingCoverId, payload.createdAt, false, false))
+                        }
+                        val cropMatchesPhoto = payload.coverCropAttachmentId == incomingCoverId
+                        val cropScale = when {
+                            !payload.coverAttachmentSpecified -> local?.coverCropScale ?: 1f
+                            cropMatchesPhoto -> payload.coverCropScale
+                            else -> 1f
+                        }
+                        val cropOffsetX = when {
+                            !payload.coverAttachmentSpecified -> local?.coverCropOffsetX ?: 0f
+                            cropMatchesPhoto -> payload.coverCropOffsetX
+                            else -> 0f
+                        }
+                        val cropOffsetY = when {
+                            !payload.coverAttachmentSpecified -> local?.coverCropOffsetY ?: 0f
+                            cropMatchesPhoto -> payload.coverCropOffsetY
+                            else -> 0f
+                        }
+                        dao.upsertTrip(TripEntity(payload.id, payload.householdId, payload.name, payload.destination, payload.startDate, payload.endDate, payload.participantIdsJson, local?.coverImageBase64, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, incomingCoverId, cropScale, cropOffsetX, cropOffsetY))
                         if (payload.deleted && local != null) {
                             dao.getActiveServiceDocumentsForTrip(payload.id).forEach { document ->
                                 dao.upsertServiceDocument(document.copy(deleted = true, cleanupPending = true))
@@ -189,8 +226,93 @@ class TripSyncApplier @Inject constructor(
                 }
             }
         }
+        payload.serviceDocument?.let { document ->
+            if (document.serviceId != payload.id || document.tripId != payload.tripId) return false
+            val documentPayload = TripSyncPayload(
+                kind = "service_document", id = document.id, householdId = payload.householdId,
+                tripId = document.tripId, deleted = document.deleted, createdAt = document.createdAt,
+                updatedAt = document.updatedAt, version = document.version,
+                updatedByDevice = document.updatedByDevice.ifBlank { operation.deviceId },
+                documentServiceId = document.serviceId, documentDisplayName = document.displayName,
+                documentMimeType = document.mimeType, documentByteSize = document.byteSize,
+                documentSha256 = document.sha256,
+            )
+            if (!applyServiceDocument(dao, operation, documentPayload)) return false
+        }
         return true
     }
+
+    private suspend fun applyServiceDocument(
+        dao: com.majyd.casa.data.local.dao.TripDao,
+        operation: SyncOperation,
+        payload: TripSyncPayload,
+    ): Boolean {
+        val serviceId = payload.documentServiceId ?: return false
+        if (payload.tripId.isBlank() || !isValidAttachmentMetadata(
+                payload.id, payload.documentMimeType, payload.documentByteSize, payload.documentSha256,
+            ) || !isSafeDisplayName(payload.documentDisplayName)
+        ) return false
+        val trip = dao.getTripForHousehold(payload.tripId, payload.householdId) ?: return false
+        val service = dao.getService(serviceId) ?: return false
+        if (service.tripId != trip.id || (service.deleted && !payload.deleted) || (trip.deleted && !payload.deleted)) return false
+        val local = dao.getServiceDocument(payload.id)
+        if (local != null && (local.tripId != payload.tripId || local.serviceId != serviceId || local.attachmentId != payload.id)) return false
+        if (local == null || conflictResolver.incomingWins(
+                local.version, local.updatedAt, local.updatedByDevice,
+                payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId },
+            )
+        ) {
+            val attachment = dao.getAttachment(payload.id)
+            if (attachment != null && (attachment.householdId != payload.householdId ||
+                    attachment.byteSize != payload.documentByteSize ||
+                    !attachment.sha256.equals(payload.documentSha256, ignoreCase = true) ||
+                    attachment.mimeType != payload.documentMimeType)
+            ) return false
+            dao.upsertAttachment(
+                TripAttachmentEntity(
+                    id = payload.id,
+                    householdId = payload.householdId,
+                    displayName = payload.documentDisplayName,
+                    mimeType = payload.documentMimeType,
+                    byteSize = payload.documentByteSize,
+                    sha256 = payload.documentSha256.lowercase(),
+                    localReference = payload.id,
+                    createdAt = payload.createdAt,
+                    deleted = payload.deleted,
+                    cleanupPending = payload.deleted,
+                ),
+            )
+            dao.upsertServiceDocument(
+                TripServiceDocumentEntity(
+                    id = payload.id,
+                    tripId = payload.tripId,
+                    serviceId = serviceId,
+                    displayName = payload.documentDisplayName,
+                    mimeType = payload.documentMimeType,
+                    byteSize = payload.documentByteSize,
+                    sha256 = payload.documentSha256.lowercase(),
+                    localPath = payload.id,
+                    createdAt = payload.createdAt,
+                    deleted = payload.deleted,
+                    attachmentId = payload.id,
+                    cleanupPending = payload.deleted,
+                    version = payload.version,
+                    updatedAt = payload.updatedAt,
+                    updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId },
+                ),
+            )
+        }
+        return true
+    }
+
+    private fun isValidAttachmentMetadata(id: String, mimeType: String, size: Long, sha256: String): Boolean =
+        UUID_PATTERN.matches(id) &&
+            size in 1..com.majyd.casa.data.files.TripAttachmentStore.MAX_BYTES &&
+            sha256.matches(SHA256_PATTERN) &&
+            mimeType in SUPPORTED_ATTACHMENT_TYPES
+
+    private fun isSafeDisplayName(value: String): Boolean = value.isNotBlank() && value.length <= MAX_ATTACHMENT_NAME_LENGTH &&
+        value != "." && value != ".." && value.none { it == '/' || it == '\\' || it.isISOControl() }
 
     /** Catalog decisions define whether a linked task is active; the catalog operation remains the sync source of truth. */
     private suspend fun reconcileCatalogPreparation(
@@ -250,5 +372,13 @@ class TripSyncApplier @Inject constructor(
 
     private suspend fun record(operation: SyncOperation) {
         operationRepository.record(operation.copy(applied = true))
+    }
+
+    private companion object {
+        val UUID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+        val SHA256_PATTERN = Regex("[0-9a-fA-F]{64}")
+        val SUPPORTED_ATTACHMENT_TYPES = setOf("application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif")
+        val IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
+        const val MAX_ATTACHMENT_NAME_LENGTH = 180
     }
 }

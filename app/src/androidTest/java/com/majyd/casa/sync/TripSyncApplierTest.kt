@@ -83,6 +83,35 @@ class TripSyncApplierTest {
     }
 
     @Test
+    fun serviceDocumentMetadataSyncsIdempotentlyAndDeletionCannotBeReversedByOldMetadata() = runTest {
+        val service = TripSyncPayload(
+            kind = "service", id = "service-doc", householdId = HOUSEHOLD, tripId = "trip-1",
+            title = "Billetes", serviceType = "TRAIN", deleted = false,
+            createdAt = 1, updatedAt = 2, version = 1, updatedByDevice = "remote",
+        )
+        assertTrue(applier.apply(operation("service-doc-parent", "trip_service", service, 1)))
+        val id = "60c14b62-37d1-457f-8bf5-09cb2d61d192"
+        val active = ServiceDocumentSyncRecord(
+            id, "trip-1", "service-doc", "Billete.pdf", "application/pdf", 123,
+            "a".repeat(64), false, 3, 3, 1, "remote",
+        )
+        val withDocument = service.copy(serviceDocument = active, version = 2, updatedAt = 3)
+        assertTrue(applier.apply(operation("service-doc-add", "trip_service", withDocument, 2)))
+        assertEquals("Billete.pdf", database.tripDao().getServiceDocument(id)?.displayName)
+        assertEquals(id, database.tripDao().getAttachment(id)?.id)
+        assertTrue(applier.apply(operation("service-doc-add-replayed", "trip_service", withDocument, 2)))
+        assertEquals(1, database.tripDao().countServiceDocuments("service-doc"))
+
+        val deleted = active.copy(deleted = true, updatedAt = 4, version = 2)
+        val deletePayload = withDocument.copy(serviceDocument = deleted, updatedAt = 4)
+        assertTrue(applier.apply(operation("service-doc-delete", "trip_service", deletePayload, 2)))
+        assertTrue(database.tripDao().getServiceDocument(id)?.deleted == true)
+        assertTrue(database.tripDao().getAttachment(id)?.deleted == true)
+        assertTrue(applier.apply(operation("service-doc-old-after-delete", "trip_service", withDocument, 2)))
+        assertTrue(database.tripDao().getServiceDocument(id)?.deleted == true)
+    }
+
+    @Test
     fun repeatedOperationIsIdempotent() = runTest {
         val operation = operation("prep-repeat", "trip_preparation", preparationPayload(1, "Pasaportes"), 1)
         assertTrue(applier.apply(operation))

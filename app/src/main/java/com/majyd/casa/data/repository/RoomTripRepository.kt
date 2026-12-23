@@ -31,12 +31,14 @@ import com.majyd.casa.data.model.TripServiceSaveResult
 import com.majyd.casa.data.model.TripActivitySaveResult
 import com.majyd.casa.data.model.TripPackingCatalog
 import com.majyd.casa.data.model.TripServiceDocumentItem
+import com.majyd.casa.data.model.TripAttachmentAvailability
 import com.majyd.casa.data.files.TripAttachmentStore
 import com.majyd.casa.data.model.TripDateRules
 import com.majyd.casa.sync.DeviceManager
 import com.majyd.casa.sync.SyncOperationRepository
 import com.majyd.casa.sync.TripSyncPayload
 import com.majyd.casa.sync.TripSyncPayloadCodec
+import com.majyd.casa.sync.ServiceDocumentSyncRecord
 import com.majyd.casa.util.Normalizer
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -71,7 +73,15 @@ class RoomTripRepository @Inject constructor(
     }
     override fun observeServiceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>> = dao.observeServiceDocuments(serviceId).onEach { retryPendingAttachmentCleanup() }.map { rows ->
         buildList {
-            for (row in rows) add(row.toDocumentItem(attachmentStore.verifyIntegrity(row.localPath, row.byteSize, row.sha256)))
+            for (row in rows) {
+                val available = attachmentStore.verifyIntegrity(row.localPath, row.byteSize, row.sha256)
+                val availability = when {
+                    available -> TripAttachmentAvailability.LOCAL
+                    attachmentStore.exists(row.localPath) -> TripAttachmentAvailability.DAMAGED
+                    else -> TripAttachmentAvailability.PENDING
+                }
+                add(row.toDocumentItem(available, availability))
+            }
         }
     }
 
@@ -84,6 +94,7 @@ class RoomTripRepository @Inject constructor(
                 val trip = dao.getActiveTripForHousehold(service.tripId, device.householdId)
                 if (service.deleted || trip == null) return@withTransaction null
                 dao.upsertAttachment(TripAttachmentEntity(stored.id, device.householdId, stored.displayName, stored.mimeType, stored.byteSize, stored.sha256, stored.localPath, System.currentTimeMillis(), false, false))
+                val now = System.currentTimeMillis()
                 val entity = TripServiceDocumentEntity(
                     id = stored.id,
                     tripId = service.tripId,
@@ -94,10 +105,14 @@ class RoomTripRepository @Inject constructor(
                     sha256 = stored.sha256,
                     localPath = stored.localPath,
                     attachmentId = stored.id,
-                    createdAt = System.currentTimeMillis(),
+                    createdAt = now,
                     deleted = false,
+                    version = 1,
+                    updatedAt = now,
+                    updatedByDevice = device.deviceId,
                 )
                 dao.upsertServiceDocument(entity)
+                enqueueServiceDocument(entity, device.householdId, "CREATE")
                 entity
             }
             if (saved == null) {
@@ -194,7 +209,15 @@ class RoomTripRepository @Inject constructor(
             val device = deviceManager.ensureDevice()
             val service = dao.getService(current.serviceId) ?: return@withTransaction null
             if (service.deleted || dao.getActiveTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction null
-            dao.upsertServiceDocument(current.copy(deleted = true, cleanupPending = true))
+            val deleted = current.copy(
+                deleted = true,
+                cleanupPending = true,
+                version = current.version + 1,
+                updatedAt = System.currentTimeMillis(),
+                updatedByDevice = device.deviceId,
+            )
+            dao.upsertServiceDocument(deleted)
+            enqueueServiceDocument(deleted, device.householdId, "DELETE")
             if (dao.countActiveAttachmentReferences(current.attachmentId) == 0) dao.markAttachmentCleanupPending(current.attachmentId)
             current.attachmentId
         } ?: return false
@@ -241,7 +264,11 @@ class RoomTripRepository @Inject constructor(
             dao.upsertService(updated)
             enqueueService(updated, "DELETE")
             val documents = dao.getActiveServiceDocuments(id)
-            documents.forEach { dao.upsertServiceDocument(it.copy(deleted = true, cleanupPending = true)) }
+            documents.forEach {
+                val deletedDocument = it.copy(deleted = true, cleanupPending = true, version = it.version + 1, updatedAt = updated.updatedAt, updatedByDevice = device.deviceId)
+                dao.upsertServiceDocument(deletedDocument)
+                enqueueServiceDocument(deletedDocument, device.householdId, "DELETE")
+            }
             documents.map { it.attachmentId }.distinct().onEach { attachmentId ->
                 if (dao.countActiveAttachmentReferences(attachmentId) == 0) dao.markAttachmentCleanupPending(attachmentId)
             }
@@ -357,7 +384,11 @@ class RoomTripRepository @Inject constructor(
             enqueueService(deleted, "DELETE")
         }
         val documents = dao.getActiveServiceDocumentsForTrip(id)
-        documents.forEach { dao.upsertServiceDocument(it.copy(deleted = true, cleanupPending = true)) }
+        documents.forEach {
+            val deletedDocument = it.copy(deleted = true, cleanupPending = true, version = it.version + 1, updatedAt = now, updatedByDevice = device.deviceId)
+            dao.upsertServiceDocument(deletedDocument)
+            enqueueServiceDocument(deletedDocument, device.householdId, "DELETE")
+        }
         val ids = (documents.map { it.attachmentId } + listOfNotNull(trip.coverAttachmentId)).distinct()
         ids.forEach { if (dao.countActiveAttachmentReferences(it) == 0) dao.markAttachmentCleanupPending(it) }
         ids
@@ -666,7 +697,21 @@ class RoomTripRepository @Inject constructor(
     private fun decode(value: String) = runCatching { Json.decodeFromString(ListSerializer(String.serializer()), value).toSet() }.getOrDefault(emptySet())
 
     private suspend fun enqueueTrip(item: TripEntity, operationType: String) {
-        syncOperationRepository.enqueue(item.householdId, item.updatedByDevice, "trip", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("trip", item.id, item.householdId, name = item.name, destination = item.destination, startDate = item.startDate, endDate = item.endDate, participantIdsJson = item.participantIdsJson, notes = item.notes, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice)), item.version, item.updatedAt, item.deleted, operationType)
+        val attachment = item.coverAttachmentId?.let { dao.getAttachment(it) }
+        syncOperationRepository.enqueue(item.householdId, item.updatedByDevice, "trip", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("trip", item.id, item.householdId, name = item.name, destination = item.destination, startDate = item.startDate, endDate = item.endDate, participantIdsJson = item.participantIdsJson, notes = item.notes, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice, coverAttachmentId = item.coverAttachmentId, coverAttachmentSpecified = true, coverDisplayName = attachment?.displayName.orEmpty(), coverMimeType = attachment?.mimeType.orEmpty(), coverByteSize = attachment?.byteSize ?: 0L, coverSha256 = attachment?.sha256.orEmpty(), coverCropAttachmentId = item.coverAttachmentId, coverCropScale = item.coverCropScale, coverCropOffsetX = item.coverCropOffsetX, coverCropOffsetY = item.coverCropOffsetY)), item.version, item.updatedAt, item.deleted, operationType)
+    }
+
+    private suspend fun enqueueServiceDocument(item: TripServiceDocumentEntity, householdId: String, operationType: String) {
+        val service = dao.getService(item.serviceId) ?: return
+        val trip = dao.getTrip(item.tripId)
+        if (service.tripId != item.tripId || trip?.householdId != householdId) return
+        val record = ServiceDocumentSyncRecord(
+            id = item.id, tripId = item.tripId, serviceId = item.serviceId, displayName = item.displayName,
+            mimeType = item.mimeType, byteSize = item.byteSize, sha256 = item.sha256, deleted = item.deleted,
+            createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version,
+            updatedByDevice = item.updatedByDevice.ifBlank { service.updatedByDevice },
+        )
+        enqueueService(service, operationType, record)
     }
 
     private suspend fun enqueuePreparation(item: TripPreparationEntity, operationType: String) {
@@ -698,7 +743,11 @@ class RoomTripRepository @Inject constructor(
         syncOperationRepository.enqueue(householdId, item.updatedByDevice, "trip_activity", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("activity", item.id, householdId, tripId = item.tripId, dayIndex = item.dayIndex, startMinutes = item.startMinutes, title = item.title, type = item.type, location = item.location, notes = item.notes, activityDateEpochDay = item.dateEpochDay, activityEndMinutes = item.endMinutes, activityDurationMinutes = item.durationMinutes, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice)), item.version, item.updatedAt, item.deleted, operationType)
     }
 
-    private suspend fun enqueueService(item: TripServiceEntity, operationType: String) {
+    private suspend fun enqueueService(
+        item: TripServiceEntity,
+        operationType: String,
+        document: ServiceDocumentSyncRecord? = null,
+    ) {
         val trip = dao.getTrip(item.tripId) ?: return
         val payload = TripSyncPayload(
             kind = "service", id = item.id, householdId = trip.householdId, tripId = item.tripId, title = item.title,
@@ -708,7 +757,9 @@ class RoomTripRepository @Inject constructor(
             notes = item.notes, serviceParticipantIdsJson = item.participantsJson, currencyCode = item.currencyCode,
             totalAmountMinor = item.totalAmountMinor, paidAmountMinor = item.paidAmountMinor, paymentDueDate = item.paymentDueDate,
             cancellationInfo = item.cancellationInfo, linksJson = item.linksJson, relatedActivityIdsJson = item.relatedActivityIdsJson,
-            relatedPreparationIdsJson = item.relatedPreparationIdsJson, deleted = item.deleted, createdAt = item.createdAt,
+            relatedPreparationIdsJson = item.relatedPreparationIdsJson,
+            serviceDocument = document,
+            deleted = item.deleted, createdAt = item.createdAt,
             updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice,
         )
         syncOperationRepository.enqueue(trip.householdId, item.updatedByDevice, "trip_service", item.id, TripSyncPayloadCodec.encode(payload), item.version, item.updatedAt, item.deleted, operationType)
@@ -721,7 +772,7 @@ class RoomTripRepository @Inject constructor(
         decode(relatedActivityIdsJson), decode(relatedPreparationIdsJson), version = version,
     )
 
-    private fun TripServiceDocumentEntity.toDocumentItem(available: Boolean) = TripServiceDocumentItem(
+    private fun TripServiceDocumentEntity.toDocumentItem(available: Boolean, availability: TripAttachmentAvailability = if (available) TripAttachmentAvailability.LOCAL else TripAttachmentAvailability.PENDING) = TripServiceDocumentItem(
         id = id,
         serviceId = serviceId,
         displayName = displayName,
@@ -730,6 +781,7 @@ class RoomTripRepository @Inject constructor(
         sha256 = sha256,
         localPath = localPath,
         availableLocal = available,
+        availability = availability,
     )
 
     private companion object {

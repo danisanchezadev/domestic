@@ -34,3 +34,4 @@ Estado: PARCIALMENTE CONSEGUIDO. Los adjuntos son solo locales.
 - `testDebugUnitTest`: 103 tests, 0 fallos, 0 errores y 0 omitidos. `verifyIconography`, `verifyStringEncoding` y `git diff --check` pasaron.
 - No se pudieron ejecutar pruebas instrumentadas ni inspección visual: `Medium_Phone_API_36.0` y `Medium_Tablet` no arrancan por `snapshot.lock.lock (error: 5)` y ADB no lista devices. No se tocaron datos ni locks.
 - Las limitaciones de contenido binario local y backup de adjuntos siguen vigentes; ARC03 continúa fuera de alcance.
+- ARC03 (2026-12-22): documentos tienen metadata/tombstones y transporte implementado, pero falta pairing y transferencia real entre AVDs. No se afirma apertura offline remota; consultar `INFORME_ARC03.md`.

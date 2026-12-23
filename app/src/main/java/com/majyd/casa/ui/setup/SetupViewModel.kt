@@ -90,11 +90,13 @@ class SetupViewModel @Inject constructor(
         }
         _nearbyDevices.value = emptyList()
         _message.value = "Buscando hogares en la Wi-Fi actual (${wifiNetworkPolicy.currentSsid() ?: "detectada"})..."
+        val localDeviceId = deviceManager.ensureDevice().deviceId
         discovery.discover()
             .catch { _message.value = "No se pudieron buscar hogares en esta Wi-Fi." }
             .collect { devices ->
-                _nearbyDevices.value = devices
-                _message.value = if (devices.isEmpty()) {
+                val remoteDevices = devices.filter { it.isRemoteFrom(localDeviceId) }
+                _nearbyDevices.value = remoteDevices
+                _message.value = if (remoteDevices.isEmpty()) {
                     "No se han encontrado hogares en esta Wi-Fi."
                 } else {
                     "Hogar encontrado. Introduce el codigo y pulsa Unirme."

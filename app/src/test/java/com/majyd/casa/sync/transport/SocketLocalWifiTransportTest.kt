@@ -106,7 +106,7 @@ class SocketLocalWifiTransportTest {
             transport.acceptOnce(
                 port = port,
                 authToken = "legacy-token",
-                pairingCode = TOKEN,
+                pairingCode = { TOKEN },
                 pairingCodeValid = { true },
                 authorization = { true },
                 onPaired = { _, token -> serverToken = token },
@@ -140,7 +140,7 @@ class SocketLocalWifiTransportTest {
             transport.acceptOnce(
                 port = port,
                 authToken = "legacy-token",
-                pairingCode = TOKEN,
+                pairingCode = { TOKEN },
                 pairingCodeValid = { false },
                 authorization = { authorized = true; true },
                 operationHandler = { true },
@@ -159,6 +159,29 @@ class SocketLocalWifiTransportTest {
 
         assertTrue(rejected)
         assertTrue(!authorized)
+    }
+
+    @Test
+    fun pairingUsesCurrentCodeWhenListenerWasAlreadyWaiting() = runBlocking {
+        val port = ServerSocket(0).use { it.localPort }
+        val transport = SocketLocalWifiTransport()
+        var currentCode = "654321"
+        val server = launch(Dispatchers.IO) {
+            transport.acceptOnce(
+                port = port,
+                authToken = "legacy-token",
+                pairingCode = { currentCode },
+                pairingCodeValid = { true },
+                authorization = { true },
+                operationHandler = { true },
+                operationProvider = { emptyList() },
+            )
+        }
+
+        delay(100)
+        currentCode = TOKEN
+        transport.exchange("127.0.0.1", port, TOKEN, emptyList(), pairing = true)
+        server.join()
     }
 
     @Test

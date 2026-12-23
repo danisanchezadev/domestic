@@ -54,5 +54,7 @@
     <string name="sync_duration">Duración aproximada: %1$ds</string>
     <string name="sync_no_changes">Todo está actualizado. No había cambios pendientes.</string>
     <string name="sync_success_changes">Sincronización completada correctamente. Se enviaron %1$d cambios y se recibieron %2$d.</string>
+    <string name="sync_attachments_unavailable">Los datos se sincronizaron, pero el otro móvil no admite archivos o no está disponible. Actualiza Domestic y vuelve a sincronizar.</string>
+    <string name="sync_attachments_failed">Los datos se sincronizaron, pero algunos archivos no se recibieron. Se intentará de nuevo al sincronizar.</string>
     <string name="sync_cancelled_result">Sincronización cancelada.</string>
 </resources>

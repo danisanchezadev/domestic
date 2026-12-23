@@ -45,6 +45,7 @@ class SyncCoordinator @Inject constructor(
     private val authorizedDeviceDao: AuthorizedDeviceDao,
     private val wifiNetworkPolicy: WifiNetworkPolicy,
     private val changeNotifier: SyncChangeNotifier,
+    private val attachmentFileSync: TripAttachmentFileSync,
 ) {
     private val mutex = Mutex()
     private var job: Job? = null
@@ -56,6 +57,7 @@ class SyncCoordinator @Inject constructor(
         job = scope.launch {
             val device = deviceManager.ensureDevice()
             shoppingRepository.ensureCatalogSyncOperations()
+            attachmentFileSync.ensureMetadataOperations(device.householdId)
             launch {
                 changeNotifier.changes
                     .debounce(AUTO_SYNC_DEBOUNCE_MS)
@@ -157,7 +159,7 @@ class SyncCoordinator @Inject constructor(
                                     )
                                 }
                             },
-                            pairingCode = settingsRepository.getPairingCode(),
+                            pairingCode = { settingsRepository.getPairingCode() },
                             pairingCodeValid = { settingsRepository.isPairingCodeUsable() },
                             onPairingFailure = { settingsRepository.recordPairingFailure() },
                             authorizedAuthToken = { settingsRepository.getSyncAuthToken() },
@@ -170,6 +172,36 @@ class SyncCoordinator @Inject constructor(
                         throw error
                     } catch (_: Exception) {
                         // The listener is long-lived; a broken peer must not stop it.
+                    }
+                    delay(RETRY_DELAY_MS)
+                }
+            }
+            launch {
+                while (currentCoroutineContext().isActive) {
+                    try {
+                        attachmentFileSync.acceptOnce(
+                            operationPort = PORT,
+                            token = settingsRepository.getSyncAuthToken(),
+                            localDeviceId = device.deviceId,
+                            householdId = { deviceManager.ensureDevice().householdId },
+                            authorizedAuthToken = { remoteId ->
+                                val current = deviceManager.ensureDevice()
+                                authorizedDeviceDao.get(remoteId)
+                                    ?.takeIf { !it.revoked && it.householdId == current.householdId }
+                                    ?.let { settingsRepository.getSyncAuthToken() }
+                            },
+                            isAuthorized = { remoteId, remoteHouseholdId ->
+                                val current = deviceManager.ensureDevice()
+                                val allowedWifi = settingsRepository.preferences.first().domesticWifiSsid
+                                val peer = authorizedDeviceDao.get(remoteId)
+                                remoteHouseholdId == current.householdId && wifiNetworkPolicy.isAllowed(allowedWifi) &&
+                                    peer != null && !peer.revoked && peer.householdId == current.householdId
+                            },
+                        )
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // The file endpoint is optional; the ordinary operation listener remains independent.
                     }
                     delay(RETRY_DELAY_MS)
                 }
@@ -192,12 +224,16 @@ class SyncCoordinator @Inject constructor(
                         peers.forEach { peer ->
                             mutex.withLock {
                                 try {
-                                    syncSession.synchronize(
+                                    val syncResult = syncSession.synchronize(
                                         peer.host,
                                         peer.port,
                                         current.householdId,
                                         settingsRepository.getSyncAuthToken(),
                                     )
+                                    val fileResult = attachmentFileSync.synchronize(
+                                        peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId, current.householdId,
+                                    )
+                                    syncResult.copy(attachmentSync = fileResult)
                                     val peerId = peer.deviceId ?: peer.serviceName
                                     authorizedDeviceDao.upsert(
                                         authorizedDeviceDao.get(peerId)?.copy(
@@ -248,13 +284,17 @@ class SyncCoordinator @Inject constructor(
             }
             onProgress(SyncProgress(SyncPhase.CONNECTING, remoteDevice = peer.serviceName))
             val result = try {
-                syncSession.synchronize(
+                val ordinary = syncSession.synchronize(
                     peer.host,
                     peer.port,
                     current.householdId,
                     settingsRepository.getSyncAuthToken(),
                     manual = true,
                 ) { progress -> onProgress(progress.copy(remoteDevice = peer.serviceName)) }
+                val attachments = attachmentFileSync.synchronize(
+                    peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId, current.householdId,
+                )
+                ordinary.copy(attachmentSync = attachments)
             } catch (error: SyncFailureException) {
                 throw error
             } catch (error: java.net.SocketTimeoutException) {
@@ -285,6 +325,7 @@ class SyncCoordinator @Inject constructor(
         }
         return mutex.withLock {
             val current = deviceManager.ensureDevice()
+            require(peer.isRemoteFrom(current.deviceId)) { "El dispositivo encontrado no es un peer valido" }
             onProgress(SyncProgress(SyncPhase.CONNECTING, remoteDevice = peer.serviceName))
             var receivedToken: String? = null
             val incoming = transport.exchange(
@@ -318,7 +359,10 @@ class SyncCoordinator @Inject constructor(
                 authorizedDeviceDao.get(remoteId)?.copy(householdId = householdId, displayName = peer.serviceName, lastSeenAt = now, revoked = false)
                     ?: AuthorizedDeviceEntity(remoteId, householdId, peer.serviceName, now),
             )
-            SyncResult(0, 0, incoming.count { !it.applied }, incoming.count { !it.applied })
+            val attachmentSync = attachmentFileSync.synchronize(
+                peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId, householdId,
+            )
+            SyncResult(0, 0, incoming.count { !it.applied }, incoming.count { !it.applied }, attachmentSync)
         }
     }
 
@@ -335,6 +379,9 @@ class SyncCoordinator @Inject constructor(
                     peer.port,
                     current.householdId,
                     settingsRepository.getSyncAuthToken(),
+                )
+                attachmentFileSync.synchronize(
+                    peer.host, peer.port, settingsRepository.getSyncAuthToken(), current.deviceId, current.householdId,
                 )
             }
             true

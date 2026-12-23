@@ -31,6 +31,18 @@ class SyncModelsTest {
     }
 
     @Test
+    fun syncAttempt_countsVerifiedAttachmentTransferAsSuccessfulWork() {
+        val withFiles = SyncAttemptResult(
+            SyncResult(0, 0, 0, 0, AttachmentSyncResult(AttachmentSyncState.NEGOTIATED, received = 1)),
+            "phone-b",
+            100L,
+            250L,
+        )
+
+        assertEquals(SyncPhase.SUCCESS, withFiles.phase)
+    }
+
+    @Test
     fun shoppingPayloads_roundTripWithoutLosingPurchaseState() {
         val list = ShoppingListSyncPayload("list-1", "home-1", "Compra", 0, false, 2L, 10L, 20L)
         val product = ShoppingProductSyncPayload("product-1", "home-1", "list-1", "Leche", "leche", null, 2.0, "l", "", true, 30L, 10L, 20L, "device-1", "device-1", false, 2L)

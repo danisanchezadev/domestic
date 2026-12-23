@@ -4,6 +4,22 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
+data class ServiceDocumentSyncRecord(
+    val id: String,
+    val tripId: String,
+    val serviceId: String,
+    val displayName: String,
+    val mimeType: String,
+    val byteSize: Long,
+    val sha256: String,
+    val deleted: Boolean,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val version: Long,
+    val updatedByDevice: String,
+)
+
+@Serializable
 data class TripSyncPayload(
     val kind: String,
     val id: String,
@@ -57,6 +73,22 @@ data class TripSyncPayload(
     val linksJson: String = "[]",
     val relatedActivityIdsJson: String = "[]",
     val relatedPreparationIdsJson: String = "[]",
+    val coverAttachmentId: String? = null,
+    val coverAttachmentSpecified: Boolean = false,
+    val coverDisplayName: String = "",
+    val coverMimeType: String = "",
+    val coverByteSize: Long = 0,
+    val coverSha256: String = "",
+    val coverCropAttachmentId: String? = null,
+    val coverCropScale: Float = 1f,
+    val coverCropOffsetX: Float = 0f,
+    val coverCropOffsetY: Float = 0f,
+    val documentServiceId: String? = null,
+    val documentDisplayName: String = "",
+    val documentMimeType: String = "",
+    val documentByteSize: Long = 0,
+    val documentSha256: String = "",
+    val serviceDocument: ServiceDocumentSyncRecord? = null,
 )
 
 object TripSyncPayloadCodec {

@@ -31,6 +31,22 @@ internal class SyncCrypto(authToken: String) {
         return cipher.doFinal(data.copyOfRange(NONCE_SIZE, data.size)).toString(StandardCharsets.UTF_8)
     }
 
+    fun encryptBytes(value: ByteArray, associatedData: ByteArray): ByteArray {
+        val nonce = ByteArray(NONCE_SIZE).also(random::nextBytes)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, nonce))
+        cipher.updateAAD(associatedData)
+        return nonce + cipher.doFinal(value)
+    }
+
+    fun decryptBytes(value: ByteArray, associatedData: ByteArray): ByteArray {
+        require(value.size in (NONCE_SIZE + TAG_BYTES)..MAX_ENCRYPTED_BLOCK_SIZE) { "Bloque cifrado inválido" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, value.copyOfRange(0, NONCE_SIZE)))
+        cipher.updateAAD(associatedData)
+        return cipher.doFinal(value.copyOfRange(NONCE_SIZE, value.size))
+    }
+
     fun proof(clientNonce: String, serverNonce: String): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(key.encoded, "HmacSHA256"))
@@ -46,5 +62,7 @@ internal class SyncCrypto(authToken: String) {
 
         private const val NONCE_SIZE = 12
         private const val TAG_BITS = 128
+        private const val TAG_BYTES = 16
+        private const val MAX_ENCRYPTED_BLOCK_SIZE = 64 * 1024 + NONCE_SIZE + TAG_BYTES
     }
 }

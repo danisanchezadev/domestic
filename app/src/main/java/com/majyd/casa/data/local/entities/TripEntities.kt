@@ -129,6 +129,9 @@ data class TripServiceDocumentEntity(
     val deleted: Boolean,
     @ColumnInfo(defaultValue = "''") val attachmentId: String = id,
     @ColumnInfo(defaultValue = "0") val cleanupPending: Boolean = false,
+    @ColumnInfo(defaultValue = "1") val version: Long = 1,
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = createdAt,
+    @ColumnInfo(defaultValue = "''") val updatedByDevice: String = "",
 )
 
 @Entity(tableName = "trip_attachments", indices = [Index("householdId"), Index("deleted"), Index("cleanupPending")])

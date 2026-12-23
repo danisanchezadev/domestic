@@ -87,7 +87,7 @@ class SocketLocalWifiTransport @Inject constructor() : LocalWifiTransport {
         operationHandler: suspend (SyncOperation) -> Boolean,
         operationProvider: suspend () -> List<SyncOperation>,
         authorization: suspend (String) -> Boolean,
-        pairingCode: String,
+        pairingCode: suspend () -> String,
         pairingCodeValid: suspend () -> Boolean,
         onPairingFailure: suspend () -> Unit,
         authorizedAuthToken: suspend (String) -> String?,
@@ -126,7 +126,7 @@ class SocketLocalWifiTransport @Inject constructor() : LocalWifiTransport {
                 val serverNonce = SyncCrypto.nonce()
                 writeLine(writer, CHALLENGE_PREFIX + serverNonce)
                 val response = readRequiredLine(reader, "auth response").removePrefix(RESPONSE_PREFIX)
-                val handshakeToken = if (pairingRequest) pairingCode else (authorizedAuthToken(remoteDeviceId) ?: authToken)
+                val handshakeToken = if (pairingRequest) pairingCode() else (authorizedAuthToken(remoteDeviceId) ?: authToken)
                 val handshakeCrypto = SyncCrypto(handshakeToken)
                 if (!SyncCrypto.constantTimeEquals(response, handshakeCrypto.proof(clientNonce, serverNonce))) {
                     if (pairingRequest) onPairingFailure()

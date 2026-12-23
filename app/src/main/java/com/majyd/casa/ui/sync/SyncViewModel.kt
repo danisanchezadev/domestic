@@ -347,6 +347,10 @@ class SyncViewModel @Inject constructor(
                 context.getString(R.string.sync_no_changes)
             } else {
                 context.getString(R.string.sync_success_changes, attempt.result.sent, attempt.result.received)
+            } + when (attempt.result.attachmentSync?.state) {
+                com.majyd.casa.sync.AttachmentSyncState.UNSUPPORTED_OR_OFFLINE -> " " + context.getString(R.string.sync_attachments_unavailable)
+                com.majyd.casa.sync.AttachmentSyncState.FAILED -> " " + context.getString(R.string.sync_attachments_failed)
+                else -> ""
             }
             _state.value = _state.value.copy(
                 running = false,

@@ -7,12 +7,14 @@ import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 data class StoredTripAttachment(
@@ -169,6 +171,67 @@ class TripAttachmentStore @Inject constructor(
         valid
     }
 
+    suspend fun openVerified(localReference: String, byteSize: Long, expectedSha256: String): InputStream = withContext(Dispatchers.IO) {
+        require(verifyIntegrity(localReference, byteSize, expectedSha256)) { "El archivo local no superó la verificación de integridad." }
+        resolve(localReference).inputStream().buffered(BUFFER_SIZE)
+    }
+
+    suspend fun receiveVerified(
+        sharedId: String,
+        expectedSize: Long,
+        expectedMimeType: String,
+        expectedSha256: String,
+        source: InputStream,
+    ): Boolean = withContext(Dispatchers.IO) {
+        require(sharedId.matches(UUID_PATTERN)) { "La identidad del adjunto no es válida." }
+        require(expectedSize in 1..MAX_BYTES && expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) {
+            "Los metadatos del adjunto no son válidos."
+        }
+        require(expectedMimeType in SUPPORTED_MIME_TYPES) { "El formato del adjunto no está admitido." }
+        val destination = resolve(sharedId)
+        if (destination.isFile && destination.length() == expectedSize && verifyIntegrity(sharedId, expectedSize, expectedSha256)) {
+            source.use { input ->
+                val scratch = ByteArray(BUFFER_SIZE)
+                while (input.read(scratch) >= 0) kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            }
+            return@withContext false
+        }
+        check(directory.exists() || directory.mkdirs()) { "No se pudo preparar el almacenamiento privado." }
+        val temporary = File(directory, "$sharedId.part")
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        try {
+            source.buffered(BUFFER_SIZE).use { input ->
+                FileOutputStream(temporary).use { output ->
+                    val buffer = ByteArray(BUFFER_SIZE)
+                    while (true) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        require(total <= expectedSize && total <= MAX_BYTES) { "La transferencia excede el tamaño anunciado." }
+                        digest.update(buffer, 0, read)
+                        output.write(buffer, 0, read)
+                    }
+                    output.fd.sync()
+                }
+            }
+            require(total == expectedSize) { "La transferencia quedó incompleta." }
+            require(digest.digest().toHex().equals(expectedSha256, ignoreCase = true)) { "El SHA-256 recibido no coincide." }
+            validateContent(temporary, expectedMimeType)
+            if (destination.exists()) check(destination.delete()) { "No se pudo sustituir el adjunto local dañado." }
+            check(temporary.renameTo(destination)) { "No se pudo publicar el adjunto verificado." }
+            synchronized(verifiedFiles) { verifiedFiles[sharedId] = VerificationStamp(total, destination.lastModified(), expectedSha256.lowercase()) }
+            true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            temporary.delete()
+            throw cancelled
+        } catch (error: Exception) {
+            temporary.delete()
+            throw error
+        }
+    }
+
     fun contentUri(localReference: String) = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", resolve(localReference))
 
     suspend fun findOldOrphanFileIds(maximum: Int, minimumAgeMs: Long): List<String> = withContext(Dispatchers.IO) {
@@ -272,6 +335,7 @@ class TripAttachmentStore @Inject constructor(
         private const val MAX_IMAGE_DIMENSION = 20_000
         private const val MAX_IMAGE_PIXELS = 80_000_000L
         private const val MAX_DECODE_SIDE = 2048
+        private val SUPPORTED_MIME_TYPES = setOf("application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif")
         const val STALE_FILE_AGE_MS = 24L * 60L * 60L * 1000L
         private val UUID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     }

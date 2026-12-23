@@ -22,3 +22,4 @@ Las copias de credenciales/operaciones existentes no incluyen el contenido de `f
 - `testDebugUnitTest`: 103 tests, 0 fallos, 0 errores y 0 omitidos.
 - `connectedDebugAndroidTest`: intentado; Gradle devolvió `No connected devices!` porque ADB no tiene dispositivos activos.
 - Los tests de migración Room 51→52 y almacén fueron compilados, pero no ejecutados: no hay device ADB y ambos AVD existentes fallaron con `snapshot.lock.lock (error: 5)`. No se modificaron locks ni datos del AVD.
+- ARC03 (2026-12-22): implementacion parcial de transferencia de adjuntos. El protocolo real entre AVDs no se ha validado; consultar `INFORME_ARC03.md`.

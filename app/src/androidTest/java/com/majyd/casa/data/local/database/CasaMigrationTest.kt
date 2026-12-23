@@ -338,7 +338,7 @@ class CasaMigrationTest {
             execSQL("INSERT INTO trip_service_documents (id, tripId, serviceId, displayName, mimeType, byteSize, sha256, localPath, createdAt, deleted) VALUES ('$fileId', 'trip-51', 'service-51', 'Billete.pdf', 'application/pdf', 123, '${"a".repeat(64)}', '/data/user/0/com.majyd.casa/files/trip-attachments/$fileId', 7, 0)")
             close()
         }
-        helper.runMigrationsAndValidate(name, 52, true, *ALL_MIGRATIONS).use { database ->
+        helper.runMigrationsAndValidate(name, 53, true, *ALL_MIGRATIONS).use { database ->
             database.query("SELECT displayName, mimeType, byteSize, sha256, localPath, attachmentId FROM trip_service_documents WHERE id = '$fileId'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("Billete.pdf", cursor.getString(0))
@@ -352,6 +352,33 @@ class CasaMigrationTest {
                 assertTrue(cursor.moveToFirst())
                 assertEquals("house-51", cursor.getString(0))
                 assertEquals(fileId, cursor.getString(1))
+            }
+            database.query("SELECT version, updatedAt, updatedByDevice FROM trip_service_documents WHERE id = '$fileId'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1L, cursor.getLong(0))
+                assertEquals(7L, cursor.getLong(1))
+                assertEquals("", cursor.getString(2))
+            }
+        }
+    }
+
+    @Test
+    fun migrateFromRoom52AddsDocumentVersionMetadataWithoutDataLoss() {
+        val name = "casa-migration-room52-arc03-test"
+        val fileId = "a31c03bb-84c0-47cb-b0d7-7de8d1ff80ba"
+        helper.createDatabase(name, 52).apply {
+            execSQL("INSERT INTO trips (id, householdId, name, destination, participantIdsJson, notes, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('trip-52', 'house-52', 'Viaje', 'Destino', '[]', '', 0, 1, 2, 1, 'device-52')")
+            execSQL("INSERT INTO trip_service_documents (id, tripId, serviceId, displayName, mimeType, byteSize, sha256, localPath, createdAt, deleted, attachmentId, cleanupPending) VALUES ('$fileId', 'trip-52', 'service-52', 'Entrada.pdf', 'application/pdf', 321, '${"b".repeat(64)}', '$fileId', 17, 0, '$fileId', 0)")
+            close()
+        }
+
+        helper.runMigrationsAndValidate(name, 53, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT displayName, version, updatedAt, updatedByDevice FROM trip_service_documents WHERE id = '$fileId'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Entrada.pdf", cursor.getString(0))
+                assertEquals(1L, cursor.getLong(1))
+                assertEquals(17L, cursor.getLong(2))
+                assertEquals("", cursor.getString(3))
             }
         }
     }

@@ -990,7 +990,6 @@ private fun TripServiceDetails(service: TripServiceItem, people: List<Person>, v
         }
         documents.takeIf { it.isNotEmpty() }?.let { currentDocuments ->
             DetailInfoBlock(DomesticIcons.AttachImage, "Documentos") {
-                Text("Los archivos están disponibles solo en este dispositivo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 currentDocuments.forEach { document ->
                     ServiceDocumentRow(document, onOpen = {
                         if (!document.availableLocal) return@ServiceDocumentRow
@@ -1030,9 +1029,13 @@ private fun ServiceDocumentRow(document: TripServiceDocumentItem, onOpen: () -> 
             Column(Modifier.weight(1f)) {
                 Text(document.displayName, fontWeight = FontWeight.SemiBold)
                 Text(
-                    if (document.availableLocal) "Disponible en este dispositivo · ${document.byteSize / 1024} KB" else "Archivo local no disponible",
+                    when (document.availability) {
+                        com.majyd.casa.data.model.TripAttachmentAvailability.LOCAL -> "Disponible en este dispositivo · ${document.byteSize / 1024} KB"
+                        com.majyd.casa.data.model.TripAttachmentAvailability.PENDING -> "Pendiente de recibir en este dispositivo"
+                        com.majyd.casa.data.model.TripAttachmentAvailability.DAMAGED -> "El archivo local está dañado; vuelve a sincronizar"
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (document.availableLocal) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    color = if (document.availability == com.majyd.casa.data.model.TripAttachmentAvailability.LOCAL) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
             }
             TextButton(onClick = onOpen, enabled = document.availableLocal) { Text("Abrir") }
