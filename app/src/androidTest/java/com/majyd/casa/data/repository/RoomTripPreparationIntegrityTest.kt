@@ -13,6 +13,7 @@ import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.data.model.TripPreparationSaveResult
 import com.majyd.casa.data.model.TripLuggageSaveResult
+import com.majyd.casa.data.model.TripActivitySaveResult
 import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.model.TripServiceType
 import com.majyd.casa.data.model.TripServiceSaveResult
@@ -192,6 +193,47 @@ class RoomTripPreparationIntegrityTest {
 
         assertEquals(TripPreparationSaveResult.SAVED, result)
         assertEquals(entry.category, database.tripDao().getPreparation(original.id)?.category)
+    }
+
+    @Test
+    fun savingAndDeletingAServiceActivityUpdatesTheSyncedRelationshipAtomically() = runBlocking {
+        val stay = TripServiceItem(
+            id = "",
+            tripId = TRIP_ID,
+            type = TripServiceType.HOTEL,
+            title = "Hotel de prueba",
+            startDate = 20_000,
+            endDate = 20_002,
+            startMinutes = 15 * 60,
+            endMinutes = 11 * 60,
+            location = "Centro",
+        )
+        assertEquals(TripServiceSaveResult.SAVED, repository.saveService(null, stay))
+        val persistedService = requireNotNull(database.tripDao().getAllServicesForTrip(TRIP_ID).singleOrNull())
+
+        assertEquals(
+            TripActivitySaveResult.SAVED,
+            repository.saveActivity(
+                id = null,
+                tripId = TRIP_ID,
+                dayIndex = 0,
+                startMinutes = 15 * 60,
+                title = "Check-in · Hotel de prueba",
+                type = "CHECK_IN",
+                location = "Centro",
+                dateEpochDay = 20_000,
+                linkedServiceId = persistedService.id,
+            ),
+        )
+        val activity = requireNotNull(database.tripDao().getAllActivities(TRIP_ID).singleOrNull())
+        val linkedService = requireNotNull(database.tripDao().getService(persistedService.id))
+        assertTrue(linkedService.relatedActivityIdsJson.contains(activity.id))
+        assertEquals(2L, linkedService.version)
+
+        assertTrue(repository.deleteActivity(activity.id))
+        val unlinkedService = requireNotNull(database.tripDao().getService(persistedService.id))
+        assertFalse(unlinkedService.relatedActivityIdsJson.contains(activity.id))
+        assertEquals(3L, unlinkedService.version)
     }
 
     @Test

@@ -554,11 +554,12 @@ class RoomTripRepository @Inject constructor(
         enqueueLuggage(updated, "DELETE")
         reconcilePackingPreparation(current.tripId, device.deviceId)
     }
-    override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?, photoAttachmentId: String?, photoAttachmentSpecified: Boolean, locationLatitude: Double?, locationLongitude: Double?): TripActivitySaveResult = database.withTransaction {
+    override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?, photoAttachmentId: String?, photoAttachmentSpecified: Boolean, locationLatitude: Double?, locationLongitude: Double?, linkedServiceId: String?): TripActivitySaveResult = database.withTransaction {
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank() || dayIndex < 0 || (startMinutes != null && startMinutes !in 0..1439) || (endMinutes != null && endMinutes !in 0..1439) || (durationMinutes != null && durationMinutes !in 1..10080) || !TripDateRules.isValidEpochDay(dateEpochDay) || (locationLatitude == null) != (locationLongitude == null) || locationLatitude?.let { !it.isFinite() || it !in -90.0..90.0 } == true || locationLongitude?.let { !it.isFinite() || it !in -180.0..180.0 } == true) return@withTransaction TripActivitySaveResult.INVALID
         val device = deviceManager.ensureDevice()
         val trip = dao.getActiveTripForHousehold(tripId, device.householdId) ?: return@withTransaction TripActivitySaveResult.INVALID
+        val linkedService = linkedServiceId?.let { serviceId -> dao.getService(serviceId)?.takeIf { !it.deleted && it.tripId == tripId } ?: return@withTransaction TripActivitySaveResult.INVALID }
         if (!TripDateRules.isValidInterval(trip.startDate, trip.endDate) || dateEpochDay == null || !TripDateRules.isWithinTrip(trip.startDate, trip.endDate, dateEpochDay)) return@withTransaction TripActivitySaveResult.INVALID
         val tripDayCount = TripDateRules.dayCount(trip.startDate, trip.endDate)
         if (tripDayCount != null && dayIndex.toLong() >= tripDayCount) return@withTransaction TripActivitySaveResult.INVALID
@@ -585,6 +586,16 @@ class RoomTripRepository @Inject constructor(
             current.copy(dayIndex = dayIndex, startMinutes = startMinutes, title = cleanTitle, type = type.trim().ifBlank { current.type }, location = location.trim(), notes = notes.trim(), dateEpochDay = dateEpochDay, endMinutes = endMinutes, durationMinutes = resolvedDuration, endsNextDay = resolvedEndsNextDay, durationIsManual = resolvedDurationIsManual, photoAttachmentId = resolvedPhotoId, locationLatitude = locationLatitude, locationLongitude = locationLongitude, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
         }
         dao.upsertActivity(item)
+        if (linkedService != null && item.id !in decode(linkedService.relatedActivityIdsJson)) {
+            val updatedService = linkedService.copy(
+                relatedActivityIdsJson = encode(decode(linkedService.relatedActivityIdsJson) + item.id),
+                updatedAt = now,
+                version = linkedService.version + 1,
+                updatedByDevice = device.deviceId,
+            )
+            dao.upsertService(updatedService)
+            enqueueService(updatedService, "UPDATE")
+        }
         current?.photoAttachmentId?.takeIf { it != resolvedPhotoId }?.let { oldId ->
             if (dao.countActiveAttachmentReferences(oldId) == 0) dao.markAttachmentCleanupPending(oldId)
         }
@@ -598,6 +609,17 @@ class RoomTripRepository @Inject constructor(
         if (dao.getActiveTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction false
         val updated = current.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertActivity(updated)
+        val now = System.currentTimeMillis()
+        dao.getAllServicesForTrip(current.tripId).filter { !it.deleted && id in decode(it.relatedActivityIdsJson) }.forEach { service ->
+            val updatedService = service.copy(
+                relatedActivityIdsJson = encode(decode(service.relatedActivityIdsJson) - id),
+                updatedAt = now,
+                version = service.version + 1,
+                updatedByDevice = device.deviceId,
+            )
+            dao.upsertService(updatedService)
+            enqueueService(updatedService, "UPDATE")
+        }
         current.photoAttachmentId?.let { attachmentId ->
             if (dao.countActiveAttachmentReferences(attachmentId) == 0) dao.markAttachmentCleanupPending(attachmentId)
         }

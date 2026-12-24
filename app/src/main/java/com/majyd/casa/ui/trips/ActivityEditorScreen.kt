@@ -81,11 +81,24 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+internal data class ActivityEditorSeed(
+    val serviceId: String,
+    val dateEpochDay: Long?,
+    val title: String,
+    val activityType: String,
+    val startMinutes: Int?,
+    val endMinutes: Int?,
+    val location: String,
+    val notes: String,
+    val endsNextDay: Boolean,
+)
+
 @Composable
 internal fun ActivityEditorScreen(
     trip: TripItem,
     theme: ColorTheme,
     existing: TripActivityItem?,
+    seed: ActivityEditorSeed? = null,
     initialDate: Long?,
     activities: List<TripActivityItem>,
     modifier: Modifier = Modifier,
@@ -97,31 +110,34 @@ internal fun ActivityEditorScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
-    val initialStart = existing?.startMinutes?.let { it / 60 to it % 60 }
-    val initialEnd = existing?.endMinutes?.let { it / 60 to it % 60 }
-    var startHour by rememberSaveable(trip.id, existing?.id) { mutableStateOf(initialStart?.first?.toString()?.padStart(2, '0').orEmpty()) }
-    var startMinute by rememberSaveable(trip.id, existing?.id) { mutableStateOf(initialStart?.second?.toString()?.padStart(2, '0').orEmpty()) }
-    var endHour by rememberSaveable(trip.id, existing?.id) { mutableStateOf(initialEnd?.first?.toString()?.padStart(2, '0').orEmpty()) }
-    var endMinute by rememberSaveable(trip.id, existing?.id) { mutableStateOf(initialEnd?.second?.toString()?.padStart(2, '0').orEmpty()) }
-    var date by rememberSaveable(trip.id, existing?.id) { mutableStateOf(initialDate) }
-    val availableTypes = remember(existing?.type) { (TripActivityTypes.values + listOfNotNull(existing?.type)).distinct() }
-    var type by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.type ?: availableTypes.first()) }
-    var location by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.location.orEmpty()) }
+    val seedKey = seed?.let { "${it.serviceId}:${it.activityType}:${it.dateEpochDay}" }
+    val startItem = existing?.startMinutes ?: seed?.startMinutes
+    val endItem = existing?.endMinutes ?: seed?.endMinutes
+    val initialStart = startItem?.let { it / 60 to it % 60 }
+    val initialEnd = endItem?.let { it / 60 to it % 60 }
+    var title by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(existing?.title ?: seed?.title.orEmpty()) }
+    var startHour by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(initialStart?.first?.toString()?.padStart(2, '0').orEmpty()) }
+    var startMinute by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(initialStart?.second?.toString()?.padStart(2, '0').orEmpty()) }
+    var endHour by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(initialEnd?.first?.toString()?.padStart(2, '0').orEmpty()) }
+    var endMinute by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(initialEnd?.second?.toString()?.padStart(2, '0').orEmpty()) }
+    var date by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(initialDate ?: seed?.dateEpochDay) }
+    val availableTypes = remember(existing?.type, seed?.activityType) { (TripActivityTypes.values + listOfNotNull(existing?.type, seed?.activityType)).distinct() }
+    var type by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(existing?.type ?: seed?.activityType ?: availableTypes.first()) }
+    var location by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(existing?.location ?: seed?.location.orEmpty()) }
     var latitude by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.locationLatitude) }
     var longitude by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.locationLongitude) }
-    var notes by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.notes.orEmpty()) }
-    var manualDurationEnabled by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.durationIsManual == true) }
-    var durationText by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.durationMinutes?.takeIf { existing.durationIsManual }?.toString().orEmpty()) }
-    var endsNextDay by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.endsNextDay ?: false) }
+    var notes by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(existing?.notes ?: seed?.notes.orEmpty()) }
+    var manualDurationEnabled by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(existing?.durationIsManual == true) }
+    var durationText by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(existing?.durationMinutes?.takeIf { existing.durationIsManual }?.toString().orEmpty()) }
+    var endsNextDay by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(existing?.endsNextDay ?: seed?.endsNextDay ?: false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var confirmDelete by rememberSaveable(trip.id, existing?.id) { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(false) }
     var pendingSave by remember { mutableStateOf<ActivityEditorPendingSave?>(null) }
-    var choosingLocation by rememberSaveable(trip.id, existing?.id) { mutableStateOf(false) }
-    var photoId by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.photoAttachmentId) }
-    var photoDraftId by rememberSaveable(trip.id, existing?.id) { mutableStateOf<String?>(null) }
-    var cropSourceId by rememberSaveable(trip.id, existing?.id) { mutableStateOf<String?>(null) }
-    var cropDialogOpen by rememberSaveable(trip.id, existing?.id) { mutableStateOf(false) }
+    var choosingLocation by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(false) }
+    var photoId by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(existing?.photoAttachmentId) }
+    var photoDraftId by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf<String?>(null) }
+    var cropSourceId by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf<String?>(null) }
+    var cropDialogOpen by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(false) }
     var cropSource by remember { mutableStateOf<Bitmap?>(null) }
     var photoProcessing by remember { mutableStateOf(false) }
     var photoError by remember { mutableStateOf<String?>(null) }

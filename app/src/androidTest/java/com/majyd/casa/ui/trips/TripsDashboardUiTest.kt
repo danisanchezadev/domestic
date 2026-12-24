@@ -1057,7 +1057,7 @@ class TripsDashboardUiTest {
         override suspend fun saveLuggage(id: String?, tripId: String, name: String, quantity: Int, prepared: Boolean, sourceKey: String?, category: String, expectedVersion: Long?): com.majyd.casa.data.model.TripLuggageSaveResult = com.majyd.casa.data.model.TripLuggageSaveResult.SAVED
         override suspend fun setLuggagePrepared(id: String, prepared: Boolean) = Unit
         override suspend fun deleteLuggage(id: String) = Unit
-        override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?, photoAttachmentId: String?, photoAttachmentSpecified: Boolean, locationLatitude: Double?, locationLongitude: Double?): com.majyd.casa.data.model.TripActivitySaveResult {
+        override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?, photoAttachmentId: String?, photoAttachmentSpecified: Boolean, locationLatitude: Double?, locationLongitude: Double?, linkedServiceId: String?): com.majyd.casa.data.model.TripActivitySaveResult {
             val state = activities(tripId)
             val current = id?.let { existing -> state.value.firstOrNull { it.id == existing } }
             if (id != null && (current == null || current.version != expectedVersion)) return com.majyd.casa.data.model.TripActivitySaveResult.STALE

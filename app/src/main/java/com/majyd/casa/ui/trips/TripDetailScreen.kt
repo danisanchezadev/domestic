@@ -648,7 +648,16 @@ private fun SummaryHeading(icon: DomesticIcons, title: String, showChevron: Bool
 }
 
 @Composable
-internal fun TripInformationScreen(trip: TripItem, people: List<Person>, theme: ColorTheme, viewModel: TripsViewModel, modifier: Modifier = Modifier, onBack: () -> Unit) {
+internal fun TripInformationScreen(
+    trip: TripItem,
+    people: List<Person>,
+    theme: ColorTheme,
+    viewModel: TripsViewModel,
+    modifier: Modifier = Modifier,
+    onBack: () -> Unit,
+    onAddActivity: (ActivityEditorSeed) -> Unit = {},
+    onOpenActivity: (TripActivityItem) -> Unit = {},
+) {
     val servicesFlow = remember(trip.id) { viewModel.services(trip.id) }
     val servicesObservation = remember(servicesFlow) { servicesFlow.observeWithLoading() }
     val servicesState by servicesObservation.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
@@ -663,7 +672,14 @@ internal fun TripInformationScreen(trip: TripItem, people: List<Person>, theme: 
         return
     }
     if (viewing != null) {
-        TripServiceDetails(viewing!!, people, theme, viewModel, onBack = { viewing = null }, onEdit = { editing = viewing; viewing = null }, onDelete = { deleting = viewing; viewing = null })
+        TripServiceDetails(
+            viewing!!, people, theme, viewModel,
+            onBack = { viewing = null },
+            onEdit = { editing = viewing; viewing = null },
+            onDelete = { deleting = viewing; viewing = null },
+            onAddActivity = onAddActivity,
+            onOpenActivity = onOpenActivity,
+        )
         return
     }
     val headerImage = when (theme) {
@@ -1130,7 +1146,17 @@ private fun ServiceDateChoice(label: String, epochDay: Long?, onSelected: (Long?
 }
 
 @Composable
-private fun TripServiceDetails(service: TripServiceItem, people: List<Person>, theme: ColorTheme, viewModel: TripsViewModel, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun TripServiceDetails(
+    service: TripServiceItem,
+    people: List<Person>,
+    theme: ColorTheme,
+    viewModel: TripsViewModel,
+    onBack: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onAddActivity: (ActivityEditorSeed) -> Unit,
+    onOpenActivity: (TripActivityItem) -> Unit,
+) {
     val context = LocalContext.current
     val documentFlow = remember(service.id) { viewModel.serviceDocuments(service.id) }
     val documents by documentFlow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -1229,7 +1255,67 @@ private fun TripServiceDetails(service: TripServiceItem, people: List<Person>, t
                 }) { Text("Abrir") }
             }
         }
-        service.relatedActivityIds.mapNotNull { id -> activities.firstOrNull { it.id == id } }.forEach { activity -> ServiceDetail("Actividad vinculada", activity.title) }
+        val linkedActivities = service.relatedActivityIds.mapNotNull { id -> activities.firstOrNull { it.id == id } }
+        linkedActivities.forEach { activity ->
+            TextButton(onClick = { onOpenActivity(activity) }, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Actividad vinculada", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(activity.title, color = MaterialTheme.colorScheme.onSurface)
+                    Text(activityDateTimeLabel(activity, activity.dateEpochDay ?: service.startDate ?: 0L, LocalDate.now().toEpochDay()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        val stay = service.type in setOf(TripServiceType.HOTEL, TripServiceType.APARTMENT, TripServiceType.OTHER_STAY)
+        fun activitySeed(date: Long?, title: String, type: String, start: Int?, end: Int?) = ActivityEditorSeed(
+            serviceId = service.id,
+            dateEpochDay = date,
+            title = title,
+            activityType = type,
+            startMinutes = start,
+            endMinutes = end,
+            location = service.location,
+            notes = service.notes,
+            endsNextDay = start != null && end != null && end < start,
+        )
+        if (stay) {
+            Text("Añadir al itinerario", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val checkIn = linkedActivities.firstOrNull { it.type == "CHECK_IN" }
+                val checkOut = linkedActivities.firstOrNull { it.type == "CHECK_OUT" }
+                OutlinedButton(onClick = {
+                    if (checkIn != null) onOpenActivity(checkIn)
+                    else onAddActivity(activitySeed(service.startDate, "Check-in · ${service.title}", "CHECK_IN", service.startMinutes, null))
+                }, modifier = Modifier.weight(1f)) { Text(if (checkIn == null) "Añadir check-in" else "Ver check-in") }
+                OutlinedButton(onClick = {
+                    if (checkOut != null) onOpenActivity(checkOut)
+                    else onAddActivity(activitySeed(service.endDate, "Check-out · ${service.title}", "CHECK_OUT", service.endMinutes, null))
+                }, modifier = Modifier.weight(1f)) { Text(if (checkOut == null) "Añadir check-out" else "Ver check-out") }
+            }
+        } else {
+            TextButton(
+                onClick = {
+                    val activityType = when (service.type) {
+                        TripServiceType.FLIGHT -> "FLIGHT"
+                        TripServiceType.TRAIN -> "TRAIN"
+                        TripServiceType.BUS -> "BUS"
+                        TripServiceType.BOAT -> "BOAT"
+                        TripServiceType.TRANSFER -> "TAXI_TRANSFER"
+                        TripServiceType.RENTAL_CAR -> "CAR"
+                        TripServiceType.RESTAURANT -> "RESTAURANT"
+                        TripServiceType.EXCURSION -> "EXCURSION"
+                        TripServiceType.GUIDED_TOUR -> "GUIDED_TOUR"
+                        TripServiceType.SHOW -> "SHOW"
+                        TripServiceType.TICKET, TripServiceType.BOOKED_ACTIVITY -> "CULTURAL_VISIT"
+                        else -> "OTHER"
+                    }
+                    onAddActivity(activitySeed(service.startDate, service.title, activityType, service.startMinutes, service.endMinutes))
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                DomesticIcon(DomesticIcons.Add, null)
+                Text(if (linkedActivities.isEmpty()) "Añadir al itinerario" else "Añadir otra actividad", Modifier.padding(start = 7.dp))
+            }
+        }
         service.relatedPreparationIds.mapNotNull { id -> preparations.firstOrNull { it.id == id } }.forEach { item ->
             ServiceDetail("Preparativo vinculado", "${item.name} · ${item.category} · ${if (item.completed) "Completado" else "Pendiente"}")
         }

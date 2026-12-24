@@ -187,6 +187,8 @@ fun TripsScreen(
     var section by rememberSaveable { mutableStateOf("detail") }
     var itineraryDayToOpen by rememberSaveable { mutableStateOf<Int?>(null) }
     var itineraryNavigationRequestId by rememberSaveable { mutableStateOf(0) }
+    var itineraryActivityToOpen by rememberSaveable { mutableStateOf<String?>(null) }
+    var activitySeed by remember { mutableStateOf<ActivityEditorSeed?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var showAllPlanning by rememberSaveable { mutableStateOf(false) }
     var showAllCompleted by rememberSaveable { mutableStateOf(false) }
@@ -359,11 +361,34 @@ fun TripsScreen(
                     Modifier.fillMaxSize().padding(padding),
                     itineraryDayToOpen,
                     itineraryNavigationRequestId,
+                    initialActivityId = itineraryActivityToOpen,
+                    onActivityIdConsumed = { itineraryActivityToOpen = null },
+                    initialActivitySeed = activitySeed,
+                    onActivitySeedConsumed = { activitySeed = null },
                     onBack = { section = "detail" },
                     onEditDates = { editingTripId = current.id; editingExpectedVersion = current.version; latestTripForEdit = null; conflictDraft = null; activeCoverDraftIds = emptyList(); creatingTrip = false; editFormRevision++ },
                 )
                 "catalog" -> CatalogScreen(current, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding), { section = "preparation" })
-                "information" -> TripInformationScreen(current, household.people, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding), onBack = { section = "detail" })
+                "information" -> TripInformationScreen(
+                    current, household.people, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding),
+                    onBack = { section = "detail" },
+                    onAddActivity = { seed ->
+                        activitySeed = seed
+                        itineraryActivityToOpen = null
+                        itineraryDayToOpen = itineraryDayIndexFor(current, seed.dateEpochDay?.let { date ->
+                            current.startDate?.let { (date - it).toInt() }
+                        }, todayEpochDay)
+                        itineraryNavigationRequestId++
+                        section = "itinerary"
+                    },
+                    onOpenActivity = { activity ->
+                        activitySeed = null
+                        itineraryActivityToOpen = activity.id
+                        itineraryDayToOpen = itineraryDayIndexFor(current, activity.dayIndex, todayEpochDay)
+                        itineraryNavigationRequestId++
+                        section = "itinerary"
+                    },
+                )
                 else -> TripDetailScreen(
                     trip = current,
                     colorTheme = preferences.colorTheme,
@@ -1343,6 +1368,10 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
     modifier: Modifier,
     initialDayIndex: Int? = null,
     navigationRequestId: Int = 0,
+    initialActivityId: String? = null,
+    onActivityIdConsumed: () -> Unit = {},
+    initialActivitySeed: ActivityEditorSeed? = null,
+    onActivitySeedConsumed: () -> Unit = {},
     onBack: () -> Unit,
     onEditDates: () -> Unit,
 ) {
@@ -1366,6 +1395,7 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
     }
     var selectedDateEpochDay by rememberSaveable(trip.id, navigationRequestId) { mutableStateOf(initialSelectedEpochDay) }
     var adding by remember { mutableStateOf(false) }
+    var editorSeed by remember { mutableStateOf<ActivityEditorSeed?>(null) }
     var editing by remember { mutableStateOf<TripActivityItem?>(null) }
     var selectedActivity by remember { mutableStateOf<TripActivityItem?>(null) }
     var deletingActivity by remember { mutableStateOf<TripActivityItem?>(null) }
@@ -1384,6 +1414,13 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
             else -> selectedDateEpochDay
         }
     }
+    LaunchedEffect(initialActivitySeed) {
+        val seed = initialActivitySeed ?: return@LaunchedEffect
+        editorSeed = seed
+        selectedDateEpochDay = seed.dateEpochDay?.takeIf { date -> startDay != null && endDay != null && date in startDay..endDay } ?: selectedDateEpochDay
+        adding = true
+        onActivitySeedConsumed()
+    }
     val safeSelectedDay = if (dayCount > 0 && startDay != null && selectedDateEpochDay != null) (selectedDateEpochDay!! - startDay).toInt().coerceIn(0, dayCount - 1) else 0
     val selectedDate = selectedDateEpochDay?.takeIf { dayCount > 0 && startDay != null && endDay != null && it in startDay..endDay }
     LaunchedEffect(safeSelectedDay, navigationRequestId, dayCount) {
@@ -1396,6 +1433,16 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
     val timedActivities = visible.filter { it.startMinutes != null }
     val untimedActivities = visible.filter { it.startMinutes == null }.sortedWith(compareBy<TripActivityItem> { it.title.lowercase(Locale("es", "ES")) }.thenBy { it.id })
     val outside = if (startDay != null && endDay != null && endDay >= startDay) activities.orEmpty().filter { activityDate(it)?.let { date -> date !in startDay..endDay } == true } else emptyList()
+    LaunchedEffect(initialActivityId, navigationRequestId, activities) {
+        val id = initialActivityId ?: return@LaunchedEffect
+        val loadedActivities = activities ?: return@LaunchedEffect
+        val activity = loadedActivities.firstOrNull { it.id == id }
+        if (activity != null) {
+            selectedDateEpochDay = activityDate(activity)
+            selectedActivity = activity
+        }
+        onActivityIdConsumed()
+    }
     val savingActivity by viewModel.savingActivity.collectAsStateWithLifecycle()
     val editorItem = editing
     if (adding || editorItem != null) {
@@ -1403,12 +1450,13 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
             trip = trip,
             theme = theme,
             existing = editorItem,
-            initialDate = editorItem?.let(::activityDate) ?: selectedDate,
+            seed = editorSeed,
+            initialDate = editorItem?.let(::activityDate) ?: editorSeed?.dateEpochDay ?: selectedDate,
             activities = activities.orEmpty(),
             modifier = modifier,
             saving = savingActivity,
             viewModel = viewModel,
-            onBack = { adding = false; editing = null },
+            onBack = { adding = false; editing = null; editorSeed = null },
             onDelete = editorItem?.let { item -> { viewModel.deleteActivity(item); editing = null } },
             onSave = { title, time, endTime, type, location, notes, date, duration, endsNextDay, durationIsManual, photoId, latitude, longitude, photoDraftId ->
                 val resolvedDate = date ?: return@ActivityEditorScreen
@@ -1431,7 +1479,8 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
                     locationLatitude = latitude,
                     locationLongitude = longitude,
                     photoDraftId = photoDraftId,
-                    onSaved = { selectedDateEpochDay = resolvedDate; adding = false; editing = null },
+                    linkedServiceId = editorSeed?.serviceId,
+                    onSaved = { selectedDateEpochDay = resolvedDate; adding = false; editing = null; editorSeed = null },
                     onStale = {},
                 )
             },

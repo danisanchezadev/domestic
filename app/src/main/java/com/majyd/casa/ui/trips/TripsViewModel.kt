@@ -226,7 +226,7 @@ class TripsViewModel @Inject constructor(
         val duration = if (durationIsManual) durationMinutes else TripActivityRules.calculatedDuration(start, end, endsNextDay)
         if (repository.saveActivity(item.id, item.tripId, dayIndex, start, title, type, location, dateEpochDay, end, duration, notes, item.version, endsNextDay, durationIsManual, item.photoAttachmentId, true, item.locationLatitude, item.locationLongitude) != TripActivitySaveResult.SAVED) fail("La actividad no se guardó porque cambió o sus datos no son válidos.")
     }
-    fun saveActivity(existing: TripActivityItem?, tripId: String, dayIndex: Int, dateEpochDay: Long, time: String, endTime: String, title: String, type: String, location: String, notes: String, durationMinutes: Int?, endsNextDay: Boolean, durationIsManual: Boolean, photoAttachmentId: String?, locationLatitude: Double?, locationLongitude: Double?, photoDraftId: String? = null, onSaved: () -> Unit, onStale: () -> Unit) = viewModelScope.launch {
+    fun saveActivity(existing: TripActivityItem?, tripId: String, dayIndex: Int, dateEpochDay: Long, time: String, endTime: String, title: String, type: String, location: String, notes: String, durationMinutes: Int?, endsNextDay: Boolean, durationIsManual: Boolean, photoAttachmentId: String?, locationLatitude: Double?, locationLongitude: Double?, photoDraftId: String? = null, linkedServiceId: String? = null, onSaved: () -> Unit, onStale: () -> Unit) = viewModelScope.launch {
         if (!saveActivityMutex.tryLock()) return@launch
         _savingActivity.value = true
         var importedPhotoId: String? = null
@@ -236,7 +236,7 @@ class TripsViewModel @Inject constructor(
             val end = endTime.toMinutesOrNull()
             val duration = if (durationIsManual) durationMinutes else TripActivityRules.calculatedDuration(start, end, endsNextDay)
             val resolvedPhotoId = photoDraftId?.let { repository.importActivityPhotoDraft(it).also { id -> importedPhotoId = id } } ?: photoAttachmentId
-            when (repository.saveActivity(existing?.id, tripId, dayIndex, start, title, type, location, dateEpochDay, end, duration, notes, existing?.version, endsNextDay, durationIsManual, resolvedPhotoId, true, locationLatitude, locationLongitude)) {
+            when (repository.saveActivity(existing?.id, tripId, dayIndex, start, title, type, location, dateEpochDay, end, duration, notes, existing?.version, endsNextDay, durationIsManual, resolvedPhotoId, true, locationLatitude, locationLongitude, linkedServiceId)) {
                 TripActivitySaveResult.SAVED -> {
                     committed = true
                     photoDraftId?.let { id -> withContext(NonCancellable) { runCatching { repository.discardTripCoverDraft(id) } } }
