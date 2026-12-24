@@ -45,4 +45,4 @@ APK debug generado en `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Publicación
 
-Pendiente de commit y push al cerrar esta intervención.
+CAL02 se publicó en `main` mediante el commit `e8b8a7b355dec0c9c0ef306f0044fb35230b85cd`; el hash remoto se verificó con `git ls-remote`. La ampliación y estado de esta revisión se documentan en `INFORME_CAL02_R2.md`.

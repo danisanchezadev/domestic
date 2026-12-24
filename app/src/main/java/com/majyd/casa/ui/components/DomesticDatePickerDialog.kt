@@ -1,5 +1,6 @@
-package com.majyd.casa.ui.trips
+package com.majyd.casa.ui.components
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -14,9 +15,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
+private val DomesticDatePickerYearRange = 1..9999
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TripDatePickerDialog(
+internal fun DomesticDatePickerDialog(
     initialDateEpochDay: Long?,
     minDateEpochDay: Long? = null,
     maxDateEpochDay: Long? = null,
@@ -35,7 +38,8 @@ internal fun TripDatePickerDialog(
             }
 
             override fun isSelectableYear(year: Int): Boolean =
-                (minDate == null || year >= minDate.year) && (maxDate == null || year <= maxDate.year)
+                year in DomesticDatePickerYearRange &&
+                    (minDate == null || year >= minDate.year) && (maxDate == null || year <= maxDate.year)
         }
     }
     val initialDate = initialDateEpochDay?.let(LocalDate::ofEpochDay) ?: LocalDate.now()
@@ -47,11 +51,12 @@ internal fun TripDatePickerDialog(
     val state = rememberDatePickerState(
         initialSelectedDateMillis = boundedInitialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         selectableDates = selectableDates,
+        yearRange = DomesticDatePickerYearRange,
     )
 
     DatePickerDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("trip-date-picker-dialog"),
+        modifier = Modifier.testTag("domestic-date-picker-dialog"),
         confirmButton = {
             TextButton(
                 onClick = {
@@ -67,7 +72,7 @@ internal fun TripDatePickerDialog(
             if (onClear == null) {
                 TextButton(onClick = onDismiss) { Text("Cancelar") }
             } else {
-                androidx.compose.foundation.layout.Row {
+                Row {
                     TextButton(onClick = onClear) { Text("Quitar fecha") }
                     TextButton(onClick = onDismiss) { Text("Cancelar") }
                 }
@@ -76,7 +81,7 @@ internal fun TripDatePickerDialog(
     ) {
         DatePicker(
             state = state,
-            modifier = Modifier.testTag("trip-date-picker-calendar"),
+            modifier = Modifier.testTag("domestic-date-picker-calendar"),
             showModeToggle = false,
         )
     }

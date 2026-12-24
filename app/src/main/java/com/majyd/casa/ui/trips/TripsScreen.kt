@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
+import com.majyd.casa.ui.components.DomesticDatePickerDialog
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -2164,7 +2165,7 @@ private fun DateChoice(label: String, epochDay: Long?, onSelect: (Long) -> Unit,
         }
     }
     if (pickerOpen) {
-        TripDatePickerDialog(
+        DomesticDatePickerDialog(
             initialDateEpochDay = epochDay,
             onDateSelected = onSelect,
             onClear = if (epochDay == null) null else {

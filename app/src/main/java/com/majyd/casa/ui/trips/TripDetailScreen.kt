@@ -94,6 +94,7 @@ import com.majyd.casa.data.model.TripStatus
 import com.majyd.casa.data.model.TripDashboardRules
 import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
+import com.majyd.casa.ui.components.DomesticDatePickerDialog
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -1297,7 +1298,7 @@ private fun ServiceDateChoice(label: String, epochDay: Long?, onSelected: (Long?
         }
     }
     if (pickerOpen) {
-        TripDatePickerDialog(
+        DomesticDatePickerDialog(
             initialDateEpochDay = epochDay,
             onDateSelected = { onSelected(it) },
             onDismiss = { pickerOpen = false },

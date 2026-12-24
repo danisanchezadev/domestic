@@ -396,6 +396,43 @@ class TripsDashboardUiTest {
     }
 
     @Test
+    fun activityEditorAndDatePickerFollowAllThemeVariants() {
+        val today = LocalDate.now().toEpochDay()
+        val active = trip("activity-theme", "Theme activity trip", today, today + 3)
+        val fixture = launch(listOf(active))
+        rule.onNodeWithText("Theme activity trip").performClick()
+        rule.onNodeWithTag("trip-today-card").performScrollTo().performClick()
+        rule.onNodeWithTag("itinerary-add-activity").performScrollTo().performClick()
+        rule.onNodeWithTag("trip-activity-editor").assertIsDisplayed()
+
+        for (theme in ColorTheme.entries) {
+            for (dark in listOf(false, true)) {
+                fixture.settings.updateForTest { it.copy(colorTheme = theme, darkMode = dark) }
+                rule.waitForIdle()
+                rule.onNodeWithTag("trip-activity-title").performScrollTo().assertIsDisplayed()
+                rule.onNodeWithTag("trip-activity-type-selector").performScrollTo().assertIsDisplayed()
+                rule.onNodeWithTag("activity-inicio-hour").performScrollTo().assertIsDisplayed()
+                rule.onNodeWithTag("activity-inicio-minute").performScrollTo().assertIsDisplayed()
+                rule.onNodeWithTag("activity-fin-hour").performScrollTo().assertIsDisplayed()
+                rule.onNodeWithTag("activity-fin-minute").performScrollTo().assertIsDisplayed()
+                rule.onNodeWithText("Ubicación").performScrollTo().assertIsDisplayed()
+                rule.onNodeWithContentDescription("Elegir ubicación en mapa").assertIsDisplayed()
+                rule.onNodeWithText("Descripción o notas").performScrollTo().assertIsDisplayed()
+                rule.onNodeWithTag("trip-activity-save").assertIsDisplayed()
+
+                rule.onNodeWithTag("trip-activity-type-selector").performScrollTo().performClick()
+                rule.onAllNodesWithText("Vuelo").onLast().assertIsDisplayed()
+                rule.onAllNodesWithText("Vuelo").onLast().performClick()
+
+                rule.onNodeWithTag("trip-activity-date").performScrollTo().performClick()
+                rule.onNodeWithTag("domestic-date-picker-dialog").assertIsDisplayed()
+                rule.onNodeWithTag("domestic-date-picker-calendar").assertIsDisplayed()
+                rule.onNodeWithText("Cancelar").performClick()
+            }
+        }
+    }
+
+    @Test
     fun explicitItineraryDayRemainsSelectedWhenSharedClockAdvances() {
         val now = ZonedDateTime.of(LocalDate.now(), LocalTime.NOON, ZoneId.systemDefault())
         val today = now.toLocalDate().toEpochDay()

@@ -69,6 +69,7 @@ import com.majyd.casa.data.model.TripActivityTypes
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.files.TripAttachmentStore
+import com.majyd.casa.ui.components.DomesticDatePickerDialog
 import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
 import kotlinx.coroutines.Dispatchers
@@ -434,7 +435,7 @@ private fun ActivityTypeSelector(selected: String, values: List<String>, onTypeS
         values.filter { ActivityEditorRules.normalizeSearch(activityTypeLabel(it)).contains(normalized) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Surface(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
+        Surface(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().testTag("trip-activity-type-selector"), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 DomesticIcon(activityTypeIcon(selected), null, tint = MaterialTheme.colorScheme.primary)
                 Text(activityTypeLabel(selected), Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge)
@@ -466,7 +467,7 @@ private fun ActivityDateChoice(date: Long?, tripStart: Long?, tripEnd: Long?, on
     val formatted = date?.let { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM yyyy", locale)).replaceFirstChar { c -> c.titlecase(locale) } }
     Surface(
         onClick = { pickerOpen = true },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("trip-activity-date"),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
     ) {
@@ -477,7 +478,7 @@ private fun ActivityDateChoice(date: Long?, tripStart: Long?, tripEnd: Long?, on
         }
     }
     if (pickerOpen) {
-        TripDatePickerDialog(
+        DomesticDatePickerDialog(
             initialDateEpochDay = date ?: tripStart,
             minDateEpochDay = tripStart,
             maxDateEpochDay = tripEnd,

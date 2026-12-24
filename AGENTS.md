@@ -44,6 +44,8 @@ Precedencia de trabajo:
 4. Normas permanentes de AGENTS.md y documentos asociados.
 5. Decisiones técnicas nuevas necesarias para implementar lo anterior.
 
+El tema activo y las preferencias de presentación son restricciones permanentes de cada pantalla y componente nuevo; consumir roles semánticos existentes en vez de fijar la familia cromática del módulo. Revisar componentes compartidos adecuados antes de crear alternativas. Una regresión confirmada no se acepta porque una función aislada compile o parezca funcionar; corregirla o documentarla como limitación pendiente antes de declarar el trabajo completo.
+
 Antes de implementar, identificar sistemas y componentes aplicables, comportamientos que deben conservarse y consumidores de cualquier pieza compartida. Durante la implementación, reutilizar esos sistemas, mantener tema, iconografía, componentes, navegación, datos y reglas, y evitar soluciones paralelas o cambios ajenos al alcance. Antes de entregar, verificar la función nueva, los comportamientos anteriores afectados, las variantes de tema pertinentes y la interfaz real cuando haya dispositivo disponible. Aplicar este protocolo proporcionalmente; no convertir un cambio menor en una auditoría general.
 
 ### Aplicación progresiva

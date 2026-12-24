@@ -65,10 +65,20 @@ val verifyThemeIntegration = tasks.register("verifyThemeIntegration") {
     description = "Prevents Compose UI from bypassing the Domestic theme with platform date pickers."
     doLast {
         val uiRoot = file("src/main/java/com/majyd/casa/ui")
-        val platformDatePickerImport = Regex("(?m)^\\s*import\\s+android\\.app\\.DatePickerDialog\\s*$")
+        val platformDatePickerReference = Regex(
+            "(?m)^\\s*import\\s+android\\.app\\.DatePickerDialog(?:\\s+as\\s+\\w+)?\\s*$|\\bandroid\\.app\\.DatePickerDialog\\b",
+        )
+        val prohibitedExamples = listOf(
+            "import android.app.DatePickerDialog",
+            "import android.app.DatePickerDialog as PlatformPicker",
+            "android.app.DatePickerDialog(context)",
+        )
+        if (prohibitedExamples.any { !platformDatePickerReference.containsMatchIn(it) }) {
+            throw GradleException("Theme integration check does not recognize every supported platform picker bypass.")
+        }
         val violations = uiRoot.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
-            .filter { platformDatePickerImport.containsMatchIn(it.readText()) }
+            .filter { platformDatePickerReference.containsMatchIn(it.readText()) }
             .map { it.relativeTo(projectDir).path }
             .toList()
         if (violations.isNotEmpty()) {
