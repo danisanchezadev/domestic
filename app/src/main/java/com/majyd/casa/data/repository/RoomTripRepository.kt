@@ -13,6 +13,7 @@ import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
 import com.majyd.casa.data.local.entities.TripAttachmentEntity
 import com.majyd.casa.data.model.TripActivityItem
+import com.majyd.casa.data.model.TripActivityRules
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripCoverCropRules
 import com.majyd.casa.data.model.TripLuggageItem
@@ -66,7 +67,7 @@ class RoomTripRepository @Inject constructor(
     }
     override fun observePreparation(tripId: String): Flow<List<TripPreparationItem>> = dao.observePreparation(tripId).map { list -> list.map { it.toModel() } }
     override fun observeLuggage(tripId: String): Flow<List<TripLuggageItem>> = dao.observeLuggage(tripId).map { list -> list.map { TripLuggageItem(it.id, it.tripId, it.name, it.quantity, it.prepared, it.sourceKey, it.category, it.version) } }
-    override fun observeActivities(tripId: String): Flow<List<TripActivityItem>> = dao.observeActivities(tripId).map { list -> list.map { TripActivityItem(it.id, it.tripId, it.dayIndex, it.startMinutes, it.title, it.type, it.location, it.dateEpochDay, it.endMinutes, it.durationMinutes, it.notes, it.version) } }
+    override fun observeActivities(tripId: String): Flow<List<TripActivityItem>> = dao.observeActivities(tripId).map { list -> list.map { TripActivityItem(it.id, it.tripId, it.dayIndex, it.startMinutes, it.title, it.type, it.location, it.dateEpochDay, it.endMinutes, it.durationMinutes, it.notes, it.version, it.completed, it.endsNextDay, it.durationIsManual) } }
     override fun observeCatalogDecisions(tripId: String): Flow<List<TripCatalogDecisionItem>> = dao.observeCatalogDecisions(tripId).map { list -> list.map { TripCatalogDecisionItem(it.tripId, it.catalogId, it.state, it.version) } }
     override fun observeServices(tripId: String): Flow<List<TripServiceItem>> = dao.observeServices(tripId).onEach { retryPendingAttachmentCleanup() }.map { rows ->
         rows.map { row -> row.service.toServiceItem().copy(documentCount = row.activeDocumentCount) }
@@ -525,7 +526,7 @@ class RoomTripRepository @Inject constructor(
         enqueueLuggage(updated, "DELETE")
         reconcilePackingPreparation(current.tripId, device.deviceId)
     }
-    override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?): TripActivitySaveResult = database.withTransaction {
+    override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?): TripActivitySaveResult = database.withTransaction {
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank() || dayIndex < 0 || (startMinutes != null && startMinutes !in 0..1439) || (endMinutes != null && endMinutes !in 0..1439) || (durationMinutes != null && durationMinutes !in 1..10080) || !TripDateRules.isValidEpochDay(dateEpochDay)) return@withTransaction TripActivitySaveResult.INVALID
         val device = deviceManager.ensureDevice()
@@ -534,17 +535,22 @@ class RoomTripRepository @Inject constructor(
         val tripDayCount = TripDateRules.dayCount(trip.startDate, trip.endDate)
         if (tripDayCount != null && dayIndex.toLong() >= tripDayCount) return@withTransaction TripActivitySaveResult.INVALID
         if (trip.startDate?.plus(dayIndex) != dateEpochDay) return@withTransaction TripActivitySaveResult.INVALID
-        if (startMinutes == null && endMinutes != null) return@withTransaction TripActivitySaveResult.INVALID
-        if (startMinutes != null && endMinutes != null && durationMinutes != null) {
-            val calculated = if (endMinutes > startMinutes) endMinutes - startMinutes else 1440 - startMinutes + endMinutes
-            if (durationMinutes != calculated) return@withTransaction TripActivitySaveResult.INVALID
-        }
         val current = id?.let { dao.getActivity(it) }
         if (id != null && current == null) return@withTransaction TripActivitySaveResult.STALE
         if (current != null && current.tripId != tripId) return@withTransaction TripActivitySaveResult.INVALID
         if (current?.deleted == true || (current != null && expectedVersion != null && current.version != expectedVersion)) return@withTransaction TripActivitySaveResult.STALE
+        val resolvedEndsNextDay = endsNextDay ?: current?.endsNextDay ?: false
+        val automaticDuration = TripActivityRules.calculatedDuration(startMinutes, endMinutes, resolvedEndsNextDay)
+        val resolvedDurationIsManual = durationIsManual ?: current?.durationIsManual ?: (durationMinutes != null && durationMinutes != automaticDuration)
+        if (resolvedEndsNextDay && TripActivityRules.calculatedDuration(startMinutes, endMinutes, true) == null) return@withTransaction TripActivitySaveResult.INVALID
+        if (resolvedDurationIsManual && durationMinutes == null) return@withTransaction TripActivitySaveResult.INVALID
+        val resolvedDuration = if (resolvedDurationIsManual) durationMinutes else automaticDuration
         val now = System.currentTimeMillis()
-        val item = if (current == null) TripActivityEntity(UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, cleanTitle, type.trim().ifBlank { "Actividad" }, location.trim(), notes.trim(), false, now, now, 1, device.deviceId, dateEpochDay, endMinutes, durationMinutes) else current.copy(dayIndex = dayIndex, startMinutes = startMinutes, title = cleanTitle, type = type.trim().ifBlank { current.type }, location = location.trim(), notes = notes.trim(), dateEpochDay = dateEpochDay, endMinutes = endMinutes, durationMinutes = durationMinutes, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
+        val item = if (current == null) {
+            TripActivityEntity(UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, cleanTitle, type.trim().ifBlank { "Actividad" }, location.trim(), notes.trim(), false, now, now, 1, device.deviceId, dateEpochDay, endMinutes, resolvedDuration, completed = false, endsNextDay = resolvedEndsNextDay, durationIsManual = resolvedDurationIsManual)
+        } else {
+            current.copy(dayIndex = dayIndex, startMinutes = startMinutes, title = cleanTitle, type = type.trim().ifBlank { current.type }, location = location.trim(), notes = notes.trim(), dateEpochDay = dateEpochDay, endMinutes = endMinutes, durationMinutes = resolvedDuration, endsNextDay = resolvedEndsNextDay, durationIsManual = resolvedDurationIsManual, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
+        }
         dao.upsertActivity(item)
         enqueueActivity(item, if (current == null) "CREATE" else "UPDATE")
         TripActivitySaveResult.SAVED
@@ -557,6 +563,17 @@ class RoomTripRepository @Inject constructor(
         val updated = current.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertActivity(updated)
         enqueueActivity(updated, "DELETE")
+        true
+    }
+    override suspend fun setActivityCompleted(id: String, completed: Boolean): Boolean = database.withTransaction {
+        val current = dao.getActivity(id) ?: return@withTransaction false
+        if (current.deleted) return@withTransaction false
+        if (current.completed == completed) return@withTransaction true
+        val device = deviceManager.ensureDevice()
+        if (dao.getActiveTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction false
+        val updated = current.copy(completed = completed, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
+        dao.upsertActivity(updated)
+        enqueueActivity(updated, "UPDATE")
         true
     }
 
@@ -740,7 +757,7 @@ class RoomTripRepository @Inject constructor(
 
     private suspend fun enqueueActivity(item: TripActivityEntity, operationType: String) {
         val householdId = deviceManager.ensureDevice().householdId
-        syncOperationRepository.enqueue(householdId, item.updatedByDevice, "trip_activity", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("activity", item.id, householdId, tripId = item.tripId, dayIndex = item.dayIndex, startMinutes = item.startMinutes, title = item.title, type = item.type, location = item.location, notes = item.notes, activityDateEpochDay = item.dateEpochDay, activityEndMinutes = item.endMinutes, activityDurationMinutes = item.durationMinutes, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice)), item.version, item.updatedAt, item.deleted, operationType)
+        syncOperationRepository.enqueue(householdId, item.updatedByDevice, "trip_activity", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("activity", item.id, householdId, tripId = item.tripId, dayIndex = item.dayIndex, startMinutes = item.startMinutes, title = item.title, type = item.type, location = item.location, notes = item.notes, activityDateEpochDay = item.dateEpochDay, activityEndMinutes = item.endMinutes, activityDurationMinutes = item.durationMinutes, activityCompleted = item.completed, activityEndsNextDay = item.endsNextDay, activityDurationIsManual = item.durationIsManual, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice)), item.version, item.updatedAt, item.deleted, operationType)
     }
 
     private suspend fun enqueueService(

@@ -684,7 +684,7 @@ class TripsDashboardUiTest {
         rule.onNodeWithTag("trip-detail-screen").assertExists()
 
         rule.onNodeWithTag("trip-itinerary-summary").performScrollTo().performClick()
-        rule.onNodeWithText("No hay actividades para este día.").assertIsDisplayed()
+        rule.onNodeWithText("No hay actividades planificadas para este día.").assertIsDisplayed()
     }
 
     @Test
@@ -753,7 +753,8 @@ class TripsDashboardUiTest {
         rule.onNodeWithTag("trip-today-card").performScrollTo()
         rule.onNodeWithText("08:00").assertIsDisplayed()
         rule.onNodeWithText("10:00").assertIsDisplayed()
-        rule.onNodeWithText("Sin hora").assertIsDisplayed()
+        rule.onNodeWithText("Sin horario definido").assertIsDisplayed()
+        rule.onNodeWithText("Sin hora").assertDoesNotExist()
         rule.onNodeWithText(longNotes, substring = true).assertExists()
         capture("via09-detail-active-timeline-long-description")
 
@@ -1030,11 +1031,11 @@ class TripsDashboardUiTest {
         override suspend fun saveLuggage(id: String?, tripId: String, name: String, quantity: Int, prepared: Boolean, sourceKey: String?, category: String, expectedVersion: Long?): com.majyd.casa.data.model.TripLuggageSaveResult = com.majyd.casa.data.model.TripLuggageSaveResult.SAVED
         override suspend fun setLuggagePrepared(id: String, prepared: Boolean) = Unit
         override suspend fun deleteLuggage(id: String) = Unit
-        override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?): com.majyd.casa.data.model.TripActivitySaveResult {
+        override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?): com.majyd.casa.data.model.TripActivitySaveResult {
             val state = activities(tripId)
             val current = id?.let { existing -> state.value.firstOrNull { it.id == existing } }
             if (id != null && (current == null || current.version != expectedVersion)) return com.majyd.casa.data.model.TripActivitySaveResult.STALE
-            val item = TripActivityItem(id ?: UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, title, type, location, dateEpochDay, endMinutes, durationMinutes, notes, (current?.version ?: 0) + 1)
+            val item = TripActivityItem(id ?: UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, title, type, location, dateEpochDay, endMinutes, durationMinutes, notes, (current?.version ?: 0) + 1, current?.completed ?: false, endsNextDay ?: current?.endsNextDay ?: false, durationIsManual ?: current?.durationIsManual ?: false)
             state.value = state.value.filterNot { it.id == item.id } + item
             return com.majyd.casa.data.model.TripActivitySaveResult.SAVED
         }
@@ -1042,6 +1043,10 @@ class TripsDashboardUiTest {
             val current = activitiesByTrip.values.asSequence().flatMap { it.value.asSequence() }.firstOrNull { it.id == id } ?: return false
             if (expectedVersion != null && current.version != expectedVersion) return false
             activitiesByTrip.values.forEach { state -> state.value = state.value.filterNot { it.id == id } }
+            return true
+        }
+        override suspend fun setActivityCompleted(id: String, completed: Boolean): Boolean {
+            activitiesByTrip.values.forEach { state -> state.value = state.value.map { if (it.id == id) it.copy(completed = completed, version = it.version + 1) else it } }
             return true
         }
         override suspend fun saveService(existing: com.majyd.casa.data.model.TripServiceItem?, draft: com.majyd.casa.data.model.TripServiceItem): com.majyd.casa.data.model.TripServiceSaveResult = com.majyd.casa.data.model.TripServiceSaveResult.SAVED

@@ -81,6 +81,9 @@ data class TripActivityEntity(
     val dateEpochDay: Long? = null,
     val endMinutes: Int? = null,
     val durationMinutes: Int? = null,
+    @ColumnInfo(defaultValue = "0") val completed: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val endsNextDay: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val durationIsManual: Boolean = false,
 )
 
 @Entity(tableName = "trip_services", indices = [Index("tripId"), Index("deleted")])

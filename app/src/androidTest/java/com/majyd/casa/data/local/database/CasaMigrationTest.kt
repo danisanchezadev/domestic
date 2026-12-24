@@ -383,6 +383,32 @@ class CasaMigrationTest {
         }
     }
 
+    @Test
+    fun migrateFromRoom53AddsActivityCompletionAndPreservesLegacyOvernightDurations() {
+        val name = "casa-migration-room53-itinerary-test"
+        helper.createDatabase(name, 53).apply {
+            execSQL("INSERT INTO trip_activities (id, tripId, dayIndex, startMinutes, title, type, location, notes, deleted, createdAt, updatedAt, version, updatedByDevice, dateEpochDay, endMinutes, durationMinutes) VALUES ('night-activity', 'trip-53', 0, 1410, 'Vuelo nocturno', 'FLIGHT', '', 'Nota', 0, 1, 2, 3, 'device-53', 20000, 60, 90)")
+            execSQL("INSERT INTO trip_activities (id, tripId, dayIndex, startMinutes, title, type, location, notes, deleted, createdAt, updatedAt, version, updatedByDevice, dateEpochDay, endMinutes, durationMinutes) VALUES ('manual-activity', 'trip-53', 1, NULL, 'Actividad flexible', 'OTHER', '', '', 0, 1, 2, 1, 'device-53', 20001, NULL, 45)")
+            close()
+        }
+
+        helper.runMigrationsAndValidate(name, 54, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT title, notes, completed, endsNextDay, durationIsManual FROM trip_activities WHERE id = 'night-activity'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Vuelo nocturno", cursor.getString(0))
+                assertEquals("Nota", cursor.getString(1))
+                assertEquals(0, cursor.getInt(2))
+                assertEquals(1, cursor.getInt(3))
+                assertEquals(0, cursor.getInt(4))
+            }
+            database.query("SELECT durationIsManual, completed FROM trip_activities WHERE id = 'manual-activity'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+                assertEquals(0, cursor.getInt(1))
+            }
+        }
+    }
+
     companion object {
         private const val DB_NAME = "casa-migration-test"
         private const val ROOM2_DB_NAME = "casa-migration-room2-test"

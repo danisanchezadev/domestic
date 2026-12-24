@@ -64,6 +64,34 @@ class TripSyncApplierTest {
     }
 
     @Test
+    fun activityCompletionSyncPersistsAndLegacyUpdatesDoNotClearIt() = runTest {
+        val completed = activityPayload(1, "Visita").copy(activityCompleted = true)
+        assertTrue(applier.apply(operation("activity-done", "trip_activity", completed, 1)))
+        assertTrue(database.tripDao().getActivity("activity-1")?.completed == true)
+
+        val legacyUpdate = activityPayload(2, "Visita editada")
+        assertTrue(applier.apply(operation("activity-legacy-edit", "trip_activity", legacyUpdate, 2)))
+        assertTrue(database.tripDao().getActivity("activity-1")?.completed == true)
+
+        val reset = activityPayload(3, "Visita editada").copy(activityCompleted = false)
+        assertTrue(applier.apply(operation("activity-uncheck", "trip_activity", reset, 3)))
+        assertFalse(database.tripDao().getActivity("activity-1")?.completed == true)
+    }
+
+    @Test
+    fun activitySyncAcceptsEndOnlyAndPreservesEventsOutsideChangedTripDates() = runTest {
+        val endOnly = activityPayload(1, "Llegada").copy(startMinutes = null, activityEndMinutes = 500, activityDateEpochDay = 20_000)
+        assertTrue(applier.apply(operation("activity-end-only", "trip_activity", endOnly, 1)))
+        assertEquals(500, database.tripDao().getActivity("activity-1")?.endMinutes)
+
+        val narrowedTrip = database.tripDao().getTrip("trip-1")!!.copy(startDate = 20_001, endDate = 20_002, version = 2)
+        database.tripDao().upsertTrip(narrowedTrip)
+        val outside = activityPayload(2, "Actividad conservada").copy(activityDateEpochDay = 20_000, startMinutes = 600)
+        assertTrue(applier.apply(operation("activity-outside-range", "trip_activity", outside, 2)))
+        assertEquals(20_000L, database.tripDao().getActivity("activity-1")?.dateEpochDay)
+    }
+
+    @Test
     fun serviceSyncPersistsTypedFieldsAndRejectsCrossHouseholdReferences() = runTest {
         val service = TripSyncPayload(
             kind = "service", id = "service-1", householdId = HOUSEHOLD, tripId = "trip-1", title = "Hotel Centro",

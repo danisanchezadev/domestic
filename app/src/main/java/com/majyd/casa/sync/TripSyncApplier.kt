@@ -13,6 +13,7 @@ import com.majyd.casa.data.local.entities.TripAttachmentEntity
 import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripDateRules
+import com.majyd.casa.data.model.TripActivityRules
 import com.majyd.casa.data.model.TripCoverCropRules
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -157,17 +158,36 @@ class TripSyncApplier @Inject constructor(
         if (trip.deleted && !payload.deleted) return false
         if (payload.dayIndex < 0 || (payload.startMinutes != null && payload.startMinutes !in 0..1439) || (payload.activityEndMinutes != null && payload.activityEndMinutes !in 0..1439) || (payload.activityDurationMinutes != null && payload.activityDurationMinutes !in 1..10080)) return false
         val activityDate = payload.activityDateEpochDay ?: trip.startDate?.plus(payload.dayIndex)
-        if (!payload.deleted) {
-            if (TripDateRules.isValidInterval(trip.startDate, trip.endDate) && (activityDate == null || !TripDateRules.isWithinTrip(trip.startDate, trip.endDate, activityDate) || trip.startDate?.plus(payload.dayIndex) != activityDate || (TripDateRules.dayCount(trip.startDate, trip.endDate)?.let { payload.dayIndex.toLong() >= it } == true))) return false
-            if (payload.startMinutes == null && payload.activityEndMinutes != null) return false
-            if (payload.startMinutes != null && payload.activityEndMinutes != null && payload.activityDurationMinutes != null) {
-                val calculated = if (payload.activityEndMinutes > payload.startMinutes) payload.activityEndMinutes - payload.startMinutes else 1440 - payload.startMinutes + payload.activityEndMinutes
-                if (calculated != payload.activityDurationMinutes) return false
-            }
-        }
         val local = dao.getActivity(payload.id)
+        if (!payload.deleted) {
+            if (activityDate != null && !TripDateRules.isValidEpochDay(activityDate)) return false
+            if (payload.activityEndsNextDay == true && TripActivityRules.calculatedDuration(payload.startMinutes, payload.activityEndMinutes, true) == null) return false
+            if (payload.activityDurationIsManual == true && payload.activityDurationMinutes == null) return false
+        }
         if (local == null || (local.tripId == payload.tripId && conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId }))) {
-            dao.upsertActivity(TripActivityEntity(payload.id, payload.tripId, payload.dayIndex, payload.startMinutes, payload.title, payload.type, payload.location, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, activityDate, payload.activityEndMinutes, payload.activityDurationMinutes))
+            dao.upsertActivity(
+                TripActivityEntity(
+                    payload.id,
+                    payload.tripId,
+                    payload.dayIndex,
+                    payload.startMinutes,
+                    payload.title,
+                    payload.type,
+                    payload.location,
+                    payload.notes,
+                    payload.deleted,
+                    payload.createdAt,
+                    payload.updatedAt,
+                    payload.version,
+                    payload.updatedByDevice.ifBlank { operation.deviceId },
+                    activityDate,
+                    payload.activityEndMinutes,
+                    payload.activityDurationMinutes,
+                    payload.activityCompleted ?: local?.completed ?: false,
+                    payload.activityEndsNextDay ?: local?.endsNextDay ?: false,
+                    payload.activityDurationIsManual ?: local?.durationIsManual ?: false,
+                ),
+            )
         }
         return local == null || local.tripId == payload.tripId
     }

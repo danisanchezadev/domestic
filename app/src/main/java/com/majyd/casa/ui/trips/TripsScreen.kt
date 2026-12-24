@@ -105,6 +105,7 @@ import com.majyd.casa.data.model.TripDashboardRules
 import com.majyd.casa.data.model.TripDashboardSettings
 import com.majyd.casa.data.model.TripDashboardSection
 import com.majyd.casa.data.model.TripActivityDashboardRules
+import com.majyd.casa.data.model.TripActivityRules
 import com.majyd.casa.data.model.TripActivityPhase
 import com.majyd.casa.data.model.Person
 import com.majyd.casa.data.model.TripPreparationItem
@@ -1356,9 +1357,16 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
     } else null
     val dayCount = dayCountLong?.takeIf { it <= Int.MAX_VALUE.toLong() }?.toInt() ?: 0
     val intervalTooLarge = dayCountLong != null && dayCountLong > Int.MAX_VALUE.toLong()
-    var selectedDay by rememberSaveable(trip.id, navigationRequestId) { mutableStateOf(initialDayIndex ?: 0) }
+    val initialSelectedEpochDay = remember(trip.id, navigationRequestId, startDay, endDay, initialDayIndex) {
+        if (startDay != null && endDay != null && endDay >= startDay) {
+            startDay + itineraryDayIndexFor(trip, initialDayIndex, LocalDate.now().toEpochDay())
+        } else null
+    }
+    var selectedDateEpochDay by rememberSaveable(trip.id, navigationRequestId) { mutableStateOf(initialSelectedEpochDay) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<TripActivityItem?>(null) }
+    var selectedActivity by remember { mutableStateOf<TripActivityItem?>(null) }
+    var deletingActivity by remember { mutableStateOf<TripActivityItem?>(null) }
     val dayListState = rememberLazyListState()
     val headerImage = when (theme) {
         ColorTheme.GREEN -> com.majyd.casa.R.drawable.travel_header_green
@@ -1366,10 +1374,16 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
         ColorTheme.ULTRAMAR -> com.majyd.casa.R.drawable.travel_header_ultramar
     }
     LaunchedEffect(trip.id, startDay, endDay, navigationRequestId, dayCount) {
-        selectedDay = if (dayCount > 0) selectedDay.coerceIn(0, dayCount - 1) else 0
+        selectedDateEpochDay = when {
+            dayCount == 0 || startDay == null -> null
+            selectedDateEpochDay == null -> initialSelectedEpochDay ?: startDay
+            selectedDateEpochDay!! < startDay -> startDay
+            endDay != null && selectedDateEpochDay!! > endDay -> endDay
+            else -> selectedDateEpochDay
+        }
     }
-    val safeSelectedDay = selectedDay.coerceIn(0, (dayCount - 1).coerceAtLeast(0))
-    val selectedDate = if (dayCount > 0 && startDay != null) startDay + safeSelectedDay else null
+    val safeSelectedDay = if (dayCount > 0 && startDay != null && selectedDateEpochDay != null) (selectedDateEpochDay!! - startDay).toInt().coerceIn(0, dayCount - 1) else 0
+    val selectedDate = selectedDateEpochDay?.takeIf { dayCount > 0 && startDay != null && endDay != null && it in startDay..endDay }
     LaunchedEffect(safeSelectedDay, navigationRequestId, dayCount) {
         if (dayCount > 0) dayListState.animateScrollToItem(safeSelectedDay.coerceAtMost(dayCount - 1))
     }
@@ -1377,8 +1391,9 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
     val visible = activities.orEmpty()
         .filter { if (dayCount == 0) true else activityDate(it) == selectedDate }
         .sortedWith(compareBy<TripActivityItem> { it.startMinutes ?: Int.MAX_VALUE }.thenBy { it.id })
+    val timedActivities = visible.filter { it.startMinutes != null }
+    val untimedActivities = visible.filter { it.startMinutes == null }.sortedWith(compareBy<TripActivityItem> { it.title.lowercase(Locale("es", "ES")) }.thenBy { it.id })
     val outside = if (startDay != null && endDay != null && endDay >= startDay) activities.orEmpty().filter { activityDate(it)?.let { date -> date !in startDay..endDay } == true } else emptyList()
-    val daysWithActivities = activities.orEmpty().mapNotNull(::activityDate).toSet()
     val savingActivity by viewModel.savingActivity.collectAsStateWithLifecycle()
     val editorItem = editing
     if (adding || editorItem != null) {
@@ -1387,11 +1402,12 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
             theme = theme,
             existing = editorItem,
             initialDate = editorItem?.let(::activityDate) ?: selectedDate,
+            activities = activities.orEmpty(),
             modifier = modifier,
             saving = savingActivity,
             onBack = { adding = false; editing = null },
             onDelete = editorItem?.let { item -> { viewModel.deleteActivity(item); editing = null } },
-            onSave = { title, time, endTime, type, location, notes, date, duration ->
+            onSave = { title, time, endTime, type, location, notes, date, duration, endsNextDay, durationIsManual ->
                 val resolvedDate = date ?: return@ActivityEditorScreen
                 val dayIndex = ((resolvedDate - (startDay ?: resolvedDate)).toInt()).coerceAtLeast(0)
                 viewModel.saveActivity(
@@ -1406,7 +1422,9 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
                     location = location,
                     notes = notes,
                     durationMinutes = duration,
-                    onSaved = { selectedDay = dayIndex; adding = false; editing = null },
+                    endsNextDay = endsNextDay,
+                    durationIsManual = durationIsManual,
+                    onSaved = { selectedDateEpochDay = resolvedDate; adding = false; editing = null },
                     onStale = {},
                 )
             },
@@ -1450,36 +1468,82 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
                     val date = LocalDate.ofEpochDay(startDay!! + index)
                     val selected = index == safeSelectedDay
                     val locale = Locale("es", "ES")
-                    Card(onClick = { selectedDay = index }, modifier = Modifier.width(78.dp).testTag("itinerary-day-$index"), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
+                    Card(onClick = { selectedDateEpochDay = date.toEpochDay() }, modifier = Modifier.width(78.dp).testTag("itinerary-day-$index"), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(date.format(DateTimeFormatter.ofPattern("EEE", locale)).replaceFirstChar { it.titlecase(locale) }, style = MaterialTheme.typography.labelSmall)
                             Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text(date.format(DateTimeFormatter.ofPattern("MMM", locale)), style = MaterialTheme.typography.labelSmall)
-                            if (date.toEpochDay() in daysWithActivities) DomesticIcon(DomesticIcons.Calendar, "Tiene actividades", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                            val dayActivityCount = activities.orEmpty().count { activityDate(it) == date.toEpochDay() }
+                            if (dayActivityCount > 0) Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                repeat(dayActivityCount.coerceAtMost(3)) {
+                                    Box(Modifier.size(4.dp).background(if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary, CircleShape))
+                                }
+                            } else Spacer(Modifier.height(4.dp))
                             if (date.toEpochDay() == LocalDate.now().toEpochDay()) Text("Hoy", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
             }
         }
-        if (dayCount > 0 && selectedDate != null) item { Text(LocalDate.ofEpochDay(selectedDate).format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", Locale("es", "ES"))).replaceFirstChar { it.titlecase(Locale("es", "ES")) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-        if (activities == null) item { ObservationPlaceholder(activityState, "No se pudieron cargar las actividades") }
-        else if (visible.isEmpty()) item { Text("No hay actividades para este día.") }
-        if (visible.isNotEmpty()) item {
-            TripActivityTimeline(visible, null, emptySet(), onActivityClick = { editing = it }, onLocationClick = { activity -> openTripLocation(activity.location) })
-        }
-        if (outside.isNotEmpty()) {
-            item { Text("Actividades fuera de las fechas actuales (${outside.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-            item { TripActivityTimeline(outside.sortedWith(compareBy<TripActivityItem> { it.startMinutes ?: Int.MAX_VALUE }.thenBy { it.id }), null, emptySet(), onActivityClick = { editing = it }, onLocationClick = { activity -> openTripLocation(activity.location) }) }
+        if (dayCount > 0 && selectedDate != null) item {
+            val date = LocalDate.ofEpochDay(selectedDate)
+            val locale = Locale("es", "ES")
+            val dayActivities = activities.orEmpty().count { activityDate(it) == selectedDate }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(date.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM yyyy", locale)).replaceFirstChar { it.titlecase(locale) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Día ${safeSelectedDay + 1} de $dayCount · $dayActivities ${if (dayActivities == 1) "actividad" else "actividades"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (dayCount > 0) item {
-            Card(onClick = { adding = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Card(onClick = { adding = true }, modifier = Modifier.fillMaxWidth().testTag("itinerary-add-activity"), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     DomesticIcon(DomesticIcons.Add, null, tint = MaterialTheme.colorScheme.primary)
-                    Text("Añadir actividad", Modifier.padding(start = 10.dp), fontWeight = FontWeight.Bold)
+                    Text("Nueva actividad", Modifier.padding(start = 10.dp), fontWeight = FontWeight.Bold)
                 }
             }
         }
+        if (activities == null) item { ObservationPlaceholder(activityState, "No se pudieron cargar las actividades") }
+        else if (visible.isEmpty() && dayCount > 0) item { Text("No hay actividades planificadas para este día.", modifier = Modifier.padding(vertical = 8.dp)) }
+        if (timedActivities.isNotEmpty()) item {
+            TripActivityTimeline(
+                timedActivities, null, emptySet(), onActivityClick = { selectedActivity = it },
+                onEditClick = { editing = it }, onDeleteClick = { deletingActivity = it },
+                showCompletionControl = TripDashboardRules.status(trip, LocalDate.now().toEpochDay()) == TripStatus.IN_PROGRESS,
+                onCompletedChange = viewModel::setActivityCompleted,
+            )
+        }
+        if (untimedActivities.isNotEmpty()) {
+            item { Text("Sin horario definido", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            item {
+                TripActivityTimeline(
+                    untimedActivities, null, emptySet(), onActivityClick = { selectedActivity = it },
+                    onEditClick = { editing = it }, onDeleteClick = { deletingActivity = it },
+                    showCompletionControl = TripDashboardRules.status(trip, LocalDate.now().toEpochDay()) == TripStatus.IN_PROGRESS,
+                    onCompletedChange = viewModel::setActivityCompleted,
+                )
+            }
+        }
+        if (outside.isNotEmpty()) {
+            item { Text("Actividades fuera de las fechas actuales (${outside.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            item {
+                TripActivityTimeline(
+                    outside.sortedWith(compareBy<TripActivityItem> { it.startMinutes ?: Int.MAX_VALUE }.thenBy { it.id }), null, emptySet(),
+                    onActivityClick = { selectedActivity = it }, onEditClick = { editing = it }, onDeleteClick = { deletingActivity = it },
+                )
+            }
+        }
+    }
+    selectedActivity?.let { activity ->
+        ActivityDetailsDialog(activity, activityDate(activity), onDismiss = { selectedActivity = null }, onOpenLocation = { openTripLocation(activity.location) })
+    }
+    deletingActivity?.let { activity ->
+        AlertDialog(
+            onDismissRequest = { deletingActivity = null },
+            title = { Text("Eliminar actividad") },
+            text = { Text("¿Quieres eliminar «${activity.title}» del itinerario? Esta acción no se puede deshacer.") },
+            confirmButton = { TextButton(onClick = { viewModel.deleteActivity(activity); deletingActivity = null }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deletingActivity = null }) { Text("Cancelar") } },
+        )
     }
 }
 
@@ -1501,23 +1565,27 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
     theme: ColorTheme,
     existing: TripActivityItem?,
     initialDate: Long?,
+    activities: List<TripActivityItem>,
     modifier: Modifier = Modifier,
     saving: Boolean,
     onBack: () -> Unit,
     onDelete: (() -> Unit)? = null,
-    onSave: (String, String, String, String, String, String, Long?, Int?) -> Unit,
+    onSave: (String, String, String, String, String, String, Long?, Int?, Boolean, Boolean) -> Unit,
 ) {
     var title by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
     var time by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.startMinutes?.let { "%02d:%02d".format(it / 60, it % 60) }.orEmpty()) }
     var endTime by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.endMinutes?.let { "%02d:%02d".format(it / 60, it % 60) }.orEmpty()) }
-    var durationText by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.durationMinutes?.toString().orEmpty()) }
+    var durationText by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.durationMinutes?.takeIf { existing.durationIsManual }?.toString().orEmpty()) }
     var date by rememberSaveable(trip.id, existing?.id) { mutableStateOf(initialDate) }
-    var typeIndex by rememberSaveable(trip.id, existing?.id) { mutableStateOf(TripActivityTypes.values.indexOf(existing?.type).coerceAtLeast(0)) }
+    val availableTypes = remember(existing?.type) { (TripActivityTypes.values + listOfNotNull(existing?.type)).distinct() }
+    var typeIndex by rememberSaveable(trip.id, existing?.id) { mutableStateOf(availableTypes.indexOf(existing?.type).coerceAtLeast(0)) }
     var typeMenu by remember { mutableStateOf(false) }
     var location by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.location.orEmpty()) }
     var notes by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.notes.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by rememberSaveable(trip.id, existing?.id) { mutableStateOf(false) }
+    var endsNextDay by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.endsNextDay ?: false) }
+    var pendingSave by remember { mutableStateOf<ActivitySaveDraft?>(null) }
     Column(modifier.fillMaxSize().testTag("trip-activity-editor")) {
         val headerImage = when (theme) {
             ColorTheme.GREEN -> com.majyd.casa.R.drawable.travel_header_green
@@ -1539,14 +1607,25 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
             DateChoice("Fecha", date, { date = it }, { date = null }, Modifier.fillMaxWidth())
             OutlinedTextField(time, { time = it }, Modifier.fillMaxWidth(), label = { Text("Hora de inicio (opcional, HH:mm)") }, singleLine = true)
             OutlinedTextField(endTime, { endTime = it }, Modifier.fillMaxWidth(), label = { Text("Hora de finalización (opcional)") }, singleLine = true)
-            OutlinedTextField(durationText, { durationText = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text("Duración en minutos (opcional)") }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
             val startMinutes = time.toValidMinutesOrNull()
             val endMinutes = endTime.toValidMinutesOrNull()
-            if (startMinutes != null && endMinutes != null && endMinutes < startMinutes) Text("La actividad termina al día siguiente.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            val overnightAvailable = startMinutes != null && endMinutes != null && endMinutes < startMinutes
+            LaunchedEffect(overnightAvailable) {
+                if (!overnightAvailable) endsNextDay = false
+            }
+            if (overnightAvailable) Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = endsNextDay, onCheckedChange = { endsNextDay = it })
+                Text("Termina al día siguiente")
+            }
+            val automaticallyCalculated = if (endTime.isBlank()) null else TripActivityRules.calculatedDuration(startMinutes, endMinutes, endsNextDay)
+            if (automaticallyCalculated != null) Text("Duración calculada: $automaticallyCalculated min", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else Text("Si las horas no permiten calcularla (por ejemplo, por cambio de zona horaria), puedes indicarla manualmente.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(durationText, { durationText = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text("Duración manual en minutos (opcional)") }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+            if (endTime.isNotBlank() && endMinutes == null) Text("Introduce la hora final con formato HH:mm.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             Box {
-                TextButton(onClick = { typeMenu = true }) { Text("Tipo: ${activityTypeLabel(TripActivityTypes.values[typeIndex])}"); DomesticIcon(DomesticIcons.Expand, null, Modifier.size(16.dp)) }
+                TextButton(onClick = { typeMenu = true }) { Text("Tipo: ${activityTypeLabel(availableTypes[typeIndex])}"); DomesticIcon(DomesticIcons.Expand, null, Modifier.size(16.dp)) }
                 DropdownMenu(typeMenu, { typeMenu = false }) {
-                    TripActivityTypes.values.forEachIndexed { index, value -> DropdownMenuItem(text = { Text(activityTypeLabel(value)) }, onClick = { typeIndex = index; typeMenu = false }) }
+                    availableTypes.forEachIndexed { index, value -> DropdownMenuItem(text = { Text(activityTypeLabel(value)) }, onClick = { typeIndex = index; typeMenu = false }) }
                 }
             }
             OutlinedTextField(location, { location = it }, Modifier.fillMaxWidth(), label = { Text("Ubicación (opcional)") }, singleLine = true)
@@ -1560,19 +1639,33 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
         val start = time.takeIf(String::isNotBlank)?.toValidMinutesOrNull()
         val end = endTime.takeIf { it.isNotBlank() }?.toValidMinutesOrNull()
         val duration = durationText.takeIf(String::isNotBlank)?.toIntOrNull()
-        val calculatedDuration = if (start != null && end != null) if (end > start) end - start else 1440 - start + end else null
+        val autoDuration = TripActivityRules.calculatedDuration(start, end, endsNextDay)
         error = when {
             title.isBlank() -> "El nombre es obligatorio."
             time.isNotBlank() && start == null -> "Introduce una hora válida en formato HH:mm."
             endTime.isNotBlank() && end == null -> "Introduce una hora de finalización válida."
-            end != null && start == null -> "La hora de finalización requiere una hora de inicio."
             durationText.isNotBlank() && (duration == null || duration <= 0) -> "La duración debe ser un entero positivo."
-            duration != null && calculatedDuration != null && duration != calculatedDuration -> "La duración no coincide con las horas indicadas."
+            end != null && start != null && end < start && !endsNextDay -> "Indica si la actividad termina al día siguiente."
+            endsNextDay && (start == null || end == null || end >= start) -> "Para terminar al día siguiente, la hora final debe ser anterior a la de inicio."
+            durationText.isBlank() && start != null && end != null && autoDuration == null -> "Indica que termina al día siguiente o introduce una duración manual."
             date == null -> "Selecciona una fecha dentro del viaje."
             else -> null
         }
         if (error == null && (trip.startDate == null || trip.endDate == null || date !in trip.startDate..trip.endDate)) error = "La fecha debe estar dentro de las fechas del viaje."
-                if (error == null) onSave(title.trim(), time, endTime, TripActivityTypes.values[typeIndex], location.trim(), notes.trim(), date, duration)
+                if (error == null) {
+                    val selectedDate = requireNotNull(date)
+                    val draft = ActivitySaveDraft(title.trim(), time, endTime, availableTypes[typeIndex], location.trim(), notes.trim(), selectedDate, duration, endsNextDay, duration != null)
+                    val candidate = TripActivityItem(
+                        id = existing?.id ?: "draft", tripId = trip.id,
+                        dayIndex = ((selectedDate - (trip.startDate ?: selectedDate)).toInt()).coerceAtLeast(0), startMinutes = start,
+                        title = draft.title, type = draft.type, location = draft.location, dateEpochDay = selectedDate,
+                        endMinutes = end, durationMinutes = duration ?: autoDuration, notes = draft.notes,
+                        endsNextDay = endsNextDay, durationIsManual = duration != null,
+                    )
+                    val conflicts = TripActivityRules.overlapping(candidate, activities, trip.startDate)
+                    if (conflicts.isEmpty()) onSave(draft.title, draft.start, draft.end, draft.type, draft.location, draft.notes, draft.date, draft.duration, draft.endsNextDay, draft.durationIsManual)
+                    else pendingSave = draft.copy(conflictingTitles = conflicts.map { it.title })
+                }
             }, modifier = Modifier.testTag("trip-activity-save"), enabled = !saving) { Text(if (saving) "Guardando…" else if (existing == null) "Crear actividad" else "Guardar cambios") }
         }
     }
@@ -1582,6 +1675,48 @@ internal fun itineraryDayIndexFor(trip: TripItem, requestedDayIndex: Int?, today
         text = { Text("¿Quieres eliminar ${existing?.title.orEmpty()} del itinerario?") },
         confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete?.invoke() }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
+    )
+    pendingSave?.let { draft ->
+        AlertDialog(
+            onDismissRequest = { pendingSave = null },
+            title = { Text("Posible solapamiento") },
+            text = { Text("Esta actividad coincide temporalmente con: ${draft.conflictingTitles.joinToString()}. Puedes guardarla igualmente si son actividades alternativas o simultáneas.") },
+            confirmButton = { TextButton(onClick = { pendingSave = null; onSave(draft.title, draft.start, draft.end, draft.type, draft.location, draft.notes, draft.date, draft.duration, draft.endsNextDay, draft.durationIsManual) }) { Text("Guardar igualmente") } },
+            dismissButton = { TextButton(onClick = { pendingSave = null }) { Text("Revisar") } },
+        )
+    }
+}
+
+private data class ActivitySaveDraft(
+    val title: String, val start: String, val end: String, val type: String, val location: String,
+    val notes: String, val date: Long?, val duration: Int?, val endsNextDay: Boolean,
+    val durationIsManual: Boolean, val conflictingTitles: List<String> = emptyList(),
+)
+
+@Composable
+private fun ActivityDetailsDialog(activity: TripActivityItem, dateEpochDay: Long?, onDismiss: () -> Unit, onOpenLocation: () -> Unit) {
+    val locale = Locale("es", "ES")
+    val date = dateEpochDay?.let { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM yyyy", locale)).replaceFirstChar { char -> char.titlecase(locale) } }
+    val timeLabel = activityTimeLabel(activity)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(activity.title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(activityTypeLabel(activity.type), color = MaterialTheme.colorScheme.primary)
+                date?.let { Text(it) }
+                timeLabel?.let { Text(it) }
+                activity.durationMinutes?.takeIf { it > 0 }?.let { Text("Duración: $it min") }
+                activity.location.takeIf(String::isNotBlank)?.let { Text("Ubicación: $it") }
+                activity.notes.takeIf(String::isNotBlank)?.let { Text(it) }
+            }
+        },
+        confirmButton = {
+            Row {
+                if (activity.location.isNotBlank()) TextButton(onClick = onOpenLocation) { Text("Abrir mapa") }
+                TextButton(onClick = onDismiss) { Text("Cerrar") }
+            }
+        },
     )
 }
 

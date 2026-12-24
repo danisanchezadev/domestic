@@ -55,7 +55,23 @@ data class TripLuggageItem(
     val category: String = "Otros",
     val version: Long = 0L,
 )
-data class TripActivityItem(val id: String, val tripId: String, val dayIndex: Int, val startMinutes: Int?, val title: String, val type: String, val location: String, val dateEpochDay: Long? = null, val endMinutes: Int? = null, val durationMinutes: Int? = null, val notes: String = "", val version: Long = 0L)
+data class TripActivityItem(
+    val id: String,
+    val tripId: String,
+    val dayIndex: Int,
+    val startMinutes: Int?,
+    val title: String,
+    val type: String,
+    val location: String,
+    val dateEpochDay: Long? = null,
+    val endMinutes: Int? = null,
+    val durationMinutes: Int? = null,
+    val notes: String = "",
+    val version: Long = 0L,
+    val completed: Boolean = false,
+    val endsNextDay: Boolean = false,
+    val durationIsManual: Boolean = false,
+)
 enum class TripActivitySaveResult { SAVED, INVALID, STALE }
 
 enum class TripServiceType(val label: String, val group: String) {

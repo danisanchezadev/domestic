@@ -65,8 +65,9 @@ interface TripRepository {
     ): TripLuggageSaveResult
     suspend fun setLuggagePrepared(id: String, prepared: Boolean)
     suspend fun deleteLuggage(id: String)
-    suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long? = null, endMinutes: Int? = null, durationMinutes: Int? = null, notes: String = "", expectedVersion: Long? = null): TripActivitySaveResult
+    suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long? = null, endMinutes: Int? = null, durationMinutes: Int? = null, notes: String = "", expectedVersion: Long? = null, endsNextDay: Boolean? = null, durationIsManual: Boolean? = null): TripActivitySaveResult
     suspend fun deleteActivity(id: String, expectedVersion: Long? = null): Boolean
+    suspend fun setActivityCompleted(id: String, completed: Boolean): Boolean
     suspend fun saveService(existing: TripServiceItem?, draft: TripServiceItem): TripServiceSaveResult
     suspend fun deleteService(id: String): Boolean
     suspend fun setCatalogDecision(tripId: String, catalogId: String, state: String): Boolean

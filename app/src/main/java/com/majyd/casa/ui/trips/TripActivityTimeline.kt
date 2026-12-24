@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -14,10 +15,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -37,6 +47,10 @@ internal fun TripActivityTimeline(
     pastActivityIds: Set<String>,
     onActivityClick: (TripActivityItem) -> Unit,
     onLocationClick: ((TripActivityItem) -> Unit)? = null,
+    onEditClick: ((TripActivityItem) -> Unit)? = null,
+    onDeleteClick: ((TripActivityItem) -> Unit)? = null,
+    showCompletionControl: Boolean = false,
+    onCompletedChange: ((TripActivityItem, Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (activities.isEmpty()) return
@@ -52,6 +66,7 @@ internal fun TripActivityTimeline(
         activities.forEachIndexed { index, activity ->
             val isPast = activity.id in pastActivityIds
             val isHighlighted = activity.id == highlightedActivityId
+            var actionsExpanded by remember(activity.id) { mutableStateOf(false) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -104,8 +119,9 @@ internal fun TripActivityTimeline(
                     }
                 }
 
-                Text(
-                    text = activity.startMinutes?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "Sin hora",
+                val timeLabel = activityTimeLabel(activity)
+                if (timeLabel == null) Spacer(Modifier.width(68.dp)) else Text(
+                    text = timeLabel,
                     modifier = Modifier.width(68.dp).padding(vertical = 12.dp),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -123,7 +139,7 @@ internal fun TripActivityTimeline(
                     )
                     val supporting = listOfNotNull(
                         activityTypeLabel(activity.type),
-                        activity.durationMinutes?.takeIf { it > 0 }?.let { "$it min" },
+                        activity.durationMinutes?.takeIf { it > 0 && (activity.durationIsManual || activity.endMinutes == null) }?.let { "$it min" },
                         activity.location.takeIf(String::isNotBlank),
                         activity.notes.takeIf(String::isNotBlank),
                     ).joinToString(" · ")
@@ -145,10 +161,46 @@ internal fun TripActivityTimeline(
                         )
                     }
                 }
+                if (showCompletionControl && onCompletedChange != null) {
+                    Checkbox(
+                        checked = activity.completed,
+                        onCheckedChange = { onCompletedChange(activity, it) },
+                        modifier = Modifier.size(48.dp),
+                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
+                    )
+                }
+                if (onEditClick != null || onDeleteClick != null) {
+                    Box {
+                        IconButton(onClick = { actionsExpanded = true }) {
+                            DomesticIcon(DomesticIcons.More, "Acciones de ${activity.title}")
+                        }
+                        DropdownMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false }) {
+                            onEditClick?.let { edit ->
+                                DropdownMenuItem(text = { Text("Editar") }, onClick = { actionsExpanded = false; edit(activity) })
+                                DropdownMenuItem(text = { Text("Cambiar día") }, onClick = { actionsExpanded = false; edit(activity) })
+                            }
+                            onDeleteClick?.let { delete ->
+                                DropdownMenuItem(text = { Text("Eliminar", color = MaterialTheme.colorScheme.error) }, onClick = { actionsExpanded = false; delete(activity) })
+                            }
+                        }
+                    }
+                }
                 if (isHighlighted) {
                     DomesticIcon(DomesticIcons.ChevronRight, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
+    }
+}
+
+internal fun activityTimeLabel(activity: TripActivityItem): String? {
+    fun format(minutes: Int) = "%02d:%02d".format(minutes / 60, minutes % 60)
+    val start = activity.startMinutes?.let(::format)
+    val end = activity.endMinutes?.let(::format)
+    return when {
+        start != null && end != null -> "$start – $end${if (activity.endsNextDay) " (+1 día)" else ""}"
+        start != null -> start
+        end != null -> "Fin $end"
+        else -> null
     }
 }

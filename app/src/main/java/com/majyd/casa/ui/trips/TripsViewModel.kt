@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.majyd.casa.data.model.HouseholdState
 import com.majyd.casa.data.model.TripActivityItem
+import com.majyd.casa.data.model.TripActivityRules
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPackingCatalog
@@ -206,23 +207,26 @@ class TripsViewModel @Inject constructor(
         }
         if (!exists) addLuggage(tripId, name, 1, sourceKey, category)
     }
-    fun addActivity(tripId: String, dayIndex: Int, time: String, title: String, type: String, location: String, dateEpochDay: Long? = null, endTime: String = "", notes: String = "", durationMinutes: Int? = null) = operation {
+    fun addActivity(tripId: String, dayIndex: Int, time: String, title: String, type: String, location: String, dateEpochDay: Long? = null, endTime: String = "", notes: String = "", durationMinutes: Int? = null, endsNextDay: Boolean = false, durationIsManual: Boolean = durationMinutes != null) = operation {
         val start = time.toMinutesOrNull()
         val end = endTime.toMinutesOrNull()
-        if (repository.saveActivity(null, tripId, dayIndex, start, title, type, location, dateEpochDay, end, durationMinutes ?: duration(start, end), notes) != TripActivitySaveResult.SAVED) fail("No se pudo guardar la actividad. Revisa fecha, horarios y duración.")
+        val duration = if (durationIsManual) durationMinutes else TripActivityRules.calculatedDuration(start, end, endsNextDay)
+        if (repository.saveActivity(null, tripId, dayIndex, start, title, type, location, dateEpochDay, end, duration, notes, endsNextDay = endsNextDay, durationIsManual = durationIsManual) != TripActivitySaveResult.SAVED) fail("No se pudo guardar la actividad. Revisa fecha, horarios y duración.")
     }
-    fun editActivity(item: TripActivityItem, time: String, endTime: String, title: String, type: String, location: String, notes: String, dateEpochDay: Long? = item.dateEpochDay, dayIndex: Int = item.dayIndex, durationMinutes: Int? = null) = operation {
+    fun editActivity(item: TripActivityItem, time: String, endTime: String, title: String, type: String, location: String, notes: String, dateEpochDay: Long? = item.dateEpochDay, dayIndex: Int = item.dayIndex, durationMinutes: Int? = null, endsNextDay: Boolean = item.endsNextDay, durationIsManual: Boolean = item.durationIsManual) = operation {
         val start = time.toMinutesOrNull()
         val end = endTime.toMinutesOrNull()
-        if (repository.saveActivity(item.id, item.tripId, dayIndex, start, title, type, location, dateEpochDay, end, durationMinutes ?: duration(start, end), notes, item.version) != TripActivitySaveResult.SAVED) fail("La actividad no se guardó porque cambió o sus datos no son válidos.")
+        val duration = if (durationIsManual) durationMinutes else TripActivityRules.calculatedDuration(start, end, endsNextDay)
+        if (repository.saveActivity(item.id, item.tripId, dayIndex, start, title, type, location, dateEpochDay, end, duration, notes, item.version, endsNextDay, durationIsManual) != TripActivitySaveResult.SAVED) fail("La actividad no se guardó porque cambió o sus datos no son válidos.")
     }
-    fun saveActivity(existing: TripActivityItem?, tripId: String, dayIndex: Int, dateEpochDay: Long, time: String, endTime: String, title: String, type: String, location: String, notes: String, durationMinutes: Int?, onSaved: () -> Unit, onStale: () -> Unit) = viewModelScope.launch {
+    fun saveActivity(existing: TripActivityItem?, tripId: String, dayIndex: Int, dateEpochDay: Long, time: String, endTime: String, title: String, type: String, location: String, notes: String, durationMinutes: Int?, endsNextDay: Boolean, durationIsManual: Boolean, onSaved: () -> Unit, onStale: () -> Unit) = viewModelScope.launch {
         if (!saveActivityMutex.tryLock()) return@launch
         _savingActivity.value = true
         try {
             val start = time.toMinutesOrNull()
             val end = endTime.toMinutesOrNull()
-            when (repository.saveActivity(existing?.id, tripId, dayIndex, start, title, type, location, dateEpochDay, end, durationMinutes ?: duration(start, end), notes, existing?.version)) {
+            val duration = if (durationIsManual) durationMinutes else TripActivityRules.calculatedDuration(start, end, endsNextDay)
+            when (repository.saveActivity(existing?.id, tripId, dayIndex, start, title, type, location, dateEpochDay, end, duration, notes, existing?.version, endsNextDay, durationIsManual)) {
                 TripActivitySaveResult.SAVED -> onSaved()
                 TripActivitySaveResult.STALE -> { onStale(); fail("La actividad cambió o se eliminó en otro dispositivo. Tus datos siguen en pantalla; vuelve a cargarla antes de guardar.") }
                 TripActivitySaveResult.INVALID -> fail("Revisa el nombre, fecha, horarios y duración de la actividad.")
@@ -237,6 +241,9 @@ class TripsViewModel @Inject constructor(
             _savingActivity.value = false
             saveActivityMutex.unlock()
         }
+    }
+    fun setActivityCompleted(item: TripActivityItem, completed: Boolean) = operation {
+        if (!repository.setActivityCompleted(item.id, completed)) fail("No se pudo actualizar el estado de la actividad. Actualiza el itinerario e inténtalo de nuevo.")
     }
     fun togglePreparation(item: TripPreparationItem) = operation { repository.setPreparationCompleted(item.id, !item.completed) }
     fun deletePreparation(item: TripPreparationItem) = operation { repository.deletePreparation(item.id) }
@@ -322,5 +329,4 @@ class TripsViewModel @Inject constructor(
         ObservationRecovery.run { recover(::observationFailed) }
 
     private fun String.toMinutesOrNull(): Int? = split(":").takeIf { it.size == 2 }?.let { (h, m) -> h.toIntOrNull()?.times(60)?.plus(m.toIntOrNull() ?: return@let null) }?.takeIf { it in 0..1439 }
-    private fun duration(start: Int?, end: Int?): Int? = if (start == null || end == null) null else if (end >= start) end - start else (24 * 60 - start) + end
 }
