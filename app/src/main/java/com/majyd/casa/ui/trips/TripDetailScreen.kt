@@ -53,6 +53,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.majyd.casa.R
@@ -85,6 +87,7 @@ import com.majyd.casa.data.model.TripPreparationItem
 import com.majyd.casa.data.model.TripPreparationRules
 import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.model.TripServiceType
+import com.majyd.casa.data.model.TripInProgressPresentationSettings
 import com.majyd.casa.data.model.TripServiceDocumentItem
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -110,9 +113,14 @@ internal fun TripDetailScreen(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onPreparation: () -> Unit,
+    onLuggage: () -> Unit = onPreparation,
     onPreparationItem: (TripPreparationItem) -> Unit,
     onItinerary: (Int?) -> Unit,
     onInformation: () -> Unit,
+    presentation: TripInProgressPresentationSettings = TripInProgressPresentationSettings(),
+    onPresentationSettings: () -> Unit = {},
+    onOpenActivity: (TripActivityItem) -> Unit = {},
+    onInformationService: (String) -> Unit = {},
 ) {
     val household by viewModel.household.collectAsStateWithLifecycle()
     val participantNames = remember(household.people) { household.people.associate { it.id to it.name } }
@@ -149,13 +157,29 @@ internal fun TripDetailScreen(
             .filter { date -> trip.startDate == null || trip.endDate == null || date in trip.startDate..trip.endDate }
             .toSet()
     }
-    val nextOrCurrent = if (status == TripStatus.IN_PROGRESS && activities != null) {
-        TripActivityDashboardRules.evaluate(trip, activities, today, now.hour * 60 + now.minute).highlight
-    } else null
+    val activitySelection = remember(trip, activities, today, now.hour, now.minute, status) {
+        if (status == TripStatus.IN_PROGRESS && activities != null) {
+            TripActivityDashboardRules.select(trip, activities, today, now.hour * 60 + now.minute)
+        } else null
+    }
+    val currentActivity = activitySelection?.current
+    val nextActivity = activitySelection?.next
     val todayActivities = activitiesByDate[today].orEmpty().sortedWith(
         compareBy<TripActivityItem> { it.startMinutes ?: Int.MAX_VALUE }.thenBy { it.id },
     )
-    val highlightedToday = nextOrCurrent?.activity?.id?.takeIf { nextOrCurrent.dateEpochDay == today }
+    var highlightedToday: String? = null
+    var highlightedLabel: String? = null
+    if (presentation.highlightCurrentOrNext) {
+        val current = currentActivity
+        val next = nextActivity
+        if (current != null && current.dateEpochDay == today) {
+            highlightedToday = current.activity.id
+            highlightedLabel = "Actividad actual"
+        } else if (next != null && next.dateEpochDay == today) {
+            highlightedToday = next.activity.id
+            highlightedLabel = "Próxima actividad"
+        }
+    }
     val pastTodayIds = remember(todayActivities, trip.startDate, now) {
         todayActivities.filter { activity -> isActivityElapsed(activity, trip.startDate, now) }.mapTo(mutableSetOf()) { it.id }
     }
@@ -177,6 +201,11 @@ internal fun TripDetailScreen(
                 onBack = onBack,
                 onEdit = onEdit,
                 onDelete = onDelete,
+                onPresentationSettings = onPresentationSettings.takeIf { status == TripStatus.IN_PROGRESS },
+                onPreparation = onPreparation,
+                onLuggage = onLuggage,
+                onItinerary = { onItinerary(null) },
+                onInformation = onInformation,
             )
         }
 
@@ -192,30 +221,30 @@ internal fun TripDetailScreen(
             }
             item(key = "trip-information-summary") { InformationSummaryCard(trip, services, servicesState, onInformation) }
         } else if (status == TripStatus.IN_PROGRESS) {
-            item(key = "trip-active-activity") {
-                CurrentActivityCard(trip, activities, activitiesState, nextOrCurrent, today, now) {
-                    onItinerary(activityDayIndex(trip, it))
-                }
-            }
-            item(key = "trip-today-itinerary") {
-                TodayActivitiesCard(
-                    tripStart = trip.startDate,
-                    activities = activities,
-                    observation = activitiesState,
-                    today = today,
+            item(key = "trip-active-content") {
+                InProgressTripContent(
+                    trip = trip,
                     now = now,
+                    currentDay = currentDay,
+                    duration = duration,
+                    currentActivity = currentActivity,
+                    nextActivity = nextActivity,
+                    activities = activities,
+                    activitiesObservation = activitiesState,
+                    today = today,
                     highlightedId = highlightedToday,
+                    highlightedLabel = highlightedLabel,
                     pastActivityIds = pastTodayIds,
+                    services = services,
+                    settings = presentation,
                     onOpenItinerary = { onItinerary(null) },
-                    onActivityClick = { onItinerary(activityDayIndex(trip, it)) },
+                    onOpenActivity = onOpenActivity,
+                    onCompletedChange = viewModel::setActivityCompleted,
+                    onPreparation = onPreparation,
+                    onLuggage = onLuggage,
+                    onInformation = onInformation,
+                    onInformationService = onInformationService,
                 )
-            }
-            item(key = "trip-itinerary-summary") {
-                ItinerarySummaryCard(trip, activities, activitiesState, tripDays, daysWithActivities, onItinerary)
-            }
-            item(key = "trip-information-summary") { InformationSummaryCard(trip, services, servicesState, onInformation) }
-            item(key = "trip-preparation-summary") {
-                PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, today, participantNames, onPreparation, onPreparationItem)
             }
         } else {
             item(key = "trip-itinerary-summary") {
@@ -242,6 +271,11 @@ private fun TripDetailHeader(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onPresentationSettings: (() -> Unit)?,
+    onPreparation: () -> Unit,
+    onLuggage: () -> Unit,
+    onItinerary: () -> Unit,
+    onInformation: () -> Unit,
 ) {
     val image = when (colorTheme) {
         ColorTheme.GREEN -> R.drawable.travel_header_green
@@ -264,7 +298,13 @@ private fun TripDetailHeader(
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
                     IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver a viajes") }
                 }
-                Box {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                  if (onPresentationSettings != null) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
+                        IconButton(onClick = onPresentationSettings) { DomesticIcon(DomesticIcons.Settings, "Configuración de viajes en curso") }
+                    }
+                  }
+                  Box {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
                         IconButton(onClick = { menuOpen = true }) { DomesticIcon(DomesticIcons.More, "Opciones del viaje") }
                     }
@@ -287,7 +327,12 @@ private fun TripDetailHeader(
                             leadingIcon = { DomesticIcon(DomesticIcons.Delete, null, tint = MaterialTheme.colorScheme.error) },
                             colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.onSurface),
                         )
+                        DropdownMenuItem(text = { Text("Preparación") }, onClick = { menuOpen = false; onPreparation() }, leadingIcon = { DomesticIcon(DomesticIcons.Tasks, null) })
+                        DropdownMenuItem(text = { Text("Equipaje") }, onClick = { menuOpen = false; onLuggage() }, leadingIcon = { DomesticIcon(DomesticIcons.Trips, null) })
+                        DropdownMenuItem(text = { Text("Itinerario") }, onClick = { menuOpen = false; onItinerary() }, leadingIcon = { DomesticIcon(DomesticIcons.Calendar, null) })
+                        DropdownMenuItem(text = { Text("Información") }, onClick = { menuOpen = false; onInformation() }, leadingIcon = { DomesticIcon(DomesticIcons.Information, null) })
                     }
+                  }
                 }
             }
             Surface(
@@ -324,16 +369,6 @@ private fun TripDetailHeader(
                 if (duration != null) {
                     Text("$duration ${if (duration == 1L) "día" else "días"}", style = MaterialTheme.typography.bodyMedium)
                 }
-            }
-            if (status == TripStatus.IN_PROGRESS && duration != null && currentDay != null) {
-                val progress = (currentDay.toFloat() / duration).coerceIn(0f, 1f)
-                Text("Día $currentDay de $duration", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth(),
-                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                )
-                Text(todaySpanish(now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -487,76 +522,116 @@ private fun InformationSummaryCard(trip: TripItem, services: List<TripServiceIte
 }
 
 @Composable
-private fun CurrentActivityCard(
-    trip: TripItem,
-    activities: List<TripActivityItem>?,
-    observation: TripsObservation<List<TripActivityItem>>,
-    highlight: com.majyd.casa.data.model.TripActivityHighlight?,
+internal fun CurrentActivityCard(
+    highlight: com.majyd.casa.data.model.TripActivityHighlight,
     today: Long,
-    now: ZonedDateTime,
-    onActivityClick: (TripActivityItem) -> Unit,
+    showLocation: Boolean,
+    onActivityClick: (com.majyd.casa.data.model.TripActivityHighlight) -> Unit,
 ) {
     SummaryCard(
         DomesticIcons.Timer,
-        "Actividad",
-        onClick = { highlight?.activity?.let(onActivityClick) },
+        "Actividad actual",
+        onClick = { onActivityClick(highlight) },
         modifier = Modifier.testTag("trip-current-activity-card"),
-        cardClickable = highlight != null,
     ) {
-        if (activities == null) {
-            ObservationPlaceholder(observation, "No se pudo cargar la actividad")
-        } else if (highlight == null) {
-            Text(
-                if (TripActivityDashboardRules.evaluate(trip, activities, today, now.hour * 60 + now.minute).hasValidActivities) "No quedan actividades próximas" else "Sin actividades programadas",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
+        ActivityHighlightContent(highlight, today, showLocation, onClick = { onActivityClick(highlight) })
+    }
+}
+
+@Composable
+internal fun NextActivityCard(
+    highlight: com.majyd.casa.data.model.TripActivityHighlight,
+    today: Long,
+    showLocation: Boolean,
+    onActivityClick: (com.majyd.casa.data.model.TripActivityHighlight) -> Unit,
+) {
+    SummaryCard(DomesticIcons.Calendar, "Próxima actividad", { onActivityClick(highlight) }, Modifier.testTag("trip-next-activity-card")) {
+        ActivityHighlightContent(highlight, today, showLocation) { onActivityClick(highlight) }
+    }
+}
+
+@Composable
+private fun ActivityHighlightContent(
+    highlight: com.majyd.casa.data.model.TripActivityHighlight,
+    today: Long,
+    showLocation: Boolean,
+    onClick: () -> Unit,
+) {
+    val activity = highlight.activity
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        DomesticIcon(activityTypeIcon(activity.type), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(activity.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(activityDateTimeLabel(activity, highlight.dateEpochDay, today), style = MaterialTheme.typography.bodySmall)
+            val supporting = listOfNotNull(
+                activityTypeLabel(activity.type),
+                activity.durationMinutes?.takeIf { it > 0 }?.let { "$it min" },
+                activity.location.takeIf { showLocation && it.isNotBlank() },
+            ).joinToString(" · ")
+            if (supporting.isNotBlank()) Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DomesticIcon(DomesticIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
+    }
+    val context = LocalContext.current
+    if (activity.location.isNotBlank()) TextButton(onClick = {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(activity.location)}")))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No hay una aplicación de mapas instalada", Toast.LENGTH_SHORT).show()
+        }
+    }) {
+        DomesticIcon(DomesticIcons.Location, null, Modifier.size(18.dp))
+        Text("Ver ubicación", Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
+internal fun InProgressDateBlock(
+    now: ZonedDateTime,
+    currentDay: Long?,
+    duration: Long?,
+    settings: TripInProgressPresentationSettings,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(todaySpanish(now), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (settings.showCurrentDay && currentDay != null && duration != null) {
+            Text("Día $currentDay de $duration", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        }
+        if (settings.showTemporalProgress && currentDay != null && duration != null && duration > 0) {
+            val fraction = (currentDay.toFloat() / duration).coerceIn(0f, 1f)
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "Progreso temporal del viaje: día $currentDay de $duration"
+                },
+                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
             )
-        } else {
-            val activity = highlight.activity
-            val label = if (highlight.phase == TripActivityPhase.CURRENT) "Actividad actual" else "Próxima actividad"
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                DomesticIcon(activityTypeIcon(activity.type), null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    Text(activity.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(activityDateTimeLabel(activity, highlight.dateEpochDay, today), style = MaterialTheme.typography.bodySmall)
-                    val supporting = listOfNotNull(
-                        activityTypeLabel(activity.type),
-                        activity.durationMinutes?.takeIf { it > 0 }?.let { "$it min" },
-                        activity.location.takeIf(String::isNotBlank),
-                    ).joinToString(" · ")
-                    if (supporting.isNotBlank()) Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                DomesticIcon(DomesticIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
-            }
-            val context = LocalContext.current
-            if (activity.location.isNotBlank()) {
-                TextButton(onClick = {
-                    try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(activity.location)}")))
-                    } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context, "No hay una aplicación de mapas instalada", Toast.LENGTH_SHORT).show()
-                    }
-                }) {
-                    DomesticIcon(DomesticIcons.Location, null, Modifier.size(18.dp))
-                    Text("Ver ubicación", Modifier.padding(start = 6.dp))
-                }
-            }
+        }
+        if (settings.showDaysRemaining && currentDay != null && duration != null) {
+            val remaining = (duration - currentDay + 1).coerceAtLeast(0)
+            if (remaining == 1L) Text("Último día del viaje", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else if (remaining > 1L) Text("Quedan $remaining días de viaje", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun TodayActivitiesCard(
+internal fun TodayActivitiesCard(
     tripStart: Long?,
     activities: List<TripActivityItem>?,
     observation: TripsObservation<List<TripActivityItem>>,
     today: Long,
     now: ZonedDateTime,
     highlightedId: String?,
+    highlightedLabel: String?,
     pastActivityIds: Set<String>,
+    showHighlight: Boolean,
+    showCompletionCheckboxes: Boolean,
+    showCompletionCount: Boolean,
+    showLocations: Boolean,
     onOpenItinerary: () -> Unit,
     onActivityClick: (TripActivityItem) -> Unit,
+    onCompletedChange: (TripActivityItem, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     Card(
@@ -567,7 +642,10 @@ private fun TodayActivitiesCard(
         elevation = CardDefaults.cardElevation(2.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SummaryHeading(DomesticIcons.Calendar, "Hoy")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                DomesticIcon(DomesticIcons.Calendar, null, Modifier.size(25.dp), tint = MaterialTheme.colorScheme.primary)
+                Text("Hoy", Modifier.weight(1f).padding(start = 9.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
             Text(todaySpanish(now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (activities == null) {
                 ObservationPlaceholder(observation, "No se pudo cargar el itinerario de hoy")
@@ -578,6 +656,14 @@ private fun TodayActivitiesCard(
                     Text("No hay actividades planificadas para hoy.", style = MaterialTheme.typography.bodyMedium)
                     TextButton(onClick = onOpenItinerary) { Text("Abrir itinerario") }
                 } else {
+                    if (showCompletionCount) {
+                        Text(
+                            "${todayItems.count { it.completed }} de ${todayItems.size} realizadas",
+                            modifier = Modifier.testTag("trip-today-completion-count"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     val timed = todayItems.filter { it.startMinutes != null }
                     val untimed = todayItems.filter { it.startMinutes == null }
                     val onOpenActivityLocation: (TripActivityItem) -> Unit = { activity ->
@@ -587,10 +673,28 @@ private fun TodayActivitiesCard(
                             Toast.makeText(context, "No hay una aplicación de mapas instalada", Toast.LENGTH_SHORT).show()
                         }
                     }
-                    if (timed.isNotEmpty()) TripActivityTimeline(timed, highlightedId, pastActivityIds, onActivityClick, onLocationClick = onOpenActivityLocation)
+                    if (timed.isNotEmpty()) TripActivityTimeline(
+                        timed, highlightedId.takeIf { showHighlight }, pastActivityIds, onActivityClick,
+                        onLocationClick = onOpenActivityLocation,
+                        showCompletionControl = showCompletionCheckboxes,
+                        onCompletedChange = onCompletedChange,
+                        showLocationInSupportingInfo = showLocations,
+                        reserveHighlightSpace = showHighlight,
+                        highlightedActivityLabel = highlightedLabel,
+                        showCompletionMenuAction = true,
+                    )
                     if (untimed.isNotEmpty()) {
                         Text("Sin horario definido", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        TripActivityTimeline(untimed, highlightedId, pastActivityIds, onActivityClick, onLocationClick = onOpenActivityLocation)
+                        TripActivityTimeline(
+                            untimed, highlightedId.takeIf { showHighlight }, pastActivityIds, onActivityClick,
+                            onLocationClick = onOpenActivityLocation,
+                            showCompletionControl = showCompletionCheckboxes,
+                            onCompletedChange = onCompletedChange,
+                            showLocationInSupportingInfo = showLocations,
+                            reserveHighlightSpace = showHighlight,
+                            highlightedActivityLabel = highlightedLabel,
+                            showCompletionMenuAction = true,
+                        )
                     }
                 }
             }
@@ -599,7 +703,51 @@ private fun TodayActivitiesCard(
 }
 
 @Composable
-private fun SummaryCard(
+internal fun FullItineraryAccess(onClick: () -> Unit) {
+    androidx.compose.material3.OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("trip-full-itinerary-access")) {
+        DomesticIcon(DomesticIcons.Calendar, null, Modifier.size(19.dp))
+        Text("Ver itinerario completo", Modifier.padding(start = 8.dp))
+    }
+}
+
+@Composable
+internal fun QuickAccessPanel(actions: List<String>, onAction: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().testTag("trip-quick-access-panel"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Accesos rápidos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        actions.chunked(2).forEach { rowActions ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowActions.forEach { action ->
+                    val (label, icon) = when (action) {
+                        "reservations" -> "Reservas" to DomesticIcons.Plans
+                        "accommodation" -> "Alojamiento" to DomesticIcons.Home
+                        "costs" -> "Costes" to DomesticIcons.Economy
+                        "preparation" -> "Preparación" to DomesticIcons.Tasks
+                        else -> "Equipaje" to DomesticIcons.Trips
+                    }
+                    Card(
+                        onClick = { onAction(action) },
+                        modifier = Modifier.weight(1f).heightIn(min = 70.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    ) {
+                        Row(
+                            Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DomesticIcon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(label, Modifier.padding(start = 7.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                if (rowActions.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SummaryCard(
     icon: DomesticIcons,
     title: String,
     onClick: () -> Unit,
@@ -657,6 +805,8 @@ internal fun TripInformationScreen(
     onBack: () -> Unit,
     onAddActivity: (ActivityEditorSeed) -> Unit = {},
     onOpenActivity: (TripActivityItem) -> Unit = {},
+    initialServiceId: String? = null,
+    onInitialServiceConsumed: () -> Unit = {},
 ) {
     val servicesFlow = remember(trip.id) { viewModel.services(trip.id) }
     val servicesObservation = remember(servicesFlow) { servicesFlow.observeWithLoading() }
@@ -666,6 +816,13 @@ internal fun TripInformationScreen(
     var editing by remember { mutableStateOf<TripServiceItem?>(null) }
     var viewing by remember { mutableStateOf<TripServiceItem?>(null) }
     var deleting by remember { mutableStateOf<TripServiceItem?>(null) }
+    LaunchedEffect(initialServiceId, services) {
+        val requestedId = initialServiceId ?: return@LaunchedEffect
+        services.firstOrNull { it.id == requestedId }?.let { service ->
+            viewing = service
+            onInitialServiceConsumed()
+        }
+    }
     if (editing != null) {
         val persistedService = editing?.takeIf { it.id.isNotBlank() }
         TripServiceEditor(trip, people, theme, persistedService, viewModel, modifier, onBack = { editing = null }, onSaved = { editing = null })
@@ -1417,10 +1574,12 @@ private fun DetailInfoBlock(icon: DomesticIcons, title: String, content: @Compos
     }
 }
 
-private fun activityDateTimeLabel(activity: TripActivityItem, activityDate: Long, today: Long): String {
+internal fun activityDateTimeLabel(activity: TripActivityItem, activityDate: Long, today: Long): String {
     val time = activity.startMinutes?.let { start ->
         val startText = "%02d:%02d".format(start / 60, start % 60)
-        activity.endMinutes?.let { end -> "$startText – %02d:%02d".format(end / 60, end % 60) } ?: startText
+        activity.endMinutes?.let { end ->
+            "$startText – %02d:%02d%s".format(end / 60, end % 60, if (activity.endsNextDay) " (+1 día)" else "")
+        } ?: startText
     } ?: "Sin hora"
     val date = if (activityDate == today) null else LocalDate.ofEpochDay(activityDate).format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", Locale("es", "ES"))).replaceFirstChar { it.titlecase(Locale("es", "ES")) }
     return listOfNotNull(time, date).joinToString(" · ")
@@ -1444,10 +1603,10 @@ private fun isActivityElapsed(activity: TripActivityItem, tripStart: Long?, now:
     } else {
         val end = activity.endMinutes ?: return startDate < now.toLocalDate().toEpochDay()
         val endAbsolute = startDate * 1440L + end
-        if (endAbsolute <= startDate * 1440L + startMinute) endAbsolute + 1440L else endAbsolute
+        if (activity.endsNextDay || endAbsolute <= startDate * 1440L + startMinute) endAbsolute + 1440L else endAbsolute
     }
     val nowAbsolute = now.toLocalDate().toEpochDay() * 1440L + now.hour * 60L + now.minute
     return endDateMinutes <= nowAbsolute
 }
 
-private fun todaySpanish(date: ZonedDateTime): String = date.toLocalDate().format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", Locale("es", "ES"))).replaceFirstChar { it.titlecase(Locale("es", "ES")) }
+internal fun todaySpanish(date: ZonedDateTime): String = date.toLocalDate().format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Locale("es", "ES"))).replaceFirstChar { it.titlecase(Locale("es", "ES")) }

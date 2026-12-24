@@ -1,7 +1,7 @@
 package com.majyd.casa.ui.trips
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,10 +30,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.ui.icons.DomesticIcon
@@ -51,6 +54,10 @@ internal fun TripActivityTimeline(
     onDeleteClick: ((TripActivityItem) -> Unit)? = null,
     showCompletionControl: Boolean = false,
     onCompletedChange: ((TripActivityItem, Boolean) -> Unit)? = null,
+    showLocationInSupportingInfo: Boolean = true,
+    reserveHighlightSpace: Boolean = false,
+    highlightedActivityLabel: String? = null,
+    showCompletionMenuAction: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (activities.isEmpty()) return
@@ -71,17 +78,13 @@ internal fun TripActivityTimeline(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Min)
-                    .background(
-                        color = if (isHighlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent,
-                        shape = MaterialTheme.shapes.small,
-                    )
                     .clickable(onClick = { onActivityClick(activity) })
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .width(36.dp)
+                        .width(if (reserveHighlightSpace) 54.dp else 36.dp)
                         .fillMaxHeight()
                         .drawBehind {
                             if (index > 0) {
@@ -105,15 +108,17 @@ internal fun TripActivityTimeline(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.size(30.dp),
+                        color = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .size(if (isHighlighted) 54.dp else 36.dp)
+                            .then(if (isHighlighted) Modifier.semantics { contentDescription = highlightedActivityLabel ?: "Actividad actual o próxima" } else Modifier),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             DomesticIcon(
                                 activityTypeIcon(activity.type),
                                 contentDescription = null,
-                                modifier = Modifier.size(21.dp),
-                                tint = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(if (isHighlighted) 32.dp else 21.dp),
+                                tint = if (isHighlighted) MaterialTheme.colorScheme.onPrimary else if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -140,7 +145,7 @@ internal fun TripActivityTimeline(
                     val supporting = listOfNotNull(
                         activityTypeLabel(activity.type),
                         activity.durationMinutes?.takeIf { it > 0 && (activity.durationIsManual || activity.endMinutes == null) }?.let { "$it min" },
-                        activity.location.takeIf(String::isNotBlank),
+                        activity.location.takeIf { showLocationInSupportingInfo && it.isNotBlank() },
                         activity.notes.takeIf(String::isNotBlank),
                     ).joinToString(" · ")
                     if (supporting.isNotBlank()) {
@@ -165,16 +170,22 @@ internal fun TripActivityTimeline(
                     Checkbox(
                         checked = activity.completed,
                         onCheckedChange = { onCompletedChange(activity, it) },
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(48.dp).testTag("trip-activity-completion-${activity.id}"),
                         colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
                     )
                 }
-                if (onEditClick != null || onDeleteClick != null) {
+                if (onEditClick != null || onDeleteClick != null || (showCompletionMenuAction && onCompletedChange != null)) {
                     Box {
                         IconButton(onClick = { actionsExpanded = true }) {
                             DomesticIcon(DomesticIcons.More, "Acciones de ${activity.title}")
                         }
                         DropdownMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false }) {
+                            onCompletedChange?.takeIf { showCompletionMenuAction }?.let { complete ->
+                                DropdownMenuItem(
+                                    text = { Text(if (activity.completed) "Marcar como pendiente" else "Marcar como realizada") },
+                                    onClick = { actionsExpanded = false; complete(activity, !activity.completed) },
+                                )
+                            }
                             onEditClick?.let { edit ->
                                 DropdownMenuItem(text = { Text("Editar") }, onClick = { actionsExpanded = false; edit(activity) })
                                 DropdownMenuItem(text = { Text("Cambiar día") }, onClick = { actionsExpanded = false; edit(activity) })

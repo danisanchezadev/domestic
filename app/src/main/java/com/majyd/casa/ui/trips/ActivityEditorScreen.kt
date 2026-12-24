@@ -506,7 +506,7 @@ internal fun ActivityDetailsScreen(
         ColorTheme.ULTRAMAR -> com.majyd.casa.R.drawable.travel_header_ultramar
     }
     val locale = Locale("es", "ES")
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().testTag("trip-activity-details")) {
         Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))) {
             if (activity.photoAttachmentId != null) LocalTripCoverImage(activity.photoAttachmentId, viewModel, 1f, 0f, 0f, Modifier.fillMaxSize())
             else Image(painterResource(headerImage), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)

@@ -12,6 +12,7 @@ class TripDashboardSettingsTest {
     @Test fun oldPreferencesKeepDefaultsAndNewPreferencesRoundTrip() {
         val old = json.decodeFromString<AppPreferences>("""{"homeName":"Casa"}""")
         assertEquals(TripDashboardSettings(), old.tripDashboard)
+        assertEquals(TripInProgressPresentationSettings(), old.tripInProgressPresentation)
 
         val configured = old.copy(
             tripDashboard = TripDashboardSettings(
@@ -20,6 +21,11 @@ class TripDashboardSettingsTest {
                 inProgressInfo = setOf("day", "timeline"),
                 completedLimit = 0,
                 completedInfo = setOf("participants"),
+            ),
+            tripInProgressPresentation = TripInProgressPresentationSettings(
+                showTemporalProgress = true,
+                showCompletionCheckboxes = false,
+                quickAccess = setOf("costs", "luggage"),
             ),
         )
         assertEquals(configured, json.decodeFromString<AppPreferences>(json.encodeToString(configured)))

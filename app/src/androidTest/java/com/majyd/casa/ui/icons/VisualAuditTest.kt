@@ -124,6 +124,10 @@ class VisualAuditTest {
         for (route in listOf("trips", "calendar", "calendar_settings", "recipe_book", "economy", "dishes")) {
             rule.runOnIdle { nav.navigate(route) }
             if (route == "trips") {
+                rule.waitUntil(10_000) {
+                    rule.onAllNodesWithContentDescription("Nuevo viaje", useUnmergedTree = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
                 rule.onNodeWithContentDescription("Nuevo viaje", useUnmergedTree = true).performClick()
             }
             for (dark in listOf(false, true)) for ((i, theme) in ColorTheme.entries.withIndex()) {

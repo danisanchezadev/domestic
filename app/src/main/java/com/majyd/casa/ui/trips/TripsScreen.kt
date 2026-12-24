@@ -188,6 +188,7 @@ fun TripsScreen(
     var itineraryDayToOpen by rememberSaveable { mutableStateOf<Int?>(null) }
     var itineraryNavigationRequestId by rememberSaveable { mutableStateOf(0) }
     var itineraryActivityToOpen by rememberSaveable { mutableStateOf<String?>(null) }
+    var informationServiceToOpen by rememberSaveable { mutableStateOf<String?>(null) }
     var activitySeed by remember { mutableStateOf<ActivityEditorSeed?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var showAllPlanning by rememberSaveable { mutableStateOf(false) }
@@ -287,7 +288,7 @@ fun TripsScreen(
     }
     Scaffold(
         topBar = {
-            current?.takeIf { section != "detail" && section != "luggage" && section != "itinerary" && !(section == "preparation" && preparationEditorOpen) }?.let { activeTrip ->
+            current?.takeIf { section != "detail" && section != "luggage" && section != "itinerary" && section != "activeSettings" && !(section == "preparation" && preparationEditorOpen) }?.let { activeTrip ->
             TopAppBar(
                 title = { Text(activeTrip.displayName()) },
                 navigationIcon = {
@@ -372,6 +373,8 @@ fun TripsScreen(
                 "information" -> TripInformationScreen(
                     current, household.people, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding),
                     onBack = { section = "detail" },
+                    initialServiceId = informationServiceToOpen,
+                    onInitialServiceConsumed = { informationServiceToOpen = null },
                     onAddActivity = { seed ->
                         activitySeed = seed
                         itineraryActivityToOpen = null
@@ -389,6 +392,12 @@ fun TripsScreen(
                         section = "itinerary"
                     },
                 )
+                "activeSettings" -> TripInProgressSettingsScreen(
+                    preferences = preferences,
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    onBack = { section = "detail" },
+                    onUpdate = viewModel::updateTripInProgressPresentation,
+                )
                 else -> TripDetailScreen(
                     trip = current,
                     colorTheme = preferences.colorTheme,
@@ -399,6 +408,7 @@ fun TripsScreen(
                     onEdit = { editingTripId = current.id; editingExpectedVersion = current.version; latestTripForEdit = null; conflictDraft = null; activeCoverDraftIds = emptyList(); creatingTrip = false; editFormRevision++ },
                     onDelete = { deleteCandidate = current },
                     onPreparation = { section = "preparation" },
+                    onLuggage = { section = "luggage" },
                     onPreparationItem = { item -> preparationItemToEdit = item.id; section = "preparation" },
                     onItinerary = { dayIndex ->
                         itineraryDayToOpen = itineraryDayIndexFor(current, dayIndex, todayEpochDay)
@@ -406,6 +416,19 @@ fun TripsScreen(
                         section = "itinerary"
                     },
                     onInformation = { section = "information" },
+                    presentation = preferences.tripInProgressPresentation,
+                    onPresentationSettings = { section = "activeSettings" },
+                    onOpenActivity = { activity ->
+                        activitySeed = null
+                        itineraryActivityToOpen = activity.id
+                        itineraryDayToOpen = itineraryDayIndexFor(current, activity.dayIndex, todayEpochDay)
+                        itineraryNavigationRequestId++
+                        section = "itinerary"
+                    },
+                    onInformationService = { serviceId ->
+                        informationServiceToOpen = serviceId
+                        section = "information"
+                    },
                 )
             } }
         }

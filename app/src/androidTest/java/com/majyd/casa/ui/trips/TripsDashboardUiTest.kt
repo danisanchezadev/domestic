@@ -8,6 +8,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -287,6 +288,7 @@ class TripsDashboardUiTest {
                 inProgressInfo = setOf("nextActivity"),
                 completedInfo = emptySet(),
             ),
+            tripInProgressPresentation = com.majyd.casa.data.model.TripInProgressPresentationSettings(showNextActivityCard = true),
         ))
         val futureActivity = TripActivityItem(
             id = "real-activity",
@@ -309,17 +311,20 @@ class TripsDashboardUiTest {
     }
 
     @Test
-    fun tappingHighlightedActivityCardOpensItsItineraryDay() {
+    fun tappingNextActivityCardOpensItsActivityDetails() {
         val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 0), ZoneId.systemDefault())
         val today = now.toLocalDate().toEpochDay()
         val active = trip("active-card-navigation", "Active trip", today - 1, today + 2)
-        val fixture = launch(listOf(active), initialTime = now)
+        val fixture = launch(listOf(active), AppPreferences(
+            tripInProgressPresentation = com.majyd.casa.data.model.TripInProgressPresentationSettings(showNextActivityCard = true),
+        ), initialTime = now)
         fixture.repository.activities(active.id).value = listOf(
             TripActivityItem("tomorrow-activity", active.id, 2, 11 * 60, "Visita de mañana", "CULTURAL_VISIT", "Museo", today + 1),
         )
         rule.waitForIdle()
         rule.onNodeWithText("Active trip").performClick()
-        rule.onNodeWithTag("trip-current-activity-card").performScrollTo().performClick()
+        rule.onNodeWithTag("trip-next-activity-card").performScrollTo().performClick()
+        rule.onNodeWithTag("trip-activity-details").assertIsDisplayed()
         rule.onNodeWithText("Visita de mañana").assertIsDisplayed()
     }
 
@@ -333,7 +338,10 @@ class TripsDashboardUiTest {
             TripActivityItem("today", active.id, 1, 11 * 60, "Actividad de hoy", "OTHER", "", today),
         )
         rule.onNodeWithText("Active trip").performClick()
-        rule.onNodeWithTag("trip-today-card").performScrollTo().performClick()
+        rule.onNodeWithTag("trip-today-card").performScrollTo().performTouchInput {
+            click(Offset(width / 2f, 8f))
+        }
+        rule.onNodeWithText("Itinerario").assertIsDisplayed()
         rule.onNodeWithText("Actividad de hoy").assertIsDisplayed()
         rule.onNodeWithText("Actividad de ayer").assertDoesNotExist()
     }
@@ -347,7 +355,10 @@ class TripsDashboardUiTest {
         fixture.repository.activities(active.id).value = listOf(existing)
 
         rule.onNodeWithText("Active trip").performClick()
-        rule.onNodeWithTag("trip-today-card").performScrollTo().performClick()
+        rule.onNodeWithTag("trip-today-card").performScrollTo().performTouchInput {
+            click(Offset(width / 2f, 8f))
+        }
+        rule.onNodeWithText("Itinerario").assertIsDisplayed()
         rule.onNodeWithTag("itinerary-add-activity").performScrollTo().performClick()
         rule.onNodeWithTag("trip-activity-editor").assertIsDisplayed()
         rule.onNodeWithTag("trip-activity-title").performTextInput("Actividad añadida")
@@ -396,7 +407,10 @@ class TripsDashboardUiTest {
         )
 
         rule.onNodeWithText("Active trip").performClick()
-        rule.onNodeWithTag("trip-today-card").performScrollTo().performClick()
+        rule.onNodeWithTag("trip-today-card").performScrollTo().performTouchInput {
+            click(Offset(width / 2f, 8f))
+        }
+        rule.onNodeWithText("Itinerario").assertIsDisplayed()
         rule.onNodeWithText("Actividad del día actual").assertIsDisplayed()
         rule.onNodeWithTag("itinerary-day-0").performClick()
         rule.onNodeWithText("Actividad del primer día").assertIsDisplayed()
@@ -484,6 +498,10 @@ class TripsDashboardUiTest {
                 inProgressInfo = setOf("day", "nextActivity"),
                 completedInfo = emptySet(),
             ),
+            tripInProgressPresentation = com.majyd.casa.data.model.TripInProgressPresentationSettings(
+                showCurrentActivityCard = true,
+                showNextActivityCard = true,
+            ),
         ), initialTime = now)
         val activityStart = now.hour * 60 + now.minute + 1
         fixture.repository.activities(active.id).value = listOf(
@@ -497,7 +515,8 @@ class TripsDashboardUiTest {
         rule.onNodeWithText("Actividad actual").assertIsDisplayed()
         fixture.time.value = now.plusMinutes(2)
         rule.waitForIdle()
-        rule.onNodeWithText("No quedan actividades próximas").assertIsDisplayed()
+        rule.onNodeWithTag("trip-current-activity-card").assertDoesNotExist()
+        rule.onNodeWithTag("trip-next-activity-card").assertDoesNotExist()
 
         fixture.time.value = now.plusDays(1)
         rule.waitForIdle()
@@ -761,7 +780,9 @@ class TripsDashboardUiTest {
         val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 15), ZoneId.systemDefault())
         val today = now.toLocalDate().toEpochDay()
         val active = trip("detail-active", "Reikiavik", today - 1, today + 2)
-        val fixture = launch(listOf(active), initialTime = now)
+        val fixture = launch(listOf(active), AppPreferences(
+            tripInProgressPresentation = com.majyd.casa.data.model.TripInProgressPresentationSettings(showCurrentActivityCard = true),
+        ), initialTime = now)
         val longTitle = "Recorrido guiado por el centro histórico y sus edificios principales"
         val longNotes = "La entrada está en la plaza norte; comprobar el acceso y llevar la reserva descargada."
         fixture.repository.activities(active.id).value = listOf(
@@ -784,8 +805,88 @@ class TripsDashboardUiTest {
         rule.onNodeWithText(longNotes, substring = true).assertExists()
         capture("via09-detail-active-timeline-long-description")
 
-        rule.onNodeWithTag("trip-day-$today").performClick()
+        rule.onNodeWithTag("trip-today-card").performTouchInput {
+            click(Offset(width / 2f, 8f))
+        }
+        rule.onNodeWithText("Itinerario").assertIsDisplayed()
         rule.onNodeWithTag("itinerary-day-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun inProgressPreferencesTakeEffectAndKeepNavigationAvailableWhenHidden() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.NOON, ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val active = trip("via14-settings", "Viaje activo", today, today + 1)
+        launch(listOf(active), initialTime = now)
+        rule.onNodeWithText("Viaje activo").performClick()
+        rule.onNodeWithTag("trip-current-activity-card").assertDoesNotExist()
+        rule.onNodeWithTag("trip-next-activity-card").assertDoesNotExist()
+
+        rule.onNodeWithContentDescription("Configuración de viajes en curso").performClick()
+        rule.onNodeWithText("Configuración").assertIsDisplayed()
+        rule.onNodeWithTag("trip-settings-Mostrar barra de progreso de días").performClick()
+        rule.onNodeWithTag("trip-settings-Mostrar días restantes").performClick()
+        rule.onNodeWithTag("trip-settings-Mostrar día actual del viaje").performClick()
+        listOf("Reservas", "Alojamiento", "Costes", "Preparación", "Equipaje").forEach { label ->
+            rule.onNodeWithTag("trip-settings-$label").performScrollTo().performClick()
+        }
+        rule.onNodeWithTag("trip-settings-Mostrar acceso al itinerario completo").performScrollTo().performClick()
+        rule.onNodeWithTag("trip-settings-Mostrar panel de accesos rápidos").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Volver").performClick()
+
+        rule.onNodeWithContentDescription("Progreso temporal del viaje: día 1 de 2").assertExists()
+        rule.onNodeWithText("Quedan 2 días de viaje").assertExists()
+        rule.onNodeWithText("Día 1 de 2").assertDoesNotExist()
+        rule.onNodeWithTag("trip-full-itinerary-access").assertDoesNotExist()
+        rule.onNodeWithTag("trip-quick-access-panel").assertDoesNotExist()
+
+        rule.onNodeWithContentDescription("Configuración de viajes en curso").performClick()
+        rule.onNodeWithTag("trip-settings-Mostrar panel de accesos rápidos").performClick()
+        rule.onNodeWithContentDescription("Volver").performClick()
+        rule.onNodeWithTag("trip-quick-access-panel").assertDoesNotExist()
+
+        rule.onNodeWithContentDescription("Opciones del viaje").performClick()
+        rule.onNodeWithText("Preparación").assertIsDisplayed()
+        rule.onNodeWithText("Equipaje").assertIsDisplayed()
+        rule.onNodeWithText("Itinerario").assertIsDisplayed()
+        rule.onNodeWithText("Información").assertIsDisplayed()
+        rule.onNodeWithText("Información").performClick()
+        rule.onNodeWithContentDescription("Volver a la ficha del viaje").performClick()
+
+        rule.onNodeWithContentDescription("Configuración de viajes en curso").performClick()
+        rule.onNodeWithText("Restablecer configuración").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Volver").performClick()
+        rule.onNodeWithContentDescription("Progreso temporal del viaje: día 1 de 2").assertDoesNotExist()
+        rule.onNodeWithText("Día 1 de 2").assertExists()
+        rule.onNodeWithTag("trip-full-itinerary-access").assertExists()
+    }
+
+    @Test
+    fun hiddenCompletionCheckboxCanStillMarkActivityAndUpdateCounterAndHighlight() {
+        val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 0), ZoneId.systemDefault())
+        val today = now.toLocalDate().toEpochDay()
+        val active = trip("via14-completion", "Viaje activo", today, today)
+        val fixture = launch(listOf(active), AppPreferences(
+            tripInProgressPresentation = com.majyd.casa.data.model.TripInProgressPresentationSettings(
+                showCompletionCheckboxes = false,
+                showActivityCompletionCount = true,
+            ),
+        ), initialTime = now)
+        fixture.repository.activities(active.id).value = listOf(
+            TripActivityItem("activity-now", active.id, 0, 9 * 60, "Actividad activa", "OTHER", "", today, 11 * 60, 120),
+            TripActivityItem("activity-next", active.id, 0, 12 * 60, "Actividad siguiente", "OTHER", "", today, 13 * 60, 60),
+        )
+        rule.onNodeWithText("Viaje activo").performClick()
+        rule.onNodeWithText("0 de 2 realizadas").assertIsDisplayed()
+        rule.onNodeWithTag("trip-activity-completion-activity-now").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Actividad actual").assertExists()
+        rule.onNodeWithContentDescription("Acciones de Actividad activa").performClick()
+        rule.onNodeWithText("Marcar como realizada").performClick()
+        rule.waitForIdle()
+
+        assertTrue(fixture.repository.activities(active.id).value.first { it.id == "activity-now" }.completed)
+        rule.onNodeWithText("1 de 2 realizadas").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Próxima actividad").assertExists()
     }
 
     @Test
@@ -821,14 +922,18 @@ class TripsDashboardUiTest {
         val now = ZonedDateTime.of(LocalDate.now(), LocalTime.of(10, 15), ZoneId.systemDefault())
         val today = now.toLocalDate().toEpochDay()
         val active = trip("detail-single-activity", "Lisboa", today, today)
-        val fixture = createFixture(listOf(active), initialTime = now)
+        val fixture = createFixture(
+            listOf(active),
+            AppPreferences(tripInProgressPresentation = com.majyd.casa.data.model.TripInProgressPresentationSettings(showNextActivityCard = true)),
+            initialTime = now,
+        )
         fixture.repository.activities(active.id).value = listOf(
             TripActivityItem("single-activity", active.id, 0, 12 * 60, "Comida familiar", "RESTAURANT", "Casa", today, 13 * 60, 60),
         )
         rule.setContent {
             CasaTheme(false, ColorTheme.GREEN) {
                 Surface {
-                    TripsScreen(AppPreferences(), onBack = {}, viewModel = fixture.viewModel, timeSource = fixture.time)
+                    TripsScreen(fixture.initialPreferences, onBack = {}, viewModel = fixture.viewModel, timeSource = fixture.time)
                 }
             }
         }
@@ -866,7 +971,11 @@ class TripsDashboardUiTest {
         val planned = trip("matrix-planned", "Dublín", today + 4, today + 6)
         val active = trip("matrix-active", "Reikiavik", today - 1, today + 2)
         val completed = trip("matrix-completed", "Lisboa", today - 8, today - 5)
-        val fixture = createFixture(listOf(planned, active, completed), initialTime = now)
+        val fixture = createFixture(
+            listOf(planned, active, completed),
+            AppPreferences(tripInProgressPresentation = com.majyd.casa.data.model.TripInProgressPresentationSettings(showCurrentActivityCard = true)),
+            initialTime = now,
+        )
         fixture.repository.activities(active.id).value = listOf(
             TripActivityItem("matrix-a1", active.id, 1, 8 * 60, "Desayuno", "RESTAURANT", "", today, 9 * 60, 60),
             TripActivityItem("matrix-a2", active.id, 1, 10 * 60, "Ruta cultural con descripción suficientemente larga para probar saltos de línea", "CULTURAL_VISIT", "Austurvöllur, Reikiavik", today, 11 * 60, 60, "Acceso por la entrada norte y reserva guardada en el teléfono."),

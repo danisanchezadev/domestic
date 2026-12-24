@@ -27,6 +27,7 @@ data class AppPreferences(
     val agendaCustomDays: Int = 30,
     val dashboardCards: List<DashboardCard> = defaultDashboardCards(),
     val tripDashboard: TripDashboardSettings = TripDashboardSettings(),
+    val tripInProgressPresentation: TripInProgressPresentationSettings = TripInProgressPresentationSettings(),
 ) {
     companion object {
         fun normalizeDashboardCards(cards: List<DashboardCard>): List<DashboardCard> {

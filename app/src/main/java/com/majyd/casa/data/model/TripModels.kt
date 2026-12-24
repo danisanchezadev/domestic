@@ -244,6 +244,54 @@ data class TripDashboardSettings(
     }
 }
 
+@Serializable
+data class TripInProgressPresentationSettings(
+    val showCurrentDay: Boolean = true,
+    val showTemporalProgress: Boolean = false,
+    val showDaysRemaining: Boolean = false,
+    val showCurrentActivityCard: Boolean = false,
+    val showNextActivityCard: Boolean = false,
+    val highlightCurrentOrNext: Boolean = true,
+    val showCompletionCheckboxes: Boolean = true,
+    val showActivityCompletionCount: Boolean = false,
+    val showTimelineLocations: Boolean = true,
+    val showFullItineraryAccess: Boolean = true,
+    val showQuickAccessPanel: Boolean = true,
+    val quickAccess: Set<String> = DEFAULT_QUICK_ACCESS,
+) {
+    fun normalized() = copy(quickAccess = quickAccess intersect DEFAULT_QUICK_ACCESS)
+
+    fun withQuickAccess(key: String, enabled: Boolean): TripInProgressPresentationSettings {
+        if (key !in DEFAULT_QUICK_ACCESS) return this
+        return copy(quickAccess = if (enabled) quickAccess + key else quickAccess - key)
+    }
+
+    fun toggled(option: String): TripInProgressPresentationSettings {
+        if (option.startsWith("quick:")) {
+            val key = option.substringAfter("quick:")
+            return withQuickAccess(key, key !in quickAccess)
+        }
+        return when (option) {
+        "showCurrentDay" -> copy(showCurrentDay = !showCurrentDay)
+        "showTemporalProgress" -> copy(showTemporalProgress = !showTemporalProgress)
+        "showDaysRemaining" -> copy(showDaysRemaining = !showDaysRemaining)
+        "showCurrentActivityCard" -> copy(showCurrentActivityCard = !showCurrentActivityCard)
+        "showNextActivityCard" -> copy(showNextActivityCard = !showNextActivityCard)
+        "highlightCurrentOrNext" -> copy(highlightCurrentOrNext = !highlightCurrentOrNext)
+        "showCompletionCheckboxes" -> copy(showCompletionCheckboxes = !showCompletionCheckboxes)
+        "showActivityCompletionCount" -> copy(showActivityCompletionCount = !showActivityCompletionCount)
+        "showTimelineLocations" -> copy(showTimelineLocations = !showTimelineLocations)
+        "showFullItineraryAccess" -> copy(showFullItineraryAccess = !showFullItineraryAccess)
+        "showQuickAccessPanel" -> copy(showQuickAccessPanel = !showQuickAccessPanel)
+            else -> this
+        }
+    }
+
+    companion object {
+        val DEFAULT_QUICK_ACCESS = setOf("reservations", "accommodation", "costs", "preparation", "luggage")
+    }
+}
+
 data class TripPreparationProgress(
     val completedTasks: Int,
     val totalTasks: Int,
@@ -265,6 +313,12 @@ data class TripActivityHighlight(
 
 data class TripActivityDashboardState(
     val highlight: TripActivityHighlight?,
+    val hasValidActivities: Boolean,
+)
+
+data class TripActivityDashboardSelection(
+    val current: TripActivityHighlight?,
+    val next: TripActivityHighlight?,
     val hasValidActivities: Boolean,
 )
 
@@ -374,53 +428,117 @@ object TripActivityDashboardRules {
         todayEpochDay: Long,
         minuteOfDay: Int,
     ): TripActivityDashboardState {
-        val startDate = trip.startDate
-        val endDate = trip.endDate
-        if (startDate == null || endDate == null || endDate < startDate || todayEpochDay !in startDate..endDate) {
-            return TripActivityDashboardState(null, false)
+        val selection = select(trip, activities, todayEpochDay, minuteOfDay)
+        return TripActivityDashboardState(
+            selection.current ?: selection.next,
+            selection.hasValidActivities,
+        )
+    }
+
+    fun select(
+        trip: TripItem,
+        activities: List<TripActivityItem>,
+        todayEpochDay: Long,
+        minuteOfDay: Int,
+    ): TripActivityDashboardSelection {
+        val (entries, now) = entriesFor(trip, activities, todayEpochDay, minuteOfDay)
+            ?: return TripActivityDashboardSelection(null, null, false)
+        val current = currentEntry(entries, now)?.let { TripActivityHighlight(it.activity, it.dateEpochDay, TripActivityPhase.CURRENT) }
+        val next = nextEntry(entries, now)?.let { TripActivityHighlight(it.activity, it.dateEpochDay, TripActivityPhase.NEXT) }
+        return TripActivityDashboardSelection(current, next, entries.isNotEmpty())
+    }
+
+    fun currentActivity(
+        trip: TripItem,
+        activities: List<TripActivityItem>,
+        todayEpochDay: Long,
+        minuteOfDay: Int,
+    ): TripActivityHighlight? = select(trip, activities, todayEpochDay, minuteOfDay).current
+
+    fun nextActivity(
+        trip: TripItem,
+        activities: List<TripActivityItem>,
+        todayEpochDay: Long,
+        minuteOfDay: Int,
+    ): TripActivityHighlight? = select(trip, activities, todayEpochDay, minuteOfDay).next
+
+    private fun currentEntry(entries: List<DashboardActivityEntry>, now: Long): DashboardActivityEntry? {
+        var selected: DashboardActivityEntry? = null
+        for (entry in entries) {
+            if (entry.activity.completed) continue
+            val begins = entry.startAbsoluteMinutes
+            val duration = entry.durationMinutes
+            if (begins == null || duration == null) continue
+            if (now < begins || now >= begins + duration) continue
+            val previous = selected
+            if (previous == null) {
+                selected = entry
+            } else {
+                val previousStart = previous.startAbsoluteMinutes
+                if (previousStart == null || begins < previousStart ||
+                    (begins == previousStart && entry.activity.id < previous.activity.id)
+                ) selected = entry
+            }
         }
+        return selected
+    }
+
+    private fun nextEntry(entries: List<DashboardActivityEntry>, now: Long): DashboardActivityEntry? {
+        var selected: DashboardActivityEntry? = null
+        for (entry in entries) {
+            if (entry.activity.completed) continue
+            val begins = entry.startAbsoluteMinutes
+            if (begins == null) continue
+            if (begins < now) continue
+            val duration = entry.durationMinutes
+            if (duration != null && now >= begins && now < begins + duration) continue
+            val previous = selected
+            if (previous == null || entry.dateEpochDay < previous.dateEpochDay ||
+                (entry.dateEpochDay == previous.dateEpochDay &&
+                    (entry.startMinute.orMax() < previous.startMinute.orMax() ||
+                        (entry.startMinute.orMax() == previous.startMinute.orMax() && entry.activity.id < previous.activity.id)))
+            ) {
+                selected = entry
+            }
+        }
+        return selected
+    }
+
+    private fun Int?.orMax(): Int = this ?: Int.MAX_VALUE
+
+    private fun entriesFor(
+        trip: TripItem,
+        activities: List<TripActivityItem>,
+        todayEpochDay: Long,
+        minuteOfDay: Int,
+    ): Pair<List<DashboardActivityEntry>, Long>? {
+        val startDate = trip.startDate ?: return null
+        val endDate = trip.endDate ?: return null
+        if (endDate < startDate || todayEpochDay !in startDate..endDate) return null
         val now = (todayEpochDay - startDate) * MINUTES_PER_DAY + minuteOfDay.coerceIn(0, MINUTES_PER_DAY - 1)
-        val entries = activities.mapNotNull { activity ->
+        val entries = ArrayList<DashboardActivityEntry>(activities.size)
+        for (activity in activities) {
             val date = activity.dateEpochDay ?: startDate + activity.dayIndex
-            if (date !in startDate..endDate) return@mapNotNull null
-            val startMinute = activity.startMinutes?.takeIf { it in 0 until MINUTES_PER_DAY }
-            val startAbsolute = startMinute?.let { (date - startDate) * MINUTES_PER_DAY + it }
-            val duration = activity.durationMinutes?.takeIf { it > 0 }
-                ?: startMinute?.let { start -> activity.endMinutes?.takeIf { it in 0 until MINUTES_PER_DAY }?.let { end ->
-                    when {
-                        end > start -> end - start
-                        end < start -> MINUTES_PER_DAY - start + end
+            if (date < startDate || date > endDate) continue
+            val rawStartMinute = activity.startMinutes
+            val startMinute = if (rawStartMinute != null && rawStartMinute >= 0 && rawStartMinute < MINUTES_PER_DAY) rawStartMinute else null
+            var duration: Int? = activity.durationMinutes
+            if (duration != null && duration <= 0) duration = null
+            if (duration == null && startMinute != null) {
+                val endMinute = activity.endMinutes
+                if (endMinute != null && endMinute >= 0 && endMinute < MINUTES_PER_DAY) {
+                    duration = when {
+                        activity.endsNextDay -> MINUTES_PER_DAY - startMinute + endMinute
+                        endMinute > startMinute -> endMinute - startMinute
+                        endMinute < startMinute -> MINUTES_PER_DAY - startMinute + endMinute
                         else -> null
                     }
-                } }
-            DashboardActivityEntry(activity, date, startMinute, startAbsolute, duration)
-        }
-        val current = entries.asSequence()
-            .filter { entry ->
-                val begins = entry.startAbsoluteMinutes ?: return@filter false
-                val duration = entry.durationMinutes ?: return@filter false
-                now >= begins && now < begins + duration
+                }
             }
-            .sortedWith(compareBy<DashboardActivityEntry> { it.startAbsoluteMinutes }.thenBy { it.activity.id })
-            .firstOrNull()
-        if (current != null) {
-            return TripActivityDashboardState(
-                TripActivityHighlight(current.activity, current.dateEpochDay, TripActivityPhase.CURRENT),
-                entries.isNotEmpty(),
-            )
+            val startAbsolute = if (startMinute == null) null else (date - startDate) * MINUTES_PER_DAY + startMinute
+            entries.add(DashboardActivityEntry(activity, date, startMinute, startAbsolute, duration))
         }
-        val next = entries.asSequence()
-            .filter { entry -> entry.startAbsoluteMinutes?.let { it >= now } ?: (entry.dateEpochDay >= todayEpochDay) }
-            .sortedWith(
-                compareBy<DashboardActivityEntry> { it.dateEpochDay }
-                    .thenBy { it.startMinute ?: Int.MAX_VALUE }
-                    .thenBy { it.activity.id },
-            )
-            .firstOrNull()
-        return TripActivityDashboardState(
-            next?.let { TripActivityHighlight(it.activity, it.dateEpochDay, TripActivityPhase.NEXT) },
-            entries.isNotEmpty(),
-        )
+        return entries to now
     }
 
     private data class DashboardActivityEntry(

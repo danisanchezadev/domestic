@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.majyd.casa.data.model.HouseholdState
 import com.majyd.casa.data.model.TripActivityItem
+import com.majyd.casa.data.model.TripInProgressPresentationSettings
 import com.majyd.casa.data.model.TripActivityRules
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripLuggageItem
@@ -133,6 +134,21 @@ class TripsViewModel @Inject constructor(
             throw cancelled
         } catch (error: Exception) {
             _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudieron guardar los ajustes de viajes."
+        }
+    }
+
+    fun updateTripInProgressPresentation(option: String) = viewModelScope.launch {
+        try {
+            settingsRepository.update { current ->
+                val presentation = if (option == "reset") TripInProgressPresentationSettings()
+                    else current.tripInProgressPresentation.toggled(option)
+                current.copy(tripInProgressPresentation = presentation.normalized())
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _operationError.value = error.message?.takeIf { it.isNotBlank() }
+                ?: "No se pudieron guardar los ajustes de presentación del viaje."
         }
     }
 
