@@ -144,6 +144,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zxing.core)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.maplibre.android)
+    implementation(libs.okhttp)
 
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)

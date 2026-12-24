@@ -65,7 +65,10 @@ interface TripRepository {
     ): TripLuggageSaveResult
     suspend fun setLuggagePrepared(id: String, prepared: Boolean)
     suspend fun deleteLuggage(id: String)
-    suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long? = null, endMinutes: Int? = null, durationMinutes: Int? = null, notes: String = "", expectedVersion: Long? = null, endsNextDay: Boolean? = null, durationIsManual: Boolean? = null): TripActivitySaveResult
+    suspend fun importActivityPhoto(bytes: ByteArray): String = error("El repositorio no admite fotografías de actividades.")
+    suspend fun importActivityPhotoDraft(id: String): String = error("El repositorio no admite borradores de fotografías de actividades.")
+    suspend fun discardActivityPhoto(id: String) = Unit
+    suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long? = null, endMinutes: Int? = null, durationMinutes: Int? = null, notes: String = "", expectedVersion: Long? = null, endsNextDay: Boolean? = null, durationIsManual: Boolean? = null, photoAttachmentId: String? = null, photoAttachmentSpecified: Boolean = false, locationLatitude: Double? = null, locationLongitude: Double? = null): TripActivitySaveResult
     suspend fun deleteActivity(id: String, expectedVersion: Long? = null): Boolean
     suspend fun setActivityCompleted(id: String, completed: Boolean): Boolean
     suspend fun saveService(existing: TripServiceItem?, draft: TripServiceItem): TripServiceSaveResult

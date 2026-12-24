@@ -25,6 +25,7 @@ import com.majyd.casa.data.model.AppPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -85,6 +86,12 @@ class TripsViewModel @Inject constructor(
     suspend fun verifyLocalAttachment(id: String): Boolean = repository.verifyLocalAttachment(id)
     suspend fun persistTripCoverDraft(bytes: ByteArray): String = repository.persistTripCoverDraft(bytes)
     fun localTripCoverDraftUri(id: String): Uri? = repository.localTripCoverDraftUri(id)
+    fun localActivityPhotoUri(id: String): Uri? = repository.localAttachmentUri(id)
+    suspend fun importActivityPhoto(bytes: ByteArray): String = repository.importActivityPhoto(bytes)
+    suspend fun importActivityPhotoDraft(id: String): String = repository.importActivityPhotoDraft(id)
+    fun discardActivityPhoto(id: String) {
+        viewModelScope.launch { runCatching { repository.discardActivityPhoto(id) } }
+    }
     fun retainTripCoverDraft(id: String) = repository.retainTripCoverDraft(id)
     suspend fun discardTripCoverDraftNow(id: String) = repository.discardTripCoverDraft(id)
     fun discardTripCoverDraft(id: String) {
@@ -217,17 +224,24 @@ class TripsViewModel @Inject constructor(
         val start = time.toMinutesOrNull()
         val end = endTime.toMinutesOrNull()
         val duration = if (durationIsManual) durationMinutes else TripActivityRules.calculatedDuration(start, end, endsNextDay)
-        if (repository.saveActivity(item.id, item.tripId, dayIndex, start, title, type, location, dateEpochDay, end, duration, notes, item.version, endsNextDay, durationIsManual) != TripActivitySaveResult.SAVED) fail("La actividad no se guardó porque cambió o sus datos no son válidos.")
+        if (repository.saveActivity(item.id, item.tripId, dayIndex, start, title, type, location, dateEpochDay, end, duration, notes, item.version, endsNextDay, durationIsManual, item.photoAttachmentId, true, item.locationLatitude, item.locationLongitude) != TripActivitySaveResult.SAVED) fail("La actividad no se guardó porque cambió o sus datos no son válidos.")
     }
-    fun saveActivity(existing: TripActivityItem?, tripId: String, dayIndex: Int, dateEpochDay: Long, time: String, endTime: String, title: String, type: String, location: String, notes: String, durationMinutes: Int?, endsNextDay: Boolean, durationIsManual: Boolean, onSaved: () -> Unit, onStale: () -> Unit) = viewModelScope.launch {
+    fun saveActivity(existing: TripActivityItem?, tripId: String, dayIndex: Int, dateEpochDay: Long, time: String, endTime: String, title: String, type: String, location: String, notes: String, durationMinutes: Int?, endsNextDay: Boolean, durationIsManual: Boolean, photoAttachmentId: String?, locationLatitude: Double?, locationLongitude: Double?, photoDraftId: String? = null, onSaved: () -> Unit, onStale: () -> Unit) = viewModelScope.launch {
         if (!saveActivityMutex.tryLock()) return@launch
         _savingActivity.value = true
+        var importedPhotoId: String? = null
+        var committed = false
         try {
             val start = time.toMinutesOrNull()
             val end = endTime.toMinutesOrNull()
             val duration = if (durationIsManual) durationMinutes else TripActivityRules.calculatedDuration(start, end, endsNextDay)
-            when (repository.saveActivity(existing?.id, tripId, dayIndex, start, title, type, location, dateEpochDay, end, duration, notes, existing?.version, endsNextDay, durationIsManual)) {
-                TripActivitySaveResult.SAVED -> onSaved()
+            val resolvedPhotoId = photoDraftId?.let { repository.importActivityPhotoDraft(it).also { id -> importedPhotoId = id } } ?: photoAttachmentId
+            when (repository.saveActivity(existing?.id, tripId, dayIndex, start, title, type, location, dateEpochDay, end, duration, notes, existing?.version, endsNextDay, durationIsManual, resolvedPhotoId, true, locationLatitude, locationLongitude)) {
+                TripActivitySaveResult.SAVED -> {
+                    committed = true
+                    photoDraftId?.let { id -> withContext(NonCancellable) { runCatching { repository.discardTripCoverDraft(id) } } }
+                    onSaved()
+                }
                 TripActivitySaveResult.STALE -> { onStale(); fail("La actividad cambió o se eliminó en otro dispositivo. Tus datos siguen en pantalla; vuelve a cargarla antes de guardar.") }
                 TripActivitySaveResult.INVALID -> fail("Revisa el nombre, fecha, horarios y duración de la actividad.")
             }
@@ -238,6 +252,7 @@ class TripsViewModel @Inject constructor(
         } catch (error: Exception) {
             _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudo guardar la actividad."
         } finally {
+            if (!committed) importedPhotoId?.let { id -> withContext(NonCancellable) { runCatching { repository.discardActivityPhoto(id) } } }
             _savingActivity.value = false
             saveActivityMutex.unlock()
         }

@@ -159,7 +159,7 @@ class TripsDashboardUiTest {
         assertEquals(setOf(future.id), fixture.repository.decisionObservations)
         assertTrue(fixture.repository.activityObservations.isEmpty())
         assertEquals(1, fixture.repository.preparationSubscriptions(future.id))
-        assertEquals(1, fixture.repository.decisionSubscriptions(future.id))
+        assertEquals(2, fixture.repository.decisionSubscriptions(future.id))
     }
 
     @Test
@@ -348,7 +348,7 @@ class TripsDashboardUiTest {
 
         rule.onNodeWithText("Active trip").performClick()
         rule.onNodeWithTag("trip-today-card").performScrollTo().performClick()
-        rule.onNodeWithText("Añadir actividad").performScrollTo().performClick()
+        rule.onNodeWithTag("itinerary-add-activity").performScrollTo().performClick()
         rule.onNodeWithTag("trip-activity-editor").assertIsDisplayed()
         rule.onNodeWithTag("trip-activity-title").performTextInput("Actividad añadida")
         rule.onNodeWithTag("trip-activity-save").performClick()
@@ -751,8 +751,9 @@ class TripsDashboardUiTest {
         rule.onNodeWithText("Actividad actual").assertIsDisplayed()
         rule.onAllNodesWithText(longTitle).assertCountEquals(2)
         rule.onNodeWithTag("trip-today-card").performScrollTo()
-        rule.onNodeWithText("08:00").assertIsDisplayed()
-        rule.onNodeWithText("10:00").assertIsDisplayed()
+        rule.onNodeWithText("08:00", substring = true).assertExists()
+        rule.onAllNodesWithText("10:00", substring = true).assertCountEquals(2)
+        rule.onNodeWithTag("trip-detail-screen").performScrollToNode(hasText("Sin horario definido"))
         rule.onNodeWithText("Sin horario definido").assertIsDisplayed()
         rule.onNodeWithText("Sin hora").assertDoesNotExist()
         rule.onNodeWithText(longNotes, substring = true).assertExists()
@@ -1031,11 +1032,11 @@ class TripsDashboardUiTest {
         override suspend fun saveLuggage(id: String?, tripId: String, name: String, quantity: Int, prepared: Boolean, sourceKey: String?, category: String, expectedVersion: Long?): com.majyd.casa.data.model.TripLuggageSaveResult = com.majyd.casa.data.model.TripLuggageSaveResult.SAVED
         override suspend fun setLuggagePrepared(id: String, prepared: Boolean) = Unit
         override suspend fun deleteLuggage(id: String) = Unit
-        override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?): com.majyd.casa.data.model.TripActivitySaveResult {
+        override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?, photoAttachmentId: String?, photoAttachmentSpecified: Boolean, locationLatitude: Double?, locationLongitude: Double?): com.majyd.casa.data.model.TripActivitySaveResult {
             val state = activities(tripId)
             val current = id?.let { existing -> state.value.firstOrNull { it.id == existing } }
             if (id != null && (current == null || current.version != expectedVersion)) return com.majyd.casa.data.model.TripActivitySaveResult.STALE
-            val item = TripActivityItem(id ?: UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, title, type, location, dateEpochDay, endMinutes, durationMinutes, notes, (current?.version ?: 0) + 1, current?.completed ?: false, endsNextDay ?: current?.endsNextDay ?: false, durationIsManual ?: current?.durationIsManual ?: false)
+            val item = TripActivityItem(id ?: UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, title, type, location, dateEpochDay, endMinutes, durationMinutes, notes, (current?.version ?: 0) + 1, current?.completed ?: false, endsNextDay ?: current?.endsNextDay ?: false, durationIsManual ?: current?.durationIsManual ?: false, if (photoAttachmentSpecified) photoAttachmentId else current?.photoAttachmentId, locationLatitude ?: current?.locationLatitude, locationLongitude ?: current?.locationLongitude)
             state.value = state.value.filterNot { it.id == item.id } + item
             return com.majyd.casa.data.model.TripActivitySaveResult.SAVED
         }

@@ -71,6 +71,9 @@ data class TripActivityItem(
     val completed: Boolean = false,
     val endsNextDay: Boolean = false,
     val durationIsManual: Boolean = false,
+    val photoAttachmentId: String? = null,
+    val locationLatitude: Double? = null,
+    val locationLongitude: Double? = null,
 )
 enum class TripActivitySaveResult { SAVED, INVALID, STALE }
 

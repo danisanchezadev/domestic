@@ -573,13 +573,20 @@ private fun TodayActivitiesCard(
                     Text("No hay actividades planificadas para hoy.", style = MaterialTheme.typography.bodyMedium)
                     TextButton(onClick = onOpenItinerary) { Text("Abrir itinerario") }
                 } else {
-                    TripActivityTimeline(todayItems, highlightedId, pastActivityIds, onActivityClick, onLocationClick = { activity ->
+                    val timed = todayItems.filter { it.startMinutes != null }
+                    val untimed = todayItems.filter { it.startMinutes == null }
+                    val onOpenActivityLocation: (TripActivityItem) -> Unit = { activity ->
                         try {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(activity.location)}")))
                         } catch (_: ActivityNotFoundException) {
                             Toast.makeText(context, "No hay una aplicación de mapas instalada", Toast.LENGTH_SHORT).show()
                         }
-                    })
+                    }
+                    if (timed.isNotEmpty()) TripActivityTimeline(timed, highlightedId, pastActivityIds, onActivityClick, onLocationClick = onOpenActivityLocation)
+                    if (untimed.isNotEmpty()) {
+                        Text("Sin horario definido", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        TripActivityTimeline(untimed, highlightedId, pastActivityIds, onActivityClick, onLocationClick = onOpenActivityLocation)
+                    }
                 }
             }
         }

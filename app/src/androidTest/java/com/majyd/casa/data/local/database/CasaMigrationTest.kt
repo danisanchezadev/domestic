@@ -409,6 +409,34 @@ class CasaMigrationTest {
         }
     }
 
+    @Test
+    fun migrateFromRoom54AddsActivityPhotoAndCoordinatesWithoutChangingExistingData() {
+        val name = "casa-migration-room54-activity-media-test"
+        helper.createDatabase(name, 53).apply {
+            execSQL("INSERT INTO trip_activities (id, tripId, dayIndex, startMinutes, title, type, location, notes, deleted, createdAt, updatedAt, version, updatedByDevice, dateEpochDay, endMinutes, durationMinutes) VALUES ('activity-54', 'trip-54', 0, 540, 'Museo', 'CULTURAL_VISIT', 'Centro', 'Entrada comprada', 0, 10, 11, 2, 'device-54', 21000, 660, 120)")
+            close()
+        }
+
+        helper.runMigrationsAndValidate(name, 54, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT title, location, notes FROM trip_activities WHERE id = 'activity-54'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Museo", cursor.getString(0))
+                assertEquals("Centro", cursor.getString(1))
+                assertEquals("Entrada comprada", cursor.getString(2))
+            }
+        }
+        helper.runMigrationsAndValidate(name, 55, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT title, location, photoAttachmentId, locationLatitude, locationLongitude FROM trip_activities WHERE id = 'activity-54'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Museo", cursor.getString(0))
+                assertEquals("Centro", cursor.getString(1))
+                assertTrue(cursor.isNull(2))
+                assertTrue(cursor.isNull(3))
+                assertTrue(cursor.isNull(4))
+            }
+        }
+    }
+
     companion object {
         private const val DB_NAME = "casa-migration-test"
         private const val ROOM2_DB_NAME = "casa-migration-room2-test"

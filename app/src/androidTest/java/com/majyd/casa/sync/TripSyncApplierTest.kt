@@ -92,6 +92,27 @@ class TripSyncApplierTest {
     }
 
     @Test
+    fun activityCoordinatesSyncAndLegacyUpdatesPreserveCoordinates() = runTest {
+        val located = activityPayload(1, "Museo").copy(
+            location = "Museo central",
+            activityLocationLatitude = 40.4168,
+            activityLocationLongitude = -3.7038,
+            activityLocationCoordinatesSpecified = true,
+        )
+        assertTrue(applier.apply(operation("activity-location", "trip_activity", located, 1)))
+        assertEquals(40.4168, database.tripDao().getActivity("activity-1")?.locationLatitude!!, 0.000001)
+        assertEquals(-3.7038, database.tripDao().getActivity("activity-1")?.locationLongitude!!, 0.000001)
+
+        assertTrue(applier.apply(operation("activity-legacy-location", "trip_activity", activityPayload(2, "Museo editado"), 2)))
+        assertEquals(40.4168, database.tripDao().getActivity("activity-1")?.locationLatitude!!, 0.000001)
+
+        val cleared = activityPayload(3, "Museo editado").copy(activityLocationCoordinatesSpecified = true)
+        assertTrue(applier.apply(operation("activity-location-cleared", "trip_activity", cleared, 3)))
+        assertNull(database.tripDao().getActivity("activity-1")?.locationLatitude)
+        assertNull(database.tripDao().getActivity("activity-1")?.locationLongitude)
+    }
+
+    @Test
     fun serviceSyncPersistsTypedFieldsAndRejectsCrossHouseholdReferences() = runTest {
         val service = TripSyncPayload(
             kind = "service", id = "service-1", householdId = HOUSEHOLD, tripId = "trip-1", title = "Hotel Centro",

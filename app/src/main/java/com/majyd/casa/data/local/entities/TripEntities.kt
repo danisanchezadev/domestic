@@ -84,6 +84,9 @@ data class TripActivityEntity(
     @ColumnInfo(defaultValue = "0") val completed: Boolean = false,
     @ColumnInfo(defaultValue = "0") val endsNextDay: Boolean = false,
     @ColumnInfo(defaultValue = "0") val durationIsManual: Boolean = false,
+    val photoAttachmentId: String? = null,
+    val locationLatitude: Double? = null,
+    val locationLongitude: Double? = null,
 )
 
 @Entity(tableName = "trip_services", indices = [Index("tripId"), Index("deleted")])

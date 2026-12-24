@@ -67,7 +67,7 @@ class RoomTripRepository @Inject constructor(
     }
     override fun observePreparation(tripId: String): Flow<List<TripPreparationItem>> = dao.observePreparation(tripId).map { list -> list.map { it.toModel() } }
     override fun observeLuggage(tripId: String): Flow<List<TripLuggageItem>> = dao.observeLuggage(tripId).map { list -> list.map { TripLuggageItem(it.id, it.tripId, it.name, it.quantity, it.prepared, it.sourceKey, it.category, it.version) } }
-    override fun observeActivities(tripId: String): Flow<List<TripActivityItem>> = dao.observeActivities(tripId).map { list -> list.map { TripActivityItem(it.id, it.tripId, it.dayIndex, it.startMinutes, it.title, it.type, it.location, it.dateEpochDay, it.endMinutes, it.durationMinutes, it.notes, it.version, it.completed, it.endsNextDay, it.durationIsManual) } }
+    override fun observeActivities(tripId: String): Flow<List<TripActivityItem>> = dao.observeActivities(tripId).onEach { retryPendingAttachmentCleanup() }.map { list -> list.map { it.toActivityItem() } }
     override fun observeCatalogDecisions(tripId: String): Flow<List<TripCatalogDecisionItem>> = dao.observeCatalogDecisions(tripId).map { list -> list.map { TripCatalogDecisionItem(it.tripId, it.catalogId, it.state, it.version) } }
     override fun observeServices(tripId: String): Flow<List<TripServiceItem>> = dao.observeServices(tripId).onEach { retryPendingAttachmentCleanup() }.map { rows ->
         rows.map { row -> row.service.toServiceItem().copy(documentCount = row.activeDocumentCount) }
@@ -180,6 +180,32 @@ class RoomTripRepository @Inject constructor(
             runCatching { attachmentStore.delete(stored.localPath) }
             throw error
         }
+    }
+
+    override suspend fun importActivityPhoto(bytes: ByteArray): String {
+        val stored = attachmentStore.importImageBytes(bytes, "Foto de actividad.jpg")
+        try {
+            val device = deviceManager.ensureDevice()
+            database.withTransaction {
+                dao.upsertAttachment(TripAttachmentEntity(stored.id, device.householdId, stored.displayName, stored.mimeType, stored.byteSize, stored.sha256, stored.localPath, System.currentTimeMillis(), false, false))
+            }
+            return stored.id
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            runCatching { attachmentStore.delete(stored.localPath) }
+            throw cancelled
+        } catch (error: Exception) {
+            runCatching { attachmentStore.delete(stored.localPath) }
+            throw error
+        }
+    }
+
+    override suspend fun importActivityPhotoDraft(id: String): String = importActivityPhoto(attachmentStore.readCoverDraft(id))
+
+    override suspend fun discardActivityPhoto(id: String) {
+        database.withTransaction {
+            if (dao.countActiveAttachmentReferences(id) == 0) dao.markAttachmentCleanupPending(id)
+        }
+        retryAttachmentCleanup(id)
     }
 
     override suspend fun persistTripCoverDraft(bytes: ByteArray): String = attachmentStore.writeCoverDraft(bytes)
@@ -526,9 +552,9 @@ class RoomTripRepository @Inject constructor(
         enqueueLuggage(updated, "DELETE")
         reconcilePackingPreparation(current.tripId, device.deviceId)
     }
-    override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?): TripActivitySaveResult = database.withTransaction {
+    override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?, photoAttachmentId: String?, photoAttachmentSpecified: Boolean, locationLatitude: Double?, locationLongitude: Double?): TripActivitySaveResult = database.withTransaction {
         val cleanTitle = title.trim()
-        if (cleanTitle.isBlank() || dayIndex < 0 || (startMinutes != null && startMinutes !in 0..1439) || (endMinutes != null && endMinutes !in 0..1439) || (durationMinutes != null && durationMinutes !in 1..10080) || !TripDateRules.isValidEpochDay(dateEpochDay)) return@withTransaction TripActivitySaveResult.INVALID
+        if (cleanTitle.isBlank() || dayIndex < 0 || (startMinutes != null && startMinutes !in 0..1439) || (endMinutes != null && endMinutes !in 0..1439) || (durationMinutes != null && durationMinutes !in 1..10080) || !TripDateRules.isValidEpochDay(dateEpochDay) || (locationLatitude == null) != (locationLongitude == null) || locationLatitude?.let { !it.isFinite() || it !in -90.0..90.0 } == true || locationLongitude?.let { !it.isFinite() || it !in -180.0..180.0 } == true) return@withTransaction TripActivitySaveResult.INVALID
         val device = deviceManager.ensureDevice()
         val trip = dao.getActiveTripForHousehold(tripId, device.householdId) ?: return@withTransaction TripActivitySaveResult.INVALID
         if (!TripDateRules.isValidInterval(trip.startDate, trip.endDate) || dateEpochDay == null || !TripDateRules.isWithinTrip(trip.startDate, trip.endDate, dateEpochDay)) return@withTransaction TripActivitySaveResult.INVALID
@@ -539,6 +565,11 @@ class RoomTripRepository @Inject constructor(
         if (id != null && current == null) return@withTransaction TripActivitySaveResult.STALE
         if (current != null && current.tripId != tripId) return@withTransaction TripActivitySaveResult.INVALID
         if (current?.deleted == true || (current != null && expectedVersion != null && current.version != expectedVersion)) return@withTransaction TripActivitySaveResult.STALE
+        val resolvedPhotoId = if (photoAttachmentSpecified) photoAttachmentId else current?.photoAttachmentId
+        if (resolvedPhotoId != null) {
+            val attachment = dao.getAttachment(resolvedPhotoId) ?: return@withTransaction TripActivitySaveResult.INVALID
+            if (attachment.householdId != device.householdId || attachment.deleted || !attachment.mimeType.startsWith("image/")) return@withTransaction TripActivitySaveResult.INVALID
+        }
         val resolvedEndsNextDay = endsNextDay ?: current?.endsNextDay ?: false
         val automaticDuration = TripActivityRules.calculatedDuration(startMinutes, endMinutes, resolvedEndsNextDay)
         val resolvedDurationIsManual = durationIsManual ?: current?.durationIsManual ?: (durationMinutes != null && durationMinutes != automaticDuration)
@@ -547,11 +578,14 @@ class RoomTripRepository @Inject constructor(
         val resolvedDuration = if (resolvedDurationIsManual) durationMinutes else automaticDuration
         val now = System.currentTimeMillis()
         val item = if (current == null) {
-            TripActivityEntity(UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, cleanTitle, type.trim().ifBlank { "Actividad" }, location.trim(), notes.trim(), false, now, now, 1, device.deviceId, dateEpochDay, endMinutes, resolvedDuration, completed = false, endsNextDay = resolvedEndsNextDay, durationIsManual = resolvedDurationIsManual)
+            TripActivityEntity(UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, cleanTitle, type.trim().ifBlank { "Actividad" }, location.trim(), notes.trim(), false, now, now, 1, device.deviceId, dateEpochDay, endMinutes, resolvedDuration, completed = false, endsNextDay = resolvedEndsNextDay, durationIsManual = resolvedDurationIsManual, photoAttachmentId = resolvedPhotoId, locationLatitude = locationLatitude, locationLongitude = locationLongitude)
         } else {
-            current.copy(dayIndex = dayIndex, startMinutes = startMinutes, title = cleanTitle, type = type.trim().ifBlank { current.type }, location = location.trim(), notes = notes.trim(), dateEpochDay = dateEpochDay, endMinutes = endMinutes, durationMinutes = resolvedDuration, endsNextDay = resolvedEndsNextDay, durationIsManual = resolvedDurationIsManual, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
+            current.copy(dayIndex = dayIndex, startMinutes = startMinutes, title = cleanTitle, type = type.trim().ifBlank { current.type }, location = location.trim(), notes = notes.trim(), dateEpochDay = dateEpochDay, endMinutes = endMinutes, durationMinutes = resolvedDuration, endsNextDay = resolvedEndsNextDay, durationIsManual = resolvedDurationIsManual, photoAttachmentId = resolvedPhotoId, locationLatitude = locationLatitude, locationLongitude = locationLongitude, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
         }
         dao.upsertActivity(item)
+        current?.photoAttachmentId?.takeIf { it != resolvedPhotoId }?.let { oldId ->
+            if (dao.countActiveAttachmentReferences(oldId) == 0) dao.markAttachmentCleanupPending(oldId)
+        }
         enqueueActivity(item, if (current == null) "CREATE" else "UPDATE")
         TripActivitySaveResult.SAVED
     }
@@ -562,6 +596,9 @@ class RoomTripRepository @Inject constructor(
         if (dao.getActiveTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction false
         val updated = current.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
         dao.upsertActivity(updated)
+        current.photoAttachmentId?.let { attachmentId ->
+            if (dao.countActiveAttachmentReferences(attachmentId) == 0) dao.markAttachmentCleanupPending(attachmentId)
+        }
         enqueueActivity(updated, "DELETE")
         true
     }
@@ -757,7 +794,7 @@ class RoomTripRepository @Inject constructor(
 
     private suspend fun enqueueActivity(item: TripActivityEntity, operationType: String) {
         val householdId = deviceManager.ensureDevice().householdId
-        syncOperationRepository.enqueue(householdId, item.updatedByDevice, "trip_activity", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("activity", item.id, householdId, tripId = item.tripId, dayIndex = item.dayIndex, startMinutes = item.startMinutes, title = item.title, type = item.type, location = item.location, notes = item.notes, activityDateEpochDay = item.dateEpochDay, activityEndMinutes = item.endMinutes, activityDurationMinutes = item.durationMinutes, activityCompleted = item.completed, activityEndsNextDay = item.endsNextDay, activityDurationIsManual = item.durationIsManual, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice)), item.version, item.updatedAt, item.deleted, operationType)
+        syncOperationRepository.enqueue(householdId, item.updatedByDevice, "trip_activity", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("activity", item.id, householdId, tripId = item.tripId, dayIndex = item.dayIndex, startMinutes = item.startMinutes, title = item.title, type = item.type, location = item.location, notes = item.notes, activityDateEpochDay = item.dateEpochDay, activityEndMinutes = item.endMinutes, activityDurationMinutes = item.durationMinutes, activityCompleted = item.completed, activityEndsNextDay = item.endsNextDay, activityDurationIsManual = item.durationIsManual, activityLocationLatitude = item.locationLatitude, activityLocationLongitude = item.locationLongitude, activityLocationCoordinatesSpecified = true, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice)), item.version, item.updatedAt, item.deleted, operationType)
     }
 
     private suspend fun enqueueService(
@@ -799,6 +836,14 @@ class RoomTripRepository @Inject constructor(
         localPath = localPath,
         availableLocal = available,
         availability = availability,
+    )
+
+    private fun TripActivityEntity.toActivityItem() = TripActivityItem(
+        id = id, tripId = tripId, dayIndex = dayIndex, startMinutes = startMinutes, title = title, type = type,
+        location = location, dateEpochDay = dateEpochDay, endMinutes = endMinutes, durationMinutes = durationMinutes,
+        notes = notes, version = version, completed = completed, endsNextDay = endsNextDay,
+        durationIsManual = durationIsManual, photoAttachmentId = photoAttachmentId,
+        locationLatitude = locationLatitude, locationLongitude = locationLongitude,
     )
 
     private companion object {

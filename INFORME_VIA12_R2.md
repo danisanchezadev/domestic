@@ -60,3 +60,13 @@ Se conserva el vínculo existente desde servicios hacia actividades: el editor d
 ## Bloqueos y seguimiento
 
 El bloqueo pendiente es de entorno de ejecución: el AVD no quedó disponible como dispositivo ADB. Se requiere que Android Studio o el emulador permita arrancar uno de los AVD existentes y que `adb devices -l` lo muestre como `device`. Después deben ejecutarse `connectedDebugAndroidTest` y una inspección visual del itinerario/editor, incluidos modo oscuro, tamaños de texto y navegación. Hasta entonces VIA12-R2 permanece **PARCIAL**.
+
+## Continuación de validación (24-12-2026)
+
+El entorno se recuperó en esta sesión. El AVD `Medium_Phone_API_36.0` apareció como `emulator-5554`, Android 16, arranque completo y 9,4 GB disponibles en `/data` (16 GB totales). No se borraron datos ni se ejecutó wipe.
+
+- `connectedDebugAndroidTest` ejecutó la suite local. De los 133 tests contabilizados por el reporte, 7 E2E de Wi-Fi/peer quedaron omitidos explícitamente por sus condiciones de QA; se registró un fallo en el cierre de `ActivityScenario` de `tappingHighlightedActivityCardOpensItsItineraryDay`, con estado final `PAUSED` y sin `FATAL EXCEPTION` de Domestic. La repetición aislada del mismo test pasó.
+- Los tests de migración, sincronización de coordenadas, navegación/editado del editor y demás tests locales sí se ejecutaron. El fake de repositorio instrumentado se amplió para implementar el contrato actual de `saveActivity`.
+- La suite no demuestra interoperabilidad de archivos ni sincronización en vivo entre dos peers. La inspección manual de pantalla, selección de una foto real y verificación real de mapa siguen pendientes.
+
+VIA12-R2 queda **PARCIAL**: la infraestructura local ADB dejó de ser un bloqueo, pero los escenarios de peer real y la inspección manual no se consideran superados por los tests locales.

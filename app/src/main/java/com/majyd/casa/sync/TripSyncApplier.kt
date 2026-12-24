@@ -163,6 +163,9 @@ class TripSyncApplier @Inject constructor(
             if (activityDate != null && !TripDateRules.isValidEpochDay(activityDate)) return false
             if (payload.activityEndsNextDay == true && TripActivityRules.calculatedDuration(payload.startMinutes, payload.activityEndMinutes, true) == null) return false
             if (payload.activityDurationIsManual == true && payload.activityDurationMinutes == null) return false
+            val latitude = payload.activityLocationLatitude
+            val longitude = payload.activityLocationLongitude
+            if (payload.activityLocationCoordinatesSpecified && ((latitude == null) != (longitude == null) || latitude?.let { !it.isFinite() || it !in -90.0..90.0 } == true || longitude?.let { !it.isFinite() || it !in -180.0..180.0 } == true)) return false
         }
         if (local == null || (local.tripId == payload.tripId && conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId }))) {
             dao.upsertActivity(
@@ -186,8 +189,16 @@ class TripSyncApplier @Inject constructor(
                     payload.activityCompleted ?: local?.completed ?: false,
                     payload.activityEndsNextDay ?: local?.endsNextDay ?: false,
                     payload.activityDurationIsManual ?: local?.durationIsManual ?: false,
+                    if (payload.deleted) null else local?.photoAttachmentId,
+                    if (payload.activityLocationCoordinatesSpecified) payload.activityLocationLatitude else local?.locationLatitude,
+                    if (payload.activityLocationCoordinatesSpecified) payload.activityLocationLongitude else local?.locationLongitude,
                 ),
             )
+            if (payload.deleted) {
+                local?.photoAttachmentId?.let { attachmentId ->
+                    if (dao.countActiveAttachmentReferences(attachmentId) == 0) dao.markAttachmentCleanupPending(attachmentId)
+                }
+            }
         }
         return local == null || local.tripId == payload.tripId
     }
