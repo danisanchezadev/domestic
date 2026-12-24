@@ -79,6 +79,7 @@ data class TripSyncPayload(
     val linksJson: String = "[]",
     val relatedActivityIdsJson: String = "[]",
     val relatedPreparationIdsJson: String = "[]",
+    val serviceDetailsJson: String = "{}",
     val coverAttachmentId: String? = null,
     val coverAttachmentSpecified: Boolean = false,
     val coverDisplayName: String = "",

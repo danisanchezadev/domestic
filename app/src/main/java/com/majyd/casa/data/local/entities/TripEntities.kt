@@ -119,6 +119,7 @@ data class TripServiceEntity(
     val updatedAt: Long,
     val version: Long,
     val updatedByDevice: String,
+    @ColumnInfo(defaultValue = "'{}'") val detailsJson: String = "{}",
 )
 
 @Entity(tableName = "trip_service_documents", indices = [Index("tripId"), Index("serviceId")])

@@ -363,7 +363,7 @@ fun TripsScreen(
                     onEditDates = { editingTripId = current.id; editingExpectedVersion = current.version; latestTripForEdit = null; conflictDraft = null; activeCoverDraftIds = emptyList(); creatingTrip = false; editFormRevision++ },
                 )
                 "catalog" -> CatalogScreen(current, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding), { section = "preparation" })
-                "information" -> TripInformationScreen(current, household.people, viewModel, Modifier.fillMaxSize().padding(padding))
+                "information" -> TripInformationScreen(current, household.people, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding), onBack = { section = "detail" })
                 else -> TripDetailScreen(
                     trip = current,
                     colorTheme = preferences.colorTheme,

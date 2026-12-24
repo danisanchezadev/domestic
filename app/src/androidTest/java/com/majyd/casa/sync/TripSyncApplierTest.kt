@@ -117,12 +117,14 @@ class TripSyncApplierTest {
         val service = TripSyncPayload(
             kind = "service", id = "service-1", householdId = HOUSEHOLD, tripId = "trip-1", title = "Hotel Centro",
             serviceType = "HOTEL", provider = "Proveedor", confirmationCode = "REF-1", location = "Madrid",
+            serviceDetailsJson = "{\"roomType\":\"Doble\",\"checkInInstructions\":\"Caja junto a la puerta\"}",
             serviceParticipantIdsJson = "[\"person-1\"]", currencyCode = "EUR", totalAmountMinor = 45000,
             paidAmountMinor = 10000, deleted = false, createdAt = 1, updatedAt = 2, version = 2, updatedByDevice = "remote",
         )
         assertTrue(applier.apply(operation("service-new", "trip_service", service, 2)))
         assertEquals("Hotel Centro", database.tripDao().getService("service-1")?.title)
         assertEquals(45000L, database.tripDao().getService("service-1")?.totalAmountMinor)
+        assertEquals("{\"roomType\":\"Doble\",\"checkInInstructions\":\"Caja junto a la puerta\"}", database.tripDao().getService("service-1")?.detailsJson)
         val stale = service.copy(title = "Nombre antiguo", version = 1, updatedAt = 1)
         assertTrue(applier.apply(operation("service-stale", "trip_service", stale, 1)))
         assertEquals("Hotel Centro", database.tripDao().getService("service-1")?.title)

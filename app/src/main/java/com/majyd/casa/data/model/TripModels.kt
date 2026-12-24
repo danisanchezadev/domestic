@@ -80,8 +80,8 @@ enum class TripActivitySaveResult { SAVED, INVALID, STALE }
 enum class TripServiceType(val label: String, val group: String) {
     FLIGHT("Vuelo", "Transporte"), TRAIN("Tren", "Transporte"), BUS("Autobús", "Transporte"), BOAT("Barco", "Transporte"), TRANSFER("Traslado", "Transporte"), RENTAL_CAR("Vehículo de alquiler", "Transporte"), PARKING("Aparcamiento", "Transporte"),
     HOTEL("Hotel", "Alojamiento"), APARTMENT("Apartamento", "Alojamiento"), OTHER_STAY("Otro alojamiento", "Alojamiento"),
-    RESTAURANT("Restaurante", "Actividades"), TICKET("Entrada", "Actividades"), EXCURSION("Excursión", "Actividades"), GUIDED_TOUR("Visita guiada", "Actividades"), SHOW("Espectáculo", "Actividades"), BOOKED_ACTIVITY("Otra actividad contratada", "Actividades"),
-    INSURANCE("Seguro", "Otros"), PASS("Pase o abono", "Otros"), GENERAL_INFO("Información general", "Otros"), OTHER("Otro servicio", "Otros");
+    RESTAURANT("Restaurante", "Restauración"), TICKET("Entrada", "Actividades y entradas"), EXCURSION("Excursión", "Actividades y entradas"), GUIDED_TOUR("Visita guiada", "Actividades y entradas"), SHOW("Espectáculo", "Actividades y entradas"), BOOKED_ACTIVITY("Otra actividad contratada", "Actividades y entradas"),
+    INSURANCE("Seguro", "Otra información"), PASS("Pase o abono", "Otra información"), GENERAL_INFO("Información general", "Otra información"), OTHER("Otro servicio", "Otra información");
 
     companion object { fun fromId(id: String): TripServiceType = entries.firstOrNull { it.name == id } ?: OTHER }
 }
@@ -113,6 +113,7 @@ data class TripServiceItem(
     val relatedPreparationIds: Set<String> = emptySet(),
     val documentCount: Int = 0,
     val version: Long = 0,
+    val details: Map<String, String> = emptyMap(),
 )
 
 data class TripServiceDocumentItem(

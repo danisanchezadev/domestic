@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -275,6 +276,7 @@ class RoomTripRepository @Inject constructor(
             cancellationInfo = draft.cancellationInfo.trim(), linksJson = Json.encodeToString(ListSerializer(TripServiceLink.serializer()), draft.links),
             relatedActivityIdsJson = encode(draft.relatedActivityIds), relatedPreparationIdsJson = encode(draft.relatedPreparationIds), deleted = false,
             createdAt = current?.createdAt ?: now, updatedAt = now, version = (current?.version ?: 0) + 1, updatedByDevice = device.deviceId,
+            detailsJson = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), draft.details.filterValues { it.isNotBlank() }),
         )
         dao.upsertService(item)
         enqueueService(item, if (current == null) "CREATE" else "UPDATE")
@@ -812,6 +814,7 @@ class RoomTripRepository @Inject constructor(
             totalAmountMinor = item.totalAmountMinor, paidAmountMinor = item.paidAmountMinor, paymentDueDate = item.paymentDueDate,
             cancellationInfo = item.cancellationInfo, linksJson = item.linksJson, relatedActivityIdsJson = item.relatedActivityIdsJson,
             relatedPreparationIdsJson = item.relatedPreparationIdsJson,
+            serviceDetailsJson = item.detailsJson,
             serviceDocument = document,
             deleted = item.deleted, createdAt = item.createdAt,
             updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice,
@@ -824,6 +827,7 @@ class RoomTripRepository @Inject constructor(
         location, contactPhone, contactEmail, notes, decode(participantsJson), currencyCode, totalAmountMinor, paidAmountMinor, paymentDueDate,
         cancellationInfo, runCatching { Json.decodeFromString(ListSerializer(TripServiceLink.serializer()), linksJson) }.getOrDefault(emptyList()),
         decode(relatedActivityIdsJson), decode(relatedPreparationIdsJson), version = version,
+        details = runCatching { Json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), detailsJson) }.getOrDefault(emptyMap()),
     )
 
     private fun TripServiceDocumentEntity.toDocumentItem(available: Boolean, availability: TripAttachmentAvailability = if (available) TripAttachmentAvailability.LOCAL else TripAttachmentAvailability.PENDING) = TripServiceDocumentItem(

@@ -245,12 +245,13 @@ class RoomTripPreparationIntegrityTest {
 
     @Test
     fun serviceSavePreservesTypedFieldsAndRejectsStaleEdits() = runBlocking {
-        val draft = TripServiceItem("", TRIP_ID, TripServiceType.HOTEL, "Hotel de prueba", provider = "Proveedor", confirmationCode = "ABC123", location = "Calle 1", currencyCode = "EUR", totalAmountMinor = 12550, paidAmountMinor = 5000)
+        val draft = TripServiceItem("", TRIP_ID, TripServiceType.HOTEL, "Hotel de prueba", provider = "Proveedor", confirmationCode = "ABC123", location = "Calle 1", currencyCode = "EUR", totalAmountMinor = 12550, paidAmountMinor = 5000, details = mapOf("roomType" to "Doble", "checkInInstructions" to "Caja junto a la puerta"))
         assertEquals(TripServiceSaveResult.SAVED, repository.saveService(null, draft))
         val saved = database.tripDao().observeServices(TRIP_ID).first().single().service
         assertEquals("Hotel de prueba", saved.title)
         assertEquals("ABC123", saved.confirmationCode)
         assertEquals(12550L, saved.totalAmountMinor)
+        assertEquals("Doble", saved.detailsJson.let { kotlinx.serialization.json.Json.decodeFromString<Map<String, String>>(it)["roomType"] })
         val editable = TripServiceItem(saved.id, saved.tripId, TripServiceType.fromId(saved.serviceType), saved.title, saved.provider, saved.confirmationCode, saved.startDate, saved.endDate, saved.startMinutes, saved.endMinutes, saved.location, saved.contactPhone, saved.contactEmail, saved.notes, emptySet(), saved.currencyCode, saved.totalAmountMinor, saved.paidAmountMinor, saved.paymentDueDate, saved.cancellationInfo, version = saved.version)
         database.tripDao().upsertService(saved.copy(title = "Hotel actualizado", version = saved.version + 1))
         assertEquals(TripServiceSaveResult.STALE, repository.saveService(editable, editable.copy(title = "Edición antigua")))

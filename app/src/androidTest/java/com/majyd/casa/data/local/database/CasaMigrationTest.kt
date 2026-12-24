@@ -49,6 +49,23 @@ class CasaMigrationTest {
     }
 
     @Test
+    fun migrateFromRoom55_preservesServiceAndAddsStructuredDetails() {
+        val name = "migration_55_service_details"
+        helper.createDatabase(name, 55).apply {
+            execSQL("INSERT INTO trip_services (id, tripId, serviceType, title, provider, confirmationCode, startDate, endDate, startMinutes, endMinutes, location, contactPhone, contactEmail, notes, participantsJson, currencyCode, totalAmountMinor, paidAmountMinor, paymentDueDate, cancellationInfo, linksJson, relatedActivityIdsJson, relatedPreparationIdsJson, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('service-55', 'trip-55', 'HOTEL', 'Reserva existente', 'Hotel', 'ABC123', 21000, 21002, 900, NULL, 'Centro', '', '', 'Nota', '[]', 'EUR', 10000, 0, NULL, '', '[]', '[]', '[]', 0, 1, 2, 3, 'device-55')")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 56, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT title, confirmationCode, detailsJson FROM trip_services WHERE id = 'service-55'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Reserva existente", cursor.getString(0))
+                assertEquals("ABC123", cursor.getString(1))
+                assertEquals("{}", cursor.getString(2))
+            }
+        }
+    }
+
+    @Test
     fun migrateFromRoom2_emptyDatabase_reachesCurrentSchema() {
         helper.createDatabase(ROOM2_DB_NAME, 2).close()
 

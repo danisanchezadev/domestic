@@ -360,6 +360,31 @@ class TripsDashboardUiTest {
     }
 
     @Test
+    fun activityTimeFieldsCanBeReplacedAndPersistTheExactEnteredMinutes() {
+        val today = LocalDate.now().toEpochDay()
+        val active = trip("activity-time-edit", "Active trip", today, today + 1)
+        val fixture = launch(listOf(active))
+        rule.onNodeWithText("Active trip").performClick()
+        rule.onNodeWithTag("trip-today-card").performScrollTo().performClick()
+        rule.onNodeWithTag("itinerary-add-activity").performScrollTo().performClick()
+        rule.onNodeWithTag("trip-activity-title").performTextInput("Prueba de hora")
+        rule.onNodeWithTag("activity-inicio-hour").performTextInput("09")
+        rule.onNodeWithTag("activity-inicio-minute").performTextInput("35")
+        rule.onNodeWithTag("activity-fin-hour").performTextInput("17")
+        rule.onNodeWithTag("activity-fin-minute").performTextInput("45")
+        rule.onNodeWithTag("activity-inicio-hour").performTextClearance()
+        rule.onNodeWithTag("activity-inicio-hour").performTextInput("08")
+        rule.onNodeWithTag("activity-inicio-minute").performTextClearance()
+        rule.onNodeWithTag("activity-inicio-minute").performTextInput("05")
+        rule.onNodeWithTag("trip-activity-save").performClick()
+        rule.waitForIdle()
+
+        val saved = fixture.repository.activities(active.id).value.single { it.title == "Prueba de hora" }
+        assertEquals(8 * 60 + 5, saved.startMinutes)
+        assertEquals(17 * 60 + 45, saved.endMinutes)
+    }
+
+    @Test
     fun explicitItineraryDayRemainsSelectedWhenSharedClockAdvances() {
         val now = ZonedDateTime.of(LocalDate.now(), LocalTime.NOON, ZoneId.systemDefault())
         val today = now.toLocalDate().toEpochDay()
@@ -680,7 +705,7 @@ class TripsDashboardUiTest {
         rule.onNodeWithTag("trip-information-summary").performClick()
         rule.onNodeWithTag("trip-information-screen").assertExists()
         rule.onNodeWithText("Confirmar el horario de llegada.").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Volver").performClick()
+        rule.onNodeWithContentDescription("Volver a la ficha del viaje").performClick()
         rule.onNodeWithTag("trip-detail-screen").assertExists()
 
         rule.onNodeWithTag("trip-itinerary-summary").performScrollTo().performClick()

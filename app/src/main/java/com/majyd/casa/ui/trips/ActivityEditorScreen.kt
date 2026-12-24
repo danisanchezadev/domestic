@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,15 +56,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -270,12 +264,12 @@ internal fun ActivityEditorScreen(
                 ActivityDateChoice(date, trip.startDate, trip.endDate, onSelect = { date = it })
                 if (availableWidth >= 500.dp) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ActivityTimeInput("Hora de inicio", startHour, startMinute, { startHour = it }, { startMinute = it }, Modifier.weight(1f), "inicio")
-                        ActivityTimeInput("Hora de finalización", endHour, endMinute, { endHour = it }, { endMinute = it }, Modifier.weight(1f), "fin")
+                        TripTimeInput("Hora de inicio", startHour, startMinute, { startHour = it }, { startMinute = it }, Modifier.weight(1f), "activity-inicio", TripTimeRules.validationMessage(startHour, startMinute))
+                        TripTimeInput("Hora de finalización", endHour, endMinute, { endHour = it }, { endMinute = it }, Modifier.weight(1f), "activity-fin", TripTimeRules.validationMessage(endHour, endMinute))
                     }
                 } else {
-                    ActivityTimeInput("Hora de inicio", startHour, startMinute, { startHour = it }, { startMinute = it }, Modifier.fillMaxWidth(), "inicio")
-                    ActivityTimeInput("Hora de finalización", endHour, endMinute, { endHour = it }, { endMinute = it }, Modifier.fillMaxWidth(), "fin")
+                    TripTimeInput("Hora de inicio", startHour, startMinute, { startHour = it }, { startMinute = it }, Modifier.fillMaxWidth(), "activity-inicio", TripTimeRules.validationMessage(startHour, startMinute))
+                    TripTimeInput("Hora de finalización", endHour, endMinute, { endHour = it }, { endMinute = it }, Modifier.fillMaxWidth(), "activity-fin", TripTimeRules.validationMessage(endHour, endMinute))
                 }
                 if (overnightAvailable) Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(endsNextDay, { endsNextDay = it })
@@ -425,7 +419,7 @@ private fun ActivityTypeSelector(selected: String, values: List<String>, onTypeS
         val normalized = ActivityEditorRules.normalizeSearch(query)
         values.filter { ActivityEditorRules.normalizeSearch(activityTypeLabel(it)).contains(normalized) }
     }
-    Box {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Surface(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 DomesticIcon(activityTypeIcon(selected), null, tint = MaterialTheme.colorScheme.primary)
@@ -433,17 +427,18 @@ private fun ActivityTypeSelector(selected: String, values: List<String>, onTypeS
                 DomesticIcon(DomesticIcons.Expand, "Elegir tipo")
             }
         }
-        DropdownMenu(expanded, { expanded = false }, modifier = Modifier.widthIn(min = 260.dp, max = 360.dp).heightIn(max = 360.dp)) {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 8.dp), label = { Text("Buscar tipo") }, singleLine = true)
-            Column(Modifier.fillMaxWidth().heightIn(max = 270.dp).verticalScroll(rememberScrollState())) {
+        if (expanded) {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("trip-activity-type-search"), label = { Text("Buscar tipo") }, singleLine = true)
+            Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (filtered.isEmpty()) Text("No hay tipos que coincidan.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 filtered.forEach { value ->
-                    DropdownMenuItem(
-                        text = { Text(activityTypeLabel(value)) },
-                        leadingIcon = { DomesticIcon(activityTypeIcon(value), null, tint = MaterialTheme.colorScheme.primary) },
-                        trailingIcon = if (value == selected) ({ DomesticIcon(DomesticIcons.Confirm, "Seleccionado", tint = MaterialTheme.colorScheme.primary) }) else null,
-                        onClick = { onTypeSelected(value); expanded = false },
-                    )
+                    Surface(onClick = { onTypeSelected(value); expanded = false }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = if (value == selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            DomesticIcon(activityTypeIcon(value), null, tint = MaterialTheme.colorScheme.primary)
+                            Text(activityTypeLabel(value), Modifier.weight(1f).padding(start = 10.dp))
+                            if (value == selected) DomesticIcon(DomesticIcons.Confirm, "Seleccionado", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                 }
             }
         }
@@ -470,61 +465,8 @@ private fun ActivityDateChoice(date: Long?, tripStart: Long?, tripEnd: Long?, on
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DomesticIcon(DomesticIcons.Calendar, null, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) {
-                Text("Fecha *", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(formatted ?: "Elegir fecha", style = MaterialTheme.typography.bodyLarge)
-            }
+            Text("Fecha: ${formatted ?: "Elegir fecha"} *", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             DomesticIcon(DomesticIcons.Expand, "Cambiar fecha")
-        }
-    }
-}
-
-@Composable
-private fun ActivityTimeInput(
-    label: String,
-    hour: String,
-    minute: String,
-    onHour: (String) -> Unit,
-    onMinute: (String) -> Unit,
-    modifier: Modifier,
-    testSuffix: String,
-) {
-    val minuteFocus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedTextField(
-                hour,
-                { value ->
-                    val next = value.filter(Char::isDigit).take(2)
-                    onHour(next)
-                    if (next.length == 2 && next.toIntOrNull() in 0..23) minuteFocus.requestFocus()
-                },
-                Modifier.width(64.dp).testTag("activity-$testSuffix-hour").onFocusChanged { state ->
-                    if (!state.isFocused && hour.length == 1) onHour(hour.padStart(2, '0'))
-                },
-                singleLine = true,
-                label = { Text("HH") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { minuteFocus.requestFocus() }),
-            )
-            Text(":", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            OutlinedTextField(
-                minute,
-                { value ->
-                    val next = value.filter(Char::isDigit).take(2)
-                    onMinute(next)
-                    if (next.length == 2) focusManager.clearFocus()
-                },
-                Modifier.width(64.dp).focusRequester(minuteFocus).testTag("activity-$testSuffix-minute").onFocusChanged { state ->
-                    if (!state.isFocused && minute.length == 1) onMinute(minute.padStart(2, '0'))
-                },
-                singleLine = true,
-                label = { Text("MM") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-            )
         }
     }
 }

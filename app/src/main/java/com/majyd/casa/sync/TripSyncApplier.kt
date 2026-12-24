@@ -16,6 +16,7 @@ import com.majyd.casa.data.model.TripDateRules
 import com.majyd.casa.data.model.TripActivityRules
 import com.majyd.casa.data.model.TripCoverCropRules
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -231,6 +232,7 @@ class TripSyncApplier @Inject constructor(
                     payload.serviceStartMinutes, payload.serviceEndMinutes, payload.totalAmountMinor,
                     payload.paidAmountMinor, payload.paymentDueDate, links,
                 )) return false
+            if (runCatching { json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), payload.serviceDetailsJson) }.isFailure) return false
             val participants = runCatching { json.decodeFromString(ListSerializer(String.serializer()), trip.participantIdsJson).toSet() }.getOrDefault(emptySet())
             val serviceParticipants = runCatching { json.decodeFromString(ListSerializer(String.serializer()), payload.serviceParticipantIdsJson).toSet() }.getOrNull() ?: return false
             if (serviceParticipants.any { it !in participants }) return false
@@ -265,6 +267,7 @@ class TripSyncApplier @Inject constructor(
                 totalAmountMinor = payload.totalAmountMinor, paidAmountMinor = payload.paidAmountMinor, paymentDueDate = payload.paymentDueDate,
                 cancellationInfo = payload.cancellationInfo, linksJson = payload.linksJson,
                 relatedActivityIdsJson = payload.relatedActivityIdsJson, relatedPreparationIdsJson = payload.relatedPreparationIdsJson,
+                detailsJson = payload.serviceDetailsJson,
                 deleted = payload.deleted, createdAt = payload.createdAt, updatedAt = payload.updatedAt, version = payload.version,
                 updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId },
             ))
