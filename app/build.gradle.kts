@@ -60,10 +60,30 @@ val verifyStringEncoding = tasks.register("verifyStringEncoding") {
     }
 }
 
+val verifyThemeIntegration = tasks.register("verifyThemeIntegration") {
+    group = "verification"
+    description = "Prevents Compose UI from bypassing the Domestic theme with platform date pickers."
+    doLast {
+        val uiRoot = file("src/main/java/com/majyd/casa/ui")
+        val platformDatePickerImport = Regex("(?m)^\\s*import\\s+android\\.app\\.DatePickerDialog\\s*$")
+        val violations = uiRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { platformDatePickerImport.containsMatchIn(it.readText()) }
+            .map { it.relativeTo(projectDir).path }
+            .toList()
+        if (violations.isNotEmpty()) {
+            throw GradleException(
+                "Platform DatePickerDialog bypasses CasaTheme in Compose UI. " +
+                    "Use the themed Compose date-picker component instead: ${violations.joinToString()}",
+            )
+        }
+    }
+}
+
 apply(from = "iconography.gradle.kts")
 
 tasks.named("check") {
-    dependsOn(verifyStringEncoding, "verifyIconography")
+    dependsOn(verifyStringEncoding, verifyThemeIntegration, "verifyIconography")
 }
 
 android {

@@ -2,7 +2,6 @@ package com.majyd.casa.ui.trips
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.app.DatePickerDialog
 import android.net.Uri
 import android.widget.Toast
 import android.provider.OpenableColumns
@@ -1280,16 +1279,13 @@ private fun formatMinorUnits(amount: Long, currencyCode: String): String {
 
 @Composable
 private fun ServiceDateChoice(label: String, epochDay: Long?, onSelected: (Long?) -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
+    var pickerOpen by remember { mutableStateOf(false) }
     val date = epochDay?.let(LocalDate::ofEpochDay)
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
-        onClick = {
-            val initial = date ?: LocalDate.now()
-            DatePickerDialog(context, { _, year, month, day -> onSelected(LocalDate.of(year, month + 1, day).toEpochDay()) }, initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
-        },
+        onClick = { pickerOpen = true },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1299,6 +1295,13 @@ private fun ServiceDateChoice(label: String, epochDay: Long?, onSelected: (Long?
             if (date != null) IconButton(onClick = { onSelected(null) }) { DomesticIcon(DomesticIcons.Remove, "Quitar fecha", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error) }
             else DomesticIcon(DomesticIcons.Calendar, null, Modifier.padding(horizontal = 8.dp).size(20.dp), tint = MaterialTheme.colorScheme.primary)
         }
+    }
+    if (pickerOpen) {
+        TripDatePickerDialog(
+            initialDateEpochDay = epochDay,
+            onDateSelected = { onSelected(it) },
+            onDismiss = { pickerOpen = false },
+        )
     }
 }
 

@@ -1,6 +1,5 @@
 package com.majyd.casa.ui.trips
 
-import android.app.DatePickerDialog
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.net.Uri
@@ -2141,18 +2140,11 @@ private fun EditorCard(icon: DomesticIcons?, title: String, trailing: String? = 
 
 @Composable
 private fun DateChoice(label: String, epochDay: Long?, onSelect: (Long) -> Unit, onClear: () -> Unit, modifier: Modifier) {
-    val context = LocalContext.current
+    var pickerOpen by remember { mutableStateOf(false) }
     val locale = Locale("es", "ES")
     val weekdayFormatter = DateTimeFormatter.ofPattern("EEEE", locale)
     val monthYearFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", locale)
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = .08f), modifier = modifier, onClick = {
-        val current = epochDay?.let(LocalDate::ofEpochDay) ?: LocalDate.now()
-        DatePickerDialog(context, { _, year, month, day -> onSelect(LocalDate.of(year, month + 1, day).toEpochDay()) }, current.year, current.monthValue - 1, current.dayOfMonth).apply {
-            setButton(android.content.DialogInterface.BUTTON_POSITIVE, "Aceptar", { _, _ -> onSelect(dateFromPicker(this).toEpochDay()) })
-            setButton(android.content.DialogInterface.BUTTON_NEGATIVE, "Cancelar", null as android.content.DialogInterface.OnClickListener?)
-            if (epochDay != null) setButton(android.content.DialogInterface.BUTTON_NEUTRAL, "Quitar fecha") { _, _ -> onClear() }
-        }.show()
-    }) {
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = .08f), modifier = modifier, onClick = { pickerOpen = true }) {
         val date = epochDay?.let(LocalDate::ofEpochDay)
         Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
             if (date == null) {
@@ -2171,13 +2163,17 @@ private fun DateChoice(label: String, epochDay: Long?, onSelect: (Long) -> Unit,
             }
         }
     }
+    if (pickerOpen) {
+        TripDatePickerDialog(
+            initialDateEpochDay = epochDay,
+            onDateSelected = onSelect,
+            onClear = if (epochDay == null) null else {
+                { onClear(); pickerOpen = false }
+            },
+            onDismiss = { pickerOpen = false },
+        )
+    }
 }
-
-private fun dateFromPicker(dialog: DatePickerDialog): LocalDate = LocalDate.of(
-    dialog.datePicker.year,
-    dialog.datePicker.month + 1,
-    dialog.datePicker.dayOfMonth,
-)
 
 internal fun TripItem.displayName(): String = destination.trim().ifBlank { name.trim().ifBlank { "Viaje sin destino" } }
 

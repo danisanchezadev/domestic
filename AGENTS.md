@@ -32,6 +32,20 @@ Aplicar también `docs/Normas_calidad_para_AGENTS.md` y consultar `docs/Informe_
 
 Estas normas complementan, no sustituyen, la arquitectura, decisiones de producto, identidad visual y reglas específicas de Domestic. Ante una discrepancia relevante no eliminar ni reemplazar unilateralmente la decisión existente: exponer el conflicto y pedir resolución si afecta al alcance. Las observaciones del manual sobre Domestic son ejemplos, no una auditoría ni prueba de que el defecto exista actualmente.
 
+### Continuidad de decisiones consolidadas
+
+Toda nueva funcionalidad debe respetar, reutilizar y conservar las decisiones visuales, arquitectónicas y funcionales previamente consolidadas en Domestic. La falta de una indicación en un prompt nuevo no autoriza a sustituir, ignorar ni reinterpretar una decisión existente. Las instrucciones actuales complementan las reglas consolidadas; solo las sustituyen si lo indican expresamente. Si hay una contradicción relevante, detener la decisión que alteraría lo aprobado y comunicarla antes de cambiarlo.
+
+Precedencia de trabajo:
+
+1. Requisitos expresos de la intervención actual.
+2. Decisiones funcionales y visuales previamente aprobadas por el usuario.
+3. Sistemas y componentes consolidados de Domestic.
+4. Normas permanentes de AGENTS.md y documentos asociados.
+5. Decisiones técnicas nuevas necesarias para implementar lo anterior.
+
+Antes de implementar, identificar sistemas y componentes aplicables, comportamientos que deben conservarse y consumidores de cualquier pieza compartida. Durante la implementación, reutilizar esos sistemas, mantener tema, iconografía, componentes, navegación, datos y reglas, y evitar soluciones paralelas o cambios ajenos al alcance. Antes de entregar, verificar la función nueva, los comportamientos anteriores afectados, las variantes de tema pertinentes y la interfaz real cuando haya dispositivo disponible. Aplicar este protocolo proporcionalmente; no convertir un cambio menor en una auditoría general.
+
 ### Aplicación progresiva
 
 - Las funciones nuevas deben cumplir desde su concepción las normas pertinentes.

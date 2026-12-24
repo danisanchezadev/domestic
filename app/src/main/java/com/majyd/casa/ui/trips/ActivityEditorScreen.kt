@@ -1,6 +1,5 @@
 package com.majyd.casa.ui.trips
 
-import android.app.DatePickerDialog
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -77,7 +76,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.Normalizer
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -463,18 +461,11 @@ private fun ActivityTypeSelector(selected: String, values: List<String>, onTypeS
 
 @Composable
 private fun ActivityDateChoice(date: Long?, tripStart: Long?, tripEnd: Long?, onSelect: (Long) -> Unit) {
-    val context = LocalContext.current
+    var pickerOpen by remember { mutableStateOf(false) }
     val locale = Locale("es", "ES")
     val formatted = date?.let { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM yyyy", locale)).replaceFirstChar { c -> c.titlecase(locale) } }
     Surface(
-        onClick = {
-            val initial = date ?: tripStart ?: LocalDate.now().toEpochDay()
-            val initialDate = LocalDate.ofEpochDay(initial)
-            DatePickerDialog(context, { _, year, month, day -> onSelect(LocalDate.of(year, month + 1, day).toEpochDay()) }, initialDate.year, initialDate.monthValue - 1, initialDate.dayOfMonth).apply {
-                if (tripStart != null) datePicker.minDate = LocalDate.ofEpochDay(tripStart).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-                if (tripEnd != null) datePicker.maxDate = LocalDate.ofEpochDay(tripEnd).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-            }.show()
-        },
+        onClick = { pickerOpen = true },
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
@@ -484,6 +475,15 @@ private fun ActivityDateChoice(date: Long?, tripStart: Long?, tripEnd: Long?, on
             Text("Fecha: ${formatted ?: "Elegir fecha"} *", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             DomesticIcon(DomesticIcons.Expand, "Cambiar fecha")
         }
+    }
+    if (pickerOpen) {
+        TripDatePickerDialog(
+            initialDateEpochDay = date ?: tripStart,
+            minDateEpochDay = tripStart,
+            maxDateEpochDay = tripEnd,
+            onDateSelected = onSelect,
+            onDismiss = { pickerOpen = false },
+        )
     }
 }
 
