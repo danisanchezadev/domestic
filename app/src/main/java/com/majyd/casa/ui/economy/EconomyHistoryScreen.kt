@@ -142,12 +142,7 @@ internal fun EconomyHistoryScreen(
     }
 }
 
-private fun monthlySavings(values: List<EconomyMovement>): Long = values.sumOf {
-    when (it.type) {
-        EconomyMovementType.INCOME -> it.amountCents
-        EconomyMovementType.EXPENSE, EconomyMovementType.INVESTMENT -> -it.amountCents
-    }
-}
+private fun monthlySavings(values: List<EconomyMovement>): Long = EconomyCalculations.totals(values).liquidityCents
 
 internal fun displayableEconomyMonths(
     groups: Map<YearMonth, List<EconomyMovement>>,
@@ -176,10 +171,11 @@ private fun EconomyHistoryLoadingScreen(onBack: () -> Unit) {
 private fun MonthlyEconomyTable(groups: Map<YearMonth, List<EconomyMovement>>) {
     val scrollState = rememberScrollState()
     val totalValues = groups.values.flatten()
-    val totalIncome = totalValues.filter { it.type == EconomyMovementType.INCOME }.sumOf { it.amountCents }
-    val totalExpense = totalValues.filter { it.type == EconomyMovementType.EXPENSE }.sumOf { it.amountCents }
-    val totalInvestment = totalValues.filter { it.type == EconomyMovementType.INVESTMENT }.sumOf { it.amountCents }
-    val totalSavings = totalIncome - totalExpense - totalInvestment
+    val totals = EconomyCalculations.totals(totalValues)
+    val totalIncome = totals.incomeCents
+    val totalExpense = totals.expenseCents
+    val totalInvestment = totals.investmentCents
+    val totalSavings = totals.liquidityCents
     Column(Modifier.horizontalScroll(scrollState)) {
         Row(Modifier.width(620.dp)) {
             TableCell("Mes", 92.dp, true)
@@ -189,9 +185,10 @@ private fun MonthlyEconomyTable(groups: Map<YearMonth, List<EconomyMovement>>) {
             TableCell("Ahorro", 132.dp, true, TextAlign.End)
         }
         groups.forEach { (month, values) ->
-            val income = values.filter { it.type == EconomyMovementType.INCOME }.sumOf { it.amountCents }
-            val expense = values.filter { it.type == EconomyMovementType.EXPENSE }.sumOf { it.amountCents }
-            val investment = values.filter { it.type == EconomyMovementType.INVESTMENT }.sumOf { it.amountCents }
+            val totals = EconomyCalculations.totals(values)
+            val income = totals.incomeCents
+            val expense = totals.expenseCents
+            val investment = totals.investmentCents
             val savings = monthlySavings(values)
             Row(Modifier.width(620.dp)) {
                 TableCell(month.month.getDisplayName(TextStyle.SHORT, Locale("es", "ES")).replaceFirstChar { it.uppercase() }, 92.dp)
@@ -308,7 +305,7 @@ private fun EconomyCategoryExpensesScreen(
     val periodMovements = selectedPeriod?.let { selected ->
         movements.filter { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) == selected }
     } ?: movements
-    val expenseByCategory = periodMovements.filter { it.type == EconomyMovementType.EXPENSE }
+    val expenseByCategory = periodMovements.filter { EconomyCalculations.isOrdinary(it) && it.type == EconomyMovementType.EXPENSE }
         .groupBy { it.categoryId }
         .mapValues { (_, values) -> values.sumOf { it.amountCents } }
         .toList()

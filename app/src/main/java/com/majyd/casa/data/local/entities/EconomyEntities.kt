@@ -22,7 +22,13 @@ data class EconomyCategoryEntity(
 
 @Entity(
     tableName = "economy_movements",
-    indices = [Index(value = ["householdId"]), Index(value = ["dateEpochDay"]), Index(value = ["categoryId"])],
+    indices = [
+        Index(value = ["householdId"]),
+        Index(value = ["dateEpochDay"]),
+        Index(value = ["categoryId"]),
+        Index(value = ["householdId", "origin", "dateEpochDay"]),
+        Index(value = ["refundOfMovementId"]),
+    ],
 )
 data class EconomyMovementEntity(
     @androidx.room.PrimaryKey val id: String,
@@ -36,6 +42,10 @@ data class EconomyMovementEntity(
     val updatedAt: Long,
     val version: Long,
     val updatedByDevice: String,
+    val origin: String = "ORDINARY",
+    val refundOfMovementId: String? = null,
+    val effectiveDateEpochDay: Long? = null,
+    val concept: String = "",
 )
 
 @Entity(

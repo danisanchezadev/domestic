@@ -5,6 +5,7 @@ import com.majyd.casa.data.model.EconomyMonthlyTarget
 import com.majyd.casa.data.model.EconomyMonthlyBalance
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
+import com.majyd.casa.data.model.EconomyMovementOrigin
 import com.majyd.casa.data.model.EconomySettings
 import kotlinx.coroutines.flow.Flow
 import java.time.YearMonth
@@ -15,12 +16,22 @@ interface EconomyRepository {
     fun observeMovements(month: YearMonth): Flow<List<EconomyMovement>>
     fun observeMovementsBetween(start: YearMonth, end: YearMonth): Flow<List<EconomyMovement>>
     fun observeAllMovements(): Flow<List<EconomyMovement>>
+    fun observeAllExtraordinaryMovements(): Flow<List<EconomyMovement>>
     fun observeMonthlyBalances(start: YearMonth, end: YearMonth): Flow<List<EconomyMonthlyBalance>>
     fun observeSettings(): Flow<EconomySettings>
     suspend fun getMovementsBetween(start: YearMonth, end: YearMonth): List<EconomyMovement>
     suspend fun getAllMovements(): List<EconomyMovement>
     suspend fun ensureDefaults()
-    suspend fun saveMovement(id: String?, type: EconomyMovementType, amountCents: Long, categoryId: String, dateEpochDay: Long = java.time.LocalDate.now().toEpochDay()): EconomyMovement?
+    suspend fun saveMovement(
+        id: String?,
+        type: EconomyMovementType,
+        amountCents: Long,
+        categoryId: String,
+        dateEpochDay: Long = java.time.LocalDate.now().toEpochDay(),
+        origin: EconomyMovementOrigin = EconomyMovementOrigin.ORDINARY,
+        refundOfMovementId: String? = null,
+        concept: String = "",
+    ): EconomyMovement?
     suspend fun deleteMovement(id: String): EconomyMovement?
     suspend fun saveCategory(id: String?, type: EconomyMovementType, name: String): EconomyCategory?
     suspend fun archiveCategory(id: String)

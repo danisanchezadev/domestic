@@ -93,10 +93,40 @@ class CasaMigrationTest {
     }
 
     @Test
+    fun migrateFromRoom57_preservesMovementsAndAddsOrdinaryOriginDefaults() {
+        val name = "migration_57_extraordinary_movements"
+        helper.createDatabase(name, 57).apply {
+            execSQL("INSERT INTO economy_settings (householdId, fiscalStartMonth, currency, targetCents, minimumCents, updatedAt, version, updatedByDevice, initialSavingsCents, savingsStartMonthKey) VALUES ('household-a', 7, 'EUR', 100000, 50000, 12, 4, 'device-a', 1000000, '2027-07')")
+            execSQL("INSERT INTO economy_movements (id, householdId, type, amountCents, categoryId, dateEpochDay, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('movement-57', 'household-a', 'EXPENSE', 140000, 'cat-a', 21000, 0, 1, 2, 1, 'device-a')")
+            close()
+        }
+
+        helper.runMigrationsAndValidate(name, 58, true, MIGRATION_57_58).use { database ->
+            database.query("SELECT origin, refundOfMovementId, effectiveDateEpochDay, concept FROM economy_movements WHERE id = 'movement-57'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("ORDINARY", cursor.getString(0))
+                assertTrue(cursor.isNull(1))
+                assertTrue(cursor.isNull(2))
+                assertEquals("", cursor.getString(3))
+            }
+            database.query("SELECT initialSavingsCents, savingsStartMonthKey FROM economy_settings WHERE householdId = 'household-a'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1_000_000L, cursor.getLong(0))
+                assertEquals("2027-07", cursor.getString(1))
+            }
+            database.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('index_economy_movements_householdId_origin_dateEpochDay', 'index_economy_movements_refundOfMovementId')").use { cursor ->
+                var indexes = 0
+                while (cursor.moveToNext()) indexes++
+                assertEquals(2, indexes)
+            }
+        }
+    }
+
+    @Test
     fun migrateFromRoom2_emptyDatabase_reachesCurrentSchema() {
         helper.createDatabase(ROOM2_DB_NAME, 2).close()
 
-        helper.runMigrationsAndValidate(ROOM2_DB_NAME, 50, true, *ALL_MIGRATIONS).use {
+        helper.runMigrationsAndValidate(ROOM2_DB_NAME, 58, true, *ALL_MIGRATIONS).use {
             // Schema validation is the assertion for the complete migration chain.
         }
     }

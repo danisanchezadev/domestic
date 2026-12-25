@@ -8,6 +8,7 @@ import com.majyd.casa.data.model.EconomyMonthlyBalance
 import com.majyd.casa.data.model.EconomyMonthlyTarget
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
+import com.majyd.casa.data.model.EconomyMovementOrigin
 import com.majyd.casa.data.model.EconomySettings
 import com.majyd.casa.data.repository.EconomyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 data class EconomyUiState(
     val categories: List<EconomyCategory> = emptyList(),
@@ -37,6 +39,7 @@ data class EconomyUiState(
     val historyRange: Pair<YearMonth, YearMonth>? = null,
     val historyMonthMovements: List<EconomyMovement> = emptyList(),
     val allHistoryMovements: List<EconomyMovement> = emptyList(),
+    val extraordinaryMovements: List<EconomyMovement> = emptyList(),
     val target: EconomyMonthlyTarget = EconomyMonthlyTarget(YearMonth.now().toString(), 0, 0),
     val settings: EconomySettings = EconomySettings(),
     val savings: EconomySavingsState? = null,
@@ -46,16 +49,20 @@ data class EconomyUiState(
 data class EconomySavingsState(
     val referenceMonth: YearMonth,
     val initialCents: Long,
-    val currentMonth: YearMonth,
+    val currentDate: LocalDate,
     val monthlyBalances: Map<YearMonth, EconomyMonthlyBalance>,
+    val extraordinaryMovements: List<EconomyMovement>,
 ) {
     val accumulatedCents: Long
-        get() = EconomyCalculations.accumulatedSavings(initialCents, referenceMonth, currentMonth, monthlyBalances.values)
+        get() = EconomyCalculations.accumulatedSavings(
+            initialCents, referenceMonth, YearMonth.from(currentDate), currentDate, monthlyBalances.values, extraordinaryMovements,
+        )
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class EconomyViewModel @Inject constructor(private val repository: EconomyRepository) : ViewModel() {
+    private val movementWriteMutex = Mutex()
     private val error = MutableStateFlow<String?>(null)
     private val selectedMonth = MutableStateFlow(YearMonth.now())
     private val historyRange = MutableStateFlow<Pair<YearMonth, YearMonth>?>(null)
@@ -65,16 +72,20 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
     private val movements = selectedMonth.flatMapLatest { month -> repository.observeMovements(month).map { month to it } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private val settings = repository.observeSettings().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EconomySettings())
-    private val accumulationMonth = MutableStateFlow(YearMonth.now())
-    private val savings = combine(settings, accumulationMonth) { config, currentMonth -> config to currentMonth }
+    private val accumulationDate = MutableStateFlow(LocalDate.now())
+    private val savings = combine(settings, accumulationDate) { config, currentDate -> config to currentDate }
         .distinctUntilChanged()
-        .flatMapLatest { (config, currentMonth) ->
+        .flatMapLatest { (config, currentDate) ->
             val reference = config.savingsStartMonth
-            if (reference == null || reference >= currentMonth) {
-                flowOf(reference?.let { EconomySavingsState(it, config.initialSavingsCents, currentMonth, emptyMap()) })
+            if (reference == null) {
+                flowOf(null)
             } else {
-                repository.observeMonthlyBalances(reference, currentMonth.minusMonths(1)).map { balances ->
-                    EconomySavingsState(reference, config.initialSavingsCents, currentMonth, balances.associateBy { it.month })
+                val currentMonth = YearMonth.from(currentDate)
+                val monthlyBalances = if (reference < currentMonth) {
+                    repository.observeMonthlyBalances(reference, currentMonth.minusMonths(1))
+                } else flowOf(emptyList())
+                combine(monthlyBalances, repository.observeAllExtraordinaryMovements()) { balances, extraordinary ->
+                    EconomySavingsState(reference, config.initialSavingsCents, currentDate, balances.associateBy { it.month }, extraordinary)
                 }
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -89,6 +100,8 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
     private val allHistoryMovements = allHistoryRequested.flatMapLatest { requested ->
         if (requested) repository.observeAllMovements() else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val extraordinaryMovements = repository.observeAllExtraordinaryMovements()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val baseDataState = combine(categories, movements, historyMovements, historyMonthMovements) { cats, movementResult, historyResult, historyMonthValues ->
         EconomyUiState(
             categories = cats,
@@ -101,7 +114,9 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
     }
     private val baseTargetState = combine(baseDataState, target) { state, goal -> state.copy(target = goal) }
     private val baseUiState = combine(baseTargetState, settings) { state, config -> state.copy(settings = config) }
-    private val historyState = combine(baseUiState, allHistoryMovements) { state, all -> state.copy(allHistoryMovements = all) }
+    private val historyState = combine(baseUiState, allHistoryMovements, extraordinaryMovements) { state, all, extraordinary ->
+        state.copy(allHistoryMovements = all, extraordinaryMovements = extraordinary)
+    }
     private val stateWithSavings = combine(historyState, savings) { state, savingsState -> state.copy(savings = savingsState) }
     val uiState: StateFlow<EconomyUiState> = combine(stateWithSavings, error) { state, message -> state.copy(error = message) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EconomyUiState())
@@ -114,7 +129,10 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
     }
 
     fun clearError() { error.value = null }
-    fun updateCurrentMonth(month: YearMonth) { accumulationMonth.value = month }
+    fun updateCurrentMonth(month: YearMonth) {
+        accumulationDate.value = month.atDay(minOf(accumulationDate.value.dayOfMonth, month.lengthOfMonth()))
+    }
+    fun updateCurrentDate(date: LocalDate) { accumulationDate.value = date }
     fun loadTarget(month: YearMonth) { selectedMonth.value = month }
     fun loadHistory() { loadHistory(YearMonth.now().minusMonths(11), YearMonth.now()) }
     fun loadHistory(start: YearMonth, end: YearMonth) { historyRange.value = start to end }
@@ -146,15 +164,43 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
         onSaved()
     }
 
-    fun saveMovement(id: String?, type: EconomyMovementType, amountText: String, categoryId: String, date: LocalDate = LocalDate.now(), onSaved: () -> Unit = {}) = viewModelScope.launch {
-        val cents = parseCents(amountText)
-        if (cents == null || cents <= 0) { error.value = "Introduce un importe válido mayor que cero."; return@launch }
-        if (repository.saveMovement(id, type, cents, categoryId, date.toEpochDay()) == null) { error.value = "Selecciona una categoría válida."; return@launch }
-        error.value = null
-        onSaved()
+    fun saveMovement(
+        id: String?,
+        type: EconomyMovementType,
+        amountText: String,
+        categoryId: String,
+        date: LocalDate = LocalDate.now(),
+        origin: EconomyMovementOrigin = EconomyMovementOrigin.ORDINARY,
+        refundOfMovementId: String? = null,
+        concept: String = "",
+        onSaved: () -> Unit = {},
+    ) = viewModelScope.launch {
+        if (!movementWriteMutex.tryLock()) return@launch
+        try {
+            val cents = parseCents(amountText)
+            if (cents == null || cents <= 0) { error.value = "Introduce un importe válido mayor que cero."; return@launch }
+            if (repository.saveMovement(id, type, cents, categoryId, date.toEpochDay(), origin, refundOfMovementId, concept) == null) {
+                error.value = when {
+                    refundOfMovementId != null -> "La devolución debe corresponder a un gasto extraordinario activo, tener una fecha posterior y no superar el importe pendiente de devolver."
+                    origin == EconomyMovementOrigin.ORDINARY && id != null -> "No se puede cambiar el origen o la fecha: revisa las devoluciones registradas para este gasto."
+                    else -> "Selecciona una categoría válida y comprueba el origen y el importe del movimiento."
+                }
+                return@launch
+            }
+            error.value = null
+            onSaved()
+        } finally {
+            movementWriteMutex.unlock()
+        }
     }
 
-    fun deleteMovement(movement: EconomyMovement) = viewModelScope.launch { repository.deleteMovement(movement.id) }
+    fun deleteMovement(movement: EconomyMovement) = viewModelScope.launch {
+        if (repository.deleteMovement(movement.id) == null) {
+            error.value = if (movement.origin == EconomyMovementOrigin.EXTRAORDINARY && movement.refundOfMovementId == null) {
+                "No se puede eliminar este gasto mientras tenga devoluciones registradas. Elimina o corrige explícitamente las devoluciones primero."
+            } else "No se pudo eliminar el movimiento."
+        } else error.value = null
+    }
     fun saveCategory(id: String?, type: EconomyMovementType, name: String) = viewModelScope.launch { if (repository.saveCategory(id, type, name) == null) error.value = "La categoría está vacía o ya existe." }
     fun archiveCategory(category: EconomyCategory) = viewModelScope.launch { repository.archiveCategory(category.id) }
 

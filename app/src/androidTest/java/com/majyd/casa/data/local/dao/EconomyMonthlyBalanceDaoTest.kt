@@ -7,6 +7,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.DeviceIdentityEntity
 import com.majyd.casa.data.local.entities.EconomyMovementEntity
+import com.majyd.casa.data.model.EconomyCalculations
+import com.majyd.casa.data.model.EconomyMovement
+import com.majyd.casa.data.model.EconomyMovementOrigin
+import com.majyd.casa.data.model.EconomyMovementType
+import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -59,6 +64,49 @@ class EconomyMonthlyBalanceDaoTest {
         dao.upsertMovement(movement("expense", "EXPENSE", 35_000, epochDay).copy(deleted = true))
         val afterDelete = dao.observeMonthlyBalances(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).first().single()
         assertEquals(0L, afterDelete.expenseCents)
+    }
+
+    @Test
+    fun extraordinaryExpensesAndRefundsStayOutOfMonthlyAggregatesAndRemainReactive() = runBlocking {
+        val july = YearMonth.of(2027, 7)
+        dao.upsertMovement(movement("ordinary-expense", "EXPENSE", 10_000, july.atDay(1).toEpochDay()))
+        dao.upsertMovement(
+            movement("extra-expense", "EXPENSE", 140_000, july.atDay(1).toEpochDay())
+                .copy(origin = "EXTRAORDINARY", effectiveDateEpochDay = LocalDate.of(2027, 7, 18).toEpochDay()),
+        )
+        dao.upsertMovement(
+            movement("extra-refund", "EXPENSE", 20_000, july.atDay(1).toEpochDay())
+                .copy(origin = "EXTRAORDINARY", refundOfMovementId = "extra-expense", effectiveDateEpochDay = LocalDate.of(2027, 7, 29).toEpochDay()),
+        )
+
+        val ordinary = dao.observeMonthlyBalances(july.atDay(1).toEpochDay(), july.atEndOfMonth().toEpochDay()).first().single()
+        assertEquals(10_000L, ordinary.expenseCents)
+
+        val allExtra = dao.observeAllExtraordinaryMovements().first()
+        val models = allExtra.map {
+            EconomyMovement(
+                it.id,
+                EconomyMovementType.valueOf(it.type),
+                it.amountCents,
+                it.categoryId,
+                it.dateEpochDay,
+                it.deleted,
+                EconomyMovementOrigin.valueOf(it.origin),
+                it.refundOfMovementId,
+                it.effectiveDateEpochDay,
+            )
+        }
+        assertEquals(-120_000L, EconomyCalculations.extraordinaryDeltaCents(models, july, LocalDate.of(2027, 7, 31)))
+
+        dao.upsertMovement(
+            movement("extra-refund", "EXPENSE", 60_000, july.atDay(1).toEpochDay())
+                .copy(origin = "EXTRAORDINARY", refundOfMovementId = "extra-expense", effectiveDateEpochDay = LocalDate.of(2027, 7, 29).toEpochDay()),
+        )
+        val updated = dao.observeAllExtraordinaryMovements().first().map {
+            EconomyMovement(it.id, EconomyMovementType.valueOf(it.type), it.amountCents, it.categoryId, it.dateEpochDay, it.deleted, EconomyMovementOrigin.valueOf(it.origin), it.refundOfMovementId, it.effectiveDateEpochDay)
+        }
+        assertEquals(-80_000L, EconomyCalculations.extraordinaryDeltaCents(updated, july, LocalDate.of(2027, 7, 31)))
+        assertEquals(10_000L, dao.observeMonthlyBalances(july.atDay(1).toEpochDay(), july.atEndOfMonth().toEpochDay()).first().single().expenseCents)
     }
 
     private fun movement(id: String, type: String, amount: Long, day: Long, household: String = "household-a") =

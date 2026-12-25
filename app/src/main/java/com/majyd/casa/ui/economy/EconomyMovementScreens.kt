@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.majyd.casa.data.model.EconomyCalculations
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
+import com.majyd.casa.data.model.EconomyMovementOrigin
 import java.time.YearMonth
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,19 +51,22 @@ internal fun EconomyMovementsScreen(
     var showPeriodPicker by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     var typeFilter by remember { mutableStateOf<EconomyMovementType?>(null) }
+    var originFilter by remember { mutableStateOf<EconomyMovementOrigin?>(null) }
     var categoryFilter by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<EconomyMovement?>(null) }
     var pendingDelete by remember { mutableStateOf<EconomyMovement?>(null) }
+    var refundTarget by remember { mutableStateOf<EconomyMovement?>(null) }
 
     LaunchedEffect(month) { viewModel.loadTarget(month) }
     val loaded = state.movementsMonth == month
     val monthMovements = if (loaded) state.movements else emptyList()
     val filtered = monthMovements.filter { movement ->
         (typeFilter == null || movement.type == typeFilter) &&
+            (originFilter == null || movement.origin == originFilter) &&
             (categoryFilter == null || movement.categoryId == categoryFilter)
-    }.sortedWith(compareByDescending<EconomyMovement> { it.dateEpochDay }.thenByDescending { it.id })
+    }.sortedWith(compareByDescending<EconomyMovement> { it.effectiveDateEpochDay ?: it.dateEpochDay }.thenByDescending { it.id })
     val totals = EconomyCalculations.totals(monthMovements)
-    val filtersActive = typeFilter != null || categoryFilter != null
+    val filtersActive = typeFilter != null || originFilter != null || categoryFilter != null
 
     Scaffold(
         topBar = {
@@ -104,17 +108,42 @@ internal fun EconomyMovementsScreen(
                 item { Text("Ningún movimiento coincide con los filtros", fontWeight = FontWeight.Bold) }
             } else {
                 items(filtered, key = { it.id }) { movement ->
-                    MovementRow(movement, state.categories, onEdit = { editing = movement }, onDelete = { pendingDelete = movement })
+                    MovementRow(
+                        movement,
+                        state.categories,
+                        onEdit = { editing = movement },
+                        onDelete = { pendingDelete = movement },
+                        onRefund = { refundTarget = movement },
+                    )
                 }
             }
         }
     }
 
     if (showPeriodPicker) EconomyPeriodPickerDialog(month, onDismiss = { showPeriodPicker = false }, onSelected = { month = it; showPeriodPicker = false })
-    if (showFilters) EconomyFiltersDialog(state.categories, monthMovements.map { it.categoryId }.toSet(), typeFilter, categoryFilter, onDismiss = { showFilters = false }, onApply = { type, category -> typeFilter = type; categoryFilter = category; showFilters = false })
+    if (showFilters) EconomyFiltersDialog(
+        state.categories,
+        monthMovements.map { it.categoryId }.toSet(),
+        typeFilter,
+        categoryFilter,
+        originFilter,
+        onDismiss = { showFilters = false },
+        onApply = { type, category, origin -> typeFilter = type; categoryFilter = category; originFilter = origin; showFilters = false },
+    )
     editing?.let { movement ->
-        EconomyMovementDialog(movement.type, movement, month, state.categories, viewModel, onDismiss = { editing = null })
+        val original = movement.refundOfMovementId?.let { parentId -> state.extraordinaryMovements.firstOrNull { it.id == parentId } }
+        if (movement.refundOfMovementId != null && original != null) {
+            EconomyRefundDialog(original, movement, viewModel, onDismiss = { editing = null })
+        } else if (movement.refundOfMovementId != null) {
+            AlertDialog(
+                onDismissRequest = { editing = null },
+                title = { Text("Devolución pendiente", fontWeight = FontWeight.ExtraBold) },
+                text = { Text("Se conserva esta devolución, pero todavía no está disponible su gasto original sincronizado. No se aplica al ahorro hasta recibirlo.") },
+                confirmButton = { TextButton(onClick = { editing = null }) { Text("Cerrar") } },
+            )
+        } else EconomyMovementDialog(movement.type, movement, month, state.categories, viewModel, onDismiss = { editing = null })
     }
+    refundTarget?.let { original -> EconomyRefundDialog(original, null, viewModel, onDismiss = { refundTarget = null }) }
     pendingDelete?.let { movement ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -136,7 +165,7 @@ private fun PeriodSelector(month: YearMonth, onPrevious: () -> Unit, onNext: () 
 }
 
 internal fun sortEconomyMovements(movements: List<EconomyMovement>): List<EconomyMovement> =
-    movements.sortedWith(compareByDescending<EconomyMovement> { it.dateEpochDay }.thenByDescending { it.id })
+    movements.sortedWith(compareByDescending<EconomyMovement> { it.effectiveDateEpochDay ?: it.dateEpochDay }.thenByDescending { it.id })
 
 internal fun latestEconomyMovements(movements: List<EconomyMovement>, limit: Int = 5): List<EconomyMovement> =
     sortEconomyMovements(movements).take(limit.coerceAtLeast(0))

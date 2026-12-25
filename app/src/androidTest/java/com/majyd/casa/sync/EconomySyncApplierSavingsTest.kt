@@ -7,6 +7,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.DeviceIdentityEntity
 import com.majyd.casa.data.local.entities.EconomySettingsEntity
+import com.majyd.casa.data.model.EconomyCalculations
+import com.majyd.casa.data.model.EconomyMovement
+import com.majyd.casa.data.model.EconomyMovementOrigin
+import com.majyd.casa.data.model.EconomyMovementType
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -57,6 +64,63 @@ class EconomySyncApplierSavingsTest {
         assertEquals("2027-08", stored.savingsStartMonthKey)
     }
 
+    @Test
+    fun legacyMovementPayloadPreservesLocalOriginAndEffectiveDate() = runTest {
+        val effectiveDay = LocalDate.of(2027, 10, 12).toEpochDay()
+        database.economyDao().upsertMovement(
+            com.majyd.casa.data.local.entities.EconomyMovementEntity(
+                id = "extra-1", householdId = "household-a", type = "EXPENSE", amountCents = 140_000,
+                categoryId = "cat", dateEpochDay = YearMonth.of(2027, 10).atDay(1).toEpochDay(), deleted = false,
+                createdAt = 1, updatedAt = 1, version = 1, updatedByDevice = "local-device",
+                origin = "EXTRAORDINARY", effectiveDateEpochDay = effectiveDay, concept = "Aire acondicionado",
+            ),
+        )
+        val legacy = EconomyMovementSyncPayload(
+            "extra-1", "household-a", "EXPENSE", 150_000, "cat", YearMonth.of(2027, 10).atDay(1).toEpochDay(),
+            deleted = false, createdAt = 1, updatedAt = 2, version = 2, updatedByDevice = "remote-device",
+        )
+        assertTrue(applier.apply(movementOperation("legacy-extra", legacy, 2)))
+        val stored = database.economyDao().getMovement("extra-1")!!
+        assertEquals("EXTRAORDINARY", stored.origin)
+        assertEquals(effectiveDay, stored.effectiveDateEpochDay)
+        assertEquals(150_000L, stored.amountCents)
+        assertEquals("Aire acondicionado", stored.concept)
+    }
+
+    @Test
+    fun refundArrivingBeforeItsOriginalIsRetainedAndAppliedAfterOriginalArrives() = runTest {
+        val october = YearMonth.of(2027, 10)
+        val originalDate = LocalDate.of(2027, 10, 20)
+        val refundDate = LocalDate.of(2027, 10, 28)
+        val refund = EconomyMovementSyncPayload(
+            id = "refund-1", householdId = "household-a", type = "EXPENSE", amountCents = 30_000,
+            categoryId = "cat", dateEpochDay = october.atDay(1).toEpochDay(), deleted = false,
+            createdAt = 2, updatedAt = 2, version = 1, updatedByDevice = "remote-device",
+            origin = "EXTRAORDINARY", refundOfMovementId = "extra-1", classificationIncluded = true,
+            effectiveDateEpochDay = refundDate.toEpochDay(),
+        )
+        assertTrue(applier.apply(movementOperation("refund-op", refund, 1)))
+        assertEquals(1, database.economyDao().observeAllExtraordinaryMovements().first().size)
+        assertEquals(0L, savingsDelta(october))
+
+        val original = refund.copy(
+            id = "extra-1", amountCents = 100_000, updatedAt = 3, version = 1,
+            refundOfMovementId = null, effectiveDateEpochDay = originalDate.toEpochDay(),
+        )
+        assertTrue(applier.apply(movementOperation("expense-op", original, 1)))
+        assertEquals(-70_000L, savingsDelta(october))
+    }
+
+    private suspend fun savingsDelta(reference: YearMonth): Long {
+        val movements = database.economyDao().observeAllExtraordinaryMovements().first().map {
+            EconomyMovement(
+                it.id, EconomyMovementType.valueOf(it.type), it.amountCents, it.categoryId, it.dateEpochDay, it.deleted,
+                EconomyMovementOrigin.valueOf(it.origin), it.refundOfMovementId, it.effectiveDateEpochDay,
+            )
+        }
+        return EconomyCalculations.extraordinaryDeltaCents(movements, reference, LocalDate.of(2027, 10, 31))
+    }
+
     private fun operation(id: String, payload: EconomySettingsSyncPayload, version: Long) = SyncOperation(
         operationId = id,
         householdId = payload.householdId,
@@ -67,6 +131,19 @@ class EconomySyncApplierSavingsTest {
         updatedAt = payload.updatedAt,
         deviceId = "remote-device",
         deleted = false,
+        applied = false,
+    )
+
+    private fun movementOperation(id: String, payload: EconomyMovementSyncPayload, version: Long) = SyncOperation(
+        operationId = id,
+        householdId = payload.householdId,
+        entityType = "economy_movement",
+        entityId = payload.id,
+        payload = EconomySyncPayloadCodec.encode(payload),
+        version = version,
+        updatedAt = payload.updatedAt,
+        deviceId = payload.updatedByDevice,
+        deleted = payload.deleted,
         applied = false,
     )
 }

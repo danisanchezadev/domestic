@@ -67,6 +67,8 @@ import com.majyd.casa.data.model.EconomyCategory
 import com.majyd.casa.data.model.EconomyCalculations
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
+import com.majyd.casa.data.model.EconomyMovementOrigin
+import com.majyd.casa.ui.components.DomesticDatePickerDialog
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.delay
@@ -76,7 +78,9 @@ import kotlinx.coroutines.delay
 fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var entryType by remember { mutableStateOf<EconomyMovementType?>(null) }
+    var entryOrigin by remember { mutableStateOf(EconomyMovementOrigin.ORDINARY) }
     var editing by remember { mutableStateOf<EconomyMovement?>(null) }
+    var refundTarget by remember { mutableStateOf<EconomyMovement?>(null) }
     var showHistory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showSavingsBreakdown by remember { mutableStateOf(false) }
@@ -103,7 +107,7 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
         }
     }
     LaunchedEffect(selectedMonth) { viewModel.loadTarget(selectedMonth) }
-    LaunchedEffect(today.year, today.monthValue) { viewModel.updateCurrentMonth(YearMonth.from(today)) }
+    LaunchedEffect(today) { viewModel.updateCurrentDate(today) }
     if (showHistory) {
         EconomyHistoryScreen(
             state,
@@ -166,6 +170,9 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
     val expense = totals.expenseCents
     val investment = totals.investmentCents
     val balance = totals.liquidityCents
+    val extraordinaryMonthlyExpenses = state.extraordinaryMovements.asSequence()
+        .filter { it.refundOfMovementId == null && YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) == month }
+        .sumOf { it.amountCents }
     val isFutureMonth = isFutureEconomyMonth(month, YearMonth.from(today))
     val daysRemaining = month.lengthOfMonth() - today.dayOfMonth + 1
     val status = when { balance >= state.target.targetCents -> finance.income; balance >= state.target.minimumCents -> finance.minimum; balance >= 0L -> finance.warning; else -> finance.expense }
@@ -176,7 +183,7 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
         EconomyBackground {
             LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = { selectedMonth = selectedMonth.minusMonths(1) }) { DomesticIcon(DomesticIcons.ChevronLeft, "Mes anterior") }; Text(EconomyViewModel.formatMonth(month), Modifier.weight(1f, fill = false).clickable { showPeriodPicker = true }.padding(horizontal = 12.dp), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center); IconButton(onClick = { selectedMonth = selectedMonth.plusMonths(1) }) { DomesticIcon(DomesticIcons.ChevronRight, "Mes siguiente") } } }
-            item { if (isFutureMonth) EconomyFutureSummary(month) else EconomyMonthlySummary(month, balance, income, expense, investment, status, movementsLoaded) }
+            item { if (isFutureMonth) EconomyFutureSummary(month) else EconomyMonthlySummary(month, balance, income, expense, investment, extraordinaryMonthlyExpenses, status, movementsLoaded) }
             item {
                 EconomyAccumulatedSavingsCard(
                     state = state,
@@ -189,18 +196,48 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
                 item { EconomyLiquidityBar(income, balance, state.target.targetCents, state.target.minimumCents, status, onHelp = { showLiquidityHelp = true }) }
             }
             if (month == YearMonth.from(today)) item { Text("Quedan $daysRemaining días para finalizar el mes", Modifier.fillMaxWidth(), fontWeight = FontWeight.Bold) }
-            item { EconomyEntryButtons(onSelect = { entryType = it }) }
+            item { EconomyEntryButtons(
+                onSelect = { entryType = it; entryOrigin = EconomyMovementOrigin.ORDINARY },
+                onExtraordinary = { entryType = EconomyMovementType.EXPENSE; entryOrigin = EconomyMovementOrigin.EXTRAORDINARY },
+            ) }
             item { Text("Últimos movimientos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold) }
             if (!movementsLoaded) item { Text("Cargando movimientos…", fontWeight = FontWeight.Bold) }
             else if (latestMovements.isEmpty()) item { Text("Sin movimientos este mes", fontWeight = FontWeight.Bold) }
-            else items(latestMovements) { movement -> MovementRow(movement, state.categories, onEdit = { editing = movement }, onDelete = { pendingDelete = movement }) }
+            else items(latestMovements, key = { it.id }) { movement -> MovementRow(
+                movement,
+                state.categories,
+                onEdit = { editing = movement },
+                onDelete = { pendingDelete = movement },
+                onRefund = { refundTarget = movement },
+            ) }
             item { OutlinedButton(onClick = { movementsInitialMonth = month; movementsFromHistory = false; showMovements = true }, Modifier.fillMaxWidth()) { Text("Ver más", fontWeight = FontWeight.Bold) } }
             item { Button(onClick = { showHistory = true }, Modifier.fillMaxWidth()) { Text("Histórico y estadísticas", fontWeight = FontWeight.Bold) } }
             }
         }
     }
     state.error?.let { message -> AlertDialog(onDismissRequest = viewModel::clearError, title = { Text("Economía") }, text = { Text(message) }, confirmButton = { TextButton(onClick = viewModel::clearError) { Text("Cerrar") } }) }
-    (entryType ?: editing?.type)?.let { type -> EconomyMovementDialog(type, editing, month, state.categories, viewModel, onDismiss = { entryType = null; editing = null }) }
+    (entryType ?: editing?.type)?.let { type ->
+        val refundParent = editing?.refundOfMovementId?.let { parentId -> state.extraordinaryMovements.firstOrNull { it.id == parentId } }
+        if (editing?.refundOfMovementId != null) {
+            if (refundParent != null) EconomyRefundDialog(
+                original = refundParent,
+                editing = editing,
+                viewModel = viewModel,
+                onDismiss = { entryType = null; editing = null },
+            ) else AlertDialog(
+                onDismissRequest = { editing = null },
+                title = { Text("Devolución pendiente", fontWeight = FontWeight.ExtraBold) },
+                text = { Text("Se conserva esta devolución, pero todavía no está disponible su gasto original sincronizado. No se aplica al ahorro hasta recibirlo.") },
+                confirmButton = { TextButton(onClick = { editing = null }) { Text("Cerrar") } },
+            )
+        } else EconomyMovementDialog(type, editing, month, state.categories, viewModel, origin = editing?.origin ?: entryOrigin, onDismiss = { entryType = null; editing = null })
+    }
+    refundTarget?.let { original -> EconomyRefundDialog(
+        original = original,
+        editing = null,
+        viewModel = viewModel,
+        onDismiss = { refundTarget = null },
+    ) }
     pendingDelete?.let { movement ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -250,6 +287,7 @@ private fun EconomyMonthlySummary(
     income: Long,
     expense: Long,
     investment: Long,
+    extraordinaryExpenses: Long,
     status: Color,
     loaded: Boolean,
 ) {
@@ -260,7 +298,7 @@ private fun EconomyMonthlySummary(
                 Box(Modifier.fillMaxWidth()) {
                     AdaptiveMoneyText(EconomyViewModel.formatCents(balance), status)
                 }
-                EconomySummaryAmounts(income, expense, investment, Modifier.padding(horizontal = 18.dp))
+                EconomySummaryAmounts(income, expense, investment, extraordinaryExpenses, Modifier.padding(horizontal = 18.dp))
             } else {
                 Text("Cargando movimientos…", Modifier.padding(horizontal = 18.dp), fontWeight = FontWeight.Bold)
             }
@@ -308,7 +346,7 @@ private fun AdaptiveMoneyText(value: String, color: Color) {
 }
 
 @Composable
-private fun EconomySummaryAmounts(income: Long, expense: Long, investment: Long, modifier: Modifier = Modifier) {
+private fun EconomySummaryAmounts(income: Long, expense: Long, investment: Long, extraordinaryExpenses: Long, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val fontScale = LocalDensity.current.fontScale
         val compact = maxWidth < 380.dp || fontScale > 1.25f
@@ -317,12 +355,18 @@ private fun EconomySummaryAmounts(income: Long, expense: Long, investment: Long,
                 SummaryAmount("Ingresos", income, finance.income)
                 SummaryAmount("Gastos", expense, finance.expense)
                 SummaryAmount("Inversión", investment, finance.investment)
+                SummaryAmount("Gastos extraordinarios", extraordinaryExpenses, finance.expense)
             }
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                SummaryAmount("Ingresos", income, finance.income)
-                SummaryAmount("Gastos", expense, finance.expense)
-                SummaryAmount("Inversión", investment, finance.investment)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryAmount("Ingresos", income, finance.income, Modifier.weight(1f))
+                    SummaryAmount("Gastos", expense, finance.expense, Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryAmount("Inversión", investment, finance.investment, Modifier.weight(1f))
+                    SummaryAmount("Gastos extraordinarios", extraordinaryExpenses, finance.expense, Modifier.weight(1f))
+                }
             }
         }
     }
@@ -331,22 +375,23 @@ private fun EconomySummaryAmounts(income: Long, expense: Long, investment: Long,
 @Composable
 private fun SummaryAmount(label: String, amount: Long, color: Color, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(label, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = color, fontWeight = FontWeight.Bold, maxLines = 2)
         Text(EconomyViewModel.formatCents(amount), color = color, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-internal fun EconomyEntryButtons(onSelect: (EconomyMovementType) -> Unit) {
+internal fun EconomyEntryButtons(onSelect: (EconomyMovementType) -> Unit, onExtraordinary: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val fontScale = LocalDensity.current.fontScale
         val oneColumn = fontScale > 1.25f
-        val twoRows = !oneColumn && maxWidth < 480.dp
+        val twoRows = !oneColumn && maxWidth < 600.dp
         if (oneColumn) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 EconomyEntryButton("Ingreso", EconomyMovementType.INCOME, onSelect)
                 EconomyEntryButton("Gasto", EconomyMovementType.EXPENSE, onSelect)
                 EconomyEntryButton("Inversión", EconomyMovementType.INVESTMENT, onSelect)
+                Button(onClick = onExtraordinary, Modifier.fillMaxWidth()) { Text("Gasto extraordinario", fontWeight = FontWeight.Bold) }
             }
         } else if (twoRows) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -354,13 +399,17 @@ internal fun EconomyEntryButtons(onSelect: (EconomyMovementType) -> Unit) {
                     EconomyEntryButton("Ingreso", EconomyMovementType.INCOME, onSelect, Modifier.weight(1f))
                     EconomyEntryButton("Gasto", EconomyMovementType.EXPENSE, onSelect, Modifier.weight(1f))
                 }
-                EconomyEntryButton("Inversión", EconomyMovementType.INVESTMENT, onSelect, Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EconomyEntryButton("Inversión", EconomyMovementType.INVESTMENT, onSelect, Modifier.weight(1f))
+                    Button(onClick = onExtraordinary, Modifier.weight(1f)) { Text("Extraordinario", fontWeight = FontWeight.Bold, maxLines = 1) }
+                }
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 EconomyEntryButton("Ingreso", EconomyMovementType.INCOME, onSelect, Modifier.weight(1f))
                 EconomyEntryButton("Gasto", EconomyMovementType.EXPENSE, onSelect, Modifier.weight(1f))
                 EconomyEntryButton("Inversión", EconomyMovementType.INVESTMENT, onSelect, Modifier.weight(1f))
+                Button(onClick = onExtraordinary, Modifier.weight(1f)) { Text("Extraordinario", fontWeight = FontWeight.Bold, maxLines = 1) }
             }
         }
     }
@@ -407,9 +456,18 @@ internal fun EconomyPeriodPickerDialog(current: YearMonth, onDismiss: () -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EconomyFiltersDialog(categories: List<EconomyCategory>, movementCategoryIds: Set<String>, type: EconomyMovementType?, category: String?, onDismiss: () -> Unit, onApply: (EconomyMovementType?, String?) -> Unit) {
+internal fun EconomyFiltersDialog(
+    categories: List<EconomyCategory>,
+    movementCategoryIds: Set<String>,
+    type: EconomyMovementType?,
+    category: String?,
+    origin: EconomyMovementOrigin?,
+    onDismiss: () -> Unit,
+    onApply: (EconomyMovementType?, String?, EconomyMovementOrigin?) -> Unit,
+) {
     var selectedType by remember(type) { mutableStateOf(type) }
     var selectedCategory by remember(category) { mutableStateOf(category) }
+    var selectedOrigin by remember(origin) { mutableStateOf(origin) }
     var categoryExpanded by remember { mutableStateOf(false) }
     val availableCategories = categories.filter { it.id in movementCategoryIds && (selectedType == null || it.type == selectedType) }
     val selectedCategoryName = categories.firstOrNull { it.id == selectedCategory }?.let { if (it.deleted) "${it.name} (archivada)" else it.name } ?: "Todas"
@@ -420,8 +478,14 @@ internal fun EconomyFiltersDialog(categories: List<EconomyCategory>, movementCat
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Tipo", fontWeight = FontWeight.Bold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selectedType == null, { selectedType = null; selectedCategory = null }, label = { Text("Todos") })
+                    FilterChip(selectedType == null && selectedOrigin == null, { selectedType = null; selectedOrigin = null; selectedCategory = null }, label = { Text("Todos") })
                     EconomyMovementType.entries.forEach { value -> FilterChip(selectedType == value, { selectedType = if (selectedType == value) null else value; selectedCategory = null }, label = { Text(economyTypeLabel(value)) }) }
+                }
+                Text("Origen", fontWeight = FontWeight.Bold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selectedOrigin == null, { selectedOrigin = null }, label = { Text("Todos") })
+                    FilterChip(selectedOrigin == EconomyMovementOrigin.ORDINARY, { selectedOrigin = EconomyMovementOrigin.ORDINARY }, label = { Text("Ordinario") })
+                    FilterChip(selectedOrigin == EconomyMovementOrigin.EXTRAORDINARY, { selectedOrigin = EconomyMovementOrigin.EXTRAORDINARY }, label = { Text("Extraordinario") })
                 }
                 Text("Categoría", fontWeight = FontWeight.Bold)
                 ExposedDropdownMenuBox(categoryExpanded, { categoryExpanded = !categoryExpanded }) {
@@ -433,8 +497,8 @@ internal fun EconomyFiltersDialog(categories: List<EconomyCategory>, movementCat
                 }
             }
         },
-        confirmButton = { Button(onClick = { onApply(selectedType, selectedCategory) }) { Text("Aplicar", fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = { onApply(null, null) }) { Text("Limpiar") } },
+        confirmButton = { Button(onClick = { onApply(selectedType, selectedCategory, selectedOrigin) }) { Text("Aplicar", fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = { onApply(null, null, null) }) { Text("Limpiar") } },
     )
 }
 
@@ -460,26 +524,48 @@ private fun EconomyLiquidityHelpDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-internal fun MovementRow(movement: EconomyMovement, categories: List<EconomyCategory>, onEdit: () -> Unit, onDelete: () -> Unit) {
+internal fun MovementRow(
+    movement: EconomyMovement,
+    categories: List<EconomyCategory>,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onRefund: (() -> Unit)? = null,
+) {
     val category = categories.firstOrNull { it.id == movement.categoryId }?.name ?: "Categoría archivada"
-    val amountColor = when (movement.type) { EconomyMovementType.INCOME -> finance.income; EconomyMovementType.INVESTMENT -> finance.investment; EconomyMovementType.EXPENSE -> finance.expense }
+    val isRefund = movement.refundOfMovementId != null
+    val amountColor = when {
+        isRefund || movement.type == EconomyMovementType.INCOME -> finance.income
+        movement.type == EconomyMovementType.INVESTMENT -> finance.investment
+        else -> finance.expense
+    }
     var menuExpanded by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
             val compact = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.25f
             val details: @Composable () -> Unit = {
                 Text(category, fontWeight = FontWeight.Bold)
-                Text(economyTypeLabel(movement.type), style = MaterialTheme.typography.bodySmall)
-                Text(EconomyViewModel.formatDate(movement.dateEpochDay), style = MaterialTheme.typography.bodySmall)
+                if (movement.concept.isNotBlank()) Text(movement.concept)
+                Text(
+                    when {
+                        isRefund -> "Devolución extraordinaria"
+                        movement.origin == EconomyMovementOrigin.EXTRAORDINARY -> "Gasto extraordinario"
+                        else -> economyTypeLabel(movement.type)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(EconomyViewModel.formatDate(movement.effectiveDateEpochDay ?: movement.dateEpochDay), style = MaterialTheme.typography.bodySmall)
             }
             val amount: @Composable () -> Unit = {
-                Text((if (movement.type == EconomyMovementType.INCOME) "+" else "-") + EconomyViewModel.formatCents(movement.amountCents), color = amountColor, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.End)
+                Text((if (movement.type == EconomyMovementType.INCOME || isRefund) "+" else "-") + EconomyViewModel.formatCents(movement.amountCents), color = amountColor, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.End)
             }
             val actions: @Composable () -> Unit = {
                 Box {
                     IconButton(onClick = { menuExpanded = true }) { DomesticIcon(DomesticIcons.More, "Acciones") }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         DropdownMenuItem(text = { Text("Editar") }, onClick = { menuExpanded = false; onEdit() })
+                        if (!isRefund && movement.origin == EconomyMovementOrigin.EXTRAORDINARY) {
+                            DropdownMenuItem(text = { Text("Registrar devolución") }, onClick = { menuExpanded = false; onRefund?.invoke() })
+                        }
                         DropdownMenuItem(text = { Text("Eliminar") }, onClick = { menuExpanded = false; onDelete() })
                     }
                 }
@@ -503,6 +589,15 @@ internal fun MovementRow(movement: EconomyMovement, categories: List<EconomyCate
     }
 }
 
+internal fun defaultExtraordinaryEffectiveDate(
+    existingEffectiveDateEpochDay: Long?,
+    isNewMovement: Boolean,
+    selectedMonth: YearMonth,
+    currentMonth: YearMonth,
+    today: LocalDate,
+): LocalDate? = existingEffectiveDateEpochDay?.let(LocalDate::ofEpochDay)
+    ?: today.takeIf { isNewMovement && selectedMonth == currentMonth }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EconomyMovementDialog(
@@ -511,14 +606,19 @@ internal fun EconomyMovementDialog(
     defaultMonth: YearMonth,
     categories: List<EconomyCategory>,
     viewModel: EconomyViewModel,
+    origin: EconomyMovementOrigin = editing?.origin ?: EconomyMovementOrigin.ORDINARY,
     onDismiss: () -> Unit,
 ) {
     var amount by remember(editing) { mutableStateOf(editing?.let { "%.2f".format(java.util.Locale.US, it.amountCents / 100.0) } ?: "") }
+    var concept by remember(editing) { mutableStateOf(editing?.concept.orEmpty()) }
     var categoryId by remember(editing) { mutableStateOf(editing?.categoryId ?: categories.firstOrNull { it.type == type }?.id.orEmpty()) }
     var selectedMonth by remember(editing, defaultMonth) { mutableStateOf(editing?.let { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) } ?: defaultMonth) }
+    var selectedDate by remember(editing, defaultMonth) { mutableStateOf(defaultExtraordinaryEffectiveDate(editing?.effectiveDateEpochDay, editing == null, defaultMonth, YearMonth.now(), LocalDate.now())) }
+    var selectedOrigin by remember(editing, origin) { mutableStateOf(editing?.origin ?: origin) }
     var yearText by remember(editing, defaultMonth) { mutableStateOf(selectedMonth.year.toString()) }
     var expanded by remember { mutableStateOf(false) }
     var monthExpanded by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
     val options = categories.filter { it.type == type && !it.deleted }
     val enteredYear = EconomyViewModel.parseAccountingYear(yearText)
     val yearError = when {
@@ -531,15 +631,40 @@ internal fun EconomyMovementDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                if (type == EconomyMovementType.INCOME) "Nuevo ingreso" else if (type == EconomyMovementType.INVESTMENT) "Nueva inversión" else "Nuevo gasto",
-                fontWeight = FontWeight.ExtraBold,
-            )
-        },
+        title = { Text(
+            when {
+                type == EconomyMovementType.INCOME -> if (editing == null) "Nuevo ingreso" else "Editar ingreso"
+                type == EconomyMovementType.INVESTMENT -> if (editing == null) "Nueva inversión" else "Editar inversión"
+                selectedOrigin == EconomyMovementOrigin.EXTRAORDINARY -> if (editing == null) "Nuevo gasto extraordinario" else "Editar gasto extraordinario"
+                else -> if (editing == null) "Nuevo gasto" else "Editar gasto"
+            },
+            fontWeight = FontWeight.ExtraBold,
+        ) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text("Importe (€)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                if (type == EconomyMovementType.EXPENSE) {
+                    OutlinedTextField(
+                        value = concept,
+                        onValueChange = { concept = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Concepto (opcional)") },
+                        singleLine = true,
+                    )
+                }
+                if (type == EconomyMovementType.EXPENSE && editing?.refundOfMovementId == null) {
+                    Text("Origen del gasto", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selectedOrigin == EconomyMovementOrigin.ORDINARY, { selectedOrigin = EconomyMovementOrigin.ORDINARY }, label = { Text("Ordinario") })
+                    FilterChip(selectedOrigin == EconomyMovementOrigin.EXTRAORDINARY, {
+                        selectedOrigin = EconomyMovementOrigin.EXTRAORDINARY
+                        selectedDate = defaultExtraordinaryEffectiveDate(editing?.effectiveDateEpochDay, editing == null, defaultMonth, YearMonth.now(), LocalDate.now())
+                    }, label = { Text("Extraordinario") })
+                    }
+                    if (selectedOrigin == EconomyMovementOrigin.EXTRAORDINARY) {
+                        Text("Se descontará del ahorro acumulado, no del balance mensual ordinario.")
+                    }
+                }
                 ExposedDropdownMenuBox(expanded, { expanded = !expanded }) {
                     OutlinedTextField(
                         options.firstOrNull { it.id == categoryId }?.name.orEmpty(),
@@ -555,33 +680,104 @@ internal fun EconomyMovementDialog(
                         }
                     }
                 }
-                OutlinedTextField(yearText, { yearText = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text("Año contable") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = yearError != null, supportingText = { yearError?.let { Text(it) } }, singleLine = true)
-                ExposedDropdownMenuBox(monthExpanded, { monthExpanded = !monthExpanded }) {
-                    OutlinedTextField(
-                        EconomyViewModel.formatMonth(selectedMonth),
-                        {},
-                        Modifier.menuAnchor().fillMaxWidth(),
-                        readOnly = true,
-                        label = { Text("Mes contable") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(monthExpanded) },
-                    )
-                    ExposedDropdownMenu(monthExpanded, { monthExpanded = false }) {
-                        monthOptions.forEach { monthOption ->
-                            DropdownMenuItem(
-                                text = { Text(EconomyViewModel.formatMonth(monthOption)) },
-                                onClick = { selectedMonth = monthOption; monthExpanded = false },
-                            )
+                if (type == EconomyMovementType.EXPENSE && selectedOrigin == EconomyMovementOrigin.EXTRAORDINARY) {
+                    OutlinedButton(onClick = { showDatePicker = true }, Modifier.fillMaxWidth()) {
+                        Text(selectedDate?.let { "Fecha efectiva: ${EconomyViewModel.formatDate(it.toEpochDay())}" } ?: "Elegir fecha efectiva")
+                    }
+                } else {
+                    OutlinedTextField(yearText, { yearText = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text("Año contable") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = yearError != null, supportingText = { yearError?.let { Text(it) } }, singleLine = true)
+                    ExposedDropdownMenuBox(monthExpanded, { monthExpanded = !monthExpanded }) {
+                        OutlinedTextField(
+                            EconomyViewModel.formatMonth(selectedMonth),
+                            {},
+                            Modifier.menuAnchor().fillMaxWidth(),
+                            readOnly = true,
+                            label = { Text("Mes contable") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(monthExpanded) },
+                        )
+                        ExposedDropdownMenu(monthExpanded, { monthExpanded = false }) {
+                            monthOptions.forEach { monthOption ->
+                                DropdownMenuItem(
+                                    text = { Text(EconomyViewModel.formatMonth(monthOption)) },
+                                    onClick = { selectedMonth = monthOption; monthExpanded = false },
+                                )
+                            }
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(enabled = yearError == null, onClick = {
-                val accountingMonth = selectedMonth.withYear(selectedYear)
-                viewModel.saveMovement(editing?.id, type, amount, categoryId, accountingMonth.atDay(1), onSaved = onDismiss)
+            Button(enabled = yearError == null && (selectedOrigin != EconomyMovementOrigin.EXTRAORDINARY || selectedDate != null), onClick = {
+                val date = if (type == EconomyMovementType.EXPENSE && selectedOrigin == EconomyMovementOrigin.EXTRAORDINARY) {
+                    checkNotNull(selectedDate)
+                } else selectedMonth.withYear(selectedYear).atDay(1)
+                viewModel.saveMovement(editing?.id, type, amount, categoryId, date, selectedOrigin, concept = concept, onSaved = onDismiss)
             }) { Text("Guardar", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+    if (showDatePicker) DomesticDatePickerDialog(
+        initialDateEpochDay = selectedDate?.toEpochDay() ?: defaultMonth.atDay(1).toEpochDay(),
+        onDateSelected = { selectedDate = LocalDate.ofEpochDay(it) },
+        onDismiss = { showDatePicker = false },
+    )
+}
+
+@Composable
+internal fun EconomyRefundDialog(
+    original: EconomyMovement,
+    editing: EconomyMovement?,
+    viewModel: EconomyViewModel,
+    onDismiss: () -> Unit,
+) {
+    var amount by remember(editing) {
+        mutableStateOf(editing?.let { EconomyViewModel.formatCentsInput(it.amountCents) } ?: "")
+    }
+    var effectiveDate by remember(editing) {
+        mutableStateOf(editing?.let { LocalDate.ofEpochDay(it.effectiveDateEpochDay ?: it.dateEpochDay) } ?: LocalDate.now())
+    }
+    var showDatePicker by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (editing == null) "Registrar devolución" else "Editar devolución", fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Devolución de ${EconomyViewModel.formatCents(original.amountCents)}. Aumentará el ahorro acumulado, sin contar como ingreso ordinario.")
+                OutlinedTextField(
+                    amount,
+                    { amount = it },
+                    Modifier.fillMaxWidth(),
+                    label = { Text("Importe devuelto (€)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                )
+                OutlinedButton(onClick = { showDatePicker = true }, Modifier.fillMaxWidth()) {
+                    Text("Fecha efectiva: ${EconomyViewModel.formatDate(effectiveDate.toEpochDay())}")
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                viewModel.saveMovement(
+                    id = editing?.id,
+                    type = EconomyMovementType.EXPENSE,
+                    amountText = amount,
+                    categoryId = original.categoryId,
+                    date = effectiveDate,
+                    origin = EconomyMovementOrigin.EXTRAORDINARY,
+                    refundOfMovementId = original.id,
+                    concept = original.concept,
+                    onSaved = onDismiss,
+                )
+            }) { Text("Guardar", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+    if (showDatePicker) DomesticDatePickerDialog(
+        initialDateEpochDay = effectiveDate.toEpochDay(),
+        minDateEpochDay = original.effectiveDateEpochDay ?: original.dateEpochDay,
+        onDateSelected = { effectiveDate = LocalDate.ofEpochDay(it) },
+        onDismiss = { showDatePicker = false },
     )
 }

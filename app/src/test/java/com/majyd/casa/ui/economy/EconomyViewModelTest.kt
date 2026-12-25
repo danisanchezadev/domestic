@@ -8,7 +8,9 @@ import java.time.YearMonth
 import com.majyd.casa.data.model.EconomyCalculations
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
+import com.majyd.casa.data.model.EconomyMovementOrigin
 import com.majyd.casa.data.model.EconomyMonthlyBalance
+import java.time.LocalDate
 
 class EconomyViewModelTest {
     @Test
@@ -60,6 +62,114 @@ class EconomyViewModelTest {
         assertEquals(
             107_500L,
             EconomyCalculations.accumulatedSavings(100_000L, YearMonth.of(2027, 12), YearMonth.of(2028, 2), balances),
+        )
+    }
+
+    @Test
+    fun accumulatedSavingsIncludesExtraordinaryExpenseAndRefundWithoutChangingMonthlyBalance() {
+        val reference = YearMonth.of(2027, 7)
+        val october = YearMonth.of(2027, 10)
+        val currentDate = LocalDate.of(2027, 10, 15)
+        val balances = listOf(
+            EconomyMonthlyBalance(YearMonth.of(2027, 7), 80_000, 0, 0),
+            EconomyMonthlyBalance(YearMonth.of(2027, 8), 0, 20_000, 0),
+            EconomyMonthlyBalance(YearMonth.of(2027, 9), 65_000, 0, 0),
+            EconomyMonthlyBalance(october, 40_000, 0, 0),
+        )
+        val original = EconomyMovement(
+            "aircon", EconomyMovementType.EXPENSE, 140_000, "home", october.atDay(1).toEpochDay(),
+            origin = EconomyMovementOrigin.EXTRAORDINARY,
+            effectiveDateEpochDay = LocalDate.of(2027, 10, 10).toEpochDay(),
+        )
+        val refund = EconomyMovement(
+            "refund", EconomyMovementType.EXPENSE, 20_000, "home", october.atDay(1).toEpochDay(),
+            origin = EconomyMovementOrigin.EXTRAORDINARY,
+            refundOfMovementId = original.id,
+            effectiveDateEpochDay = LocalDate.of(2027, 10, 14).toEpochDay(),
+        )
+
+        assertEquals(985_000L, EconomyCalculations.accumulatedSavings(1_000_000L, reference, october, currentDate, balances, listOf(original)))
+        assertEquals(1_005_000L, EconomyCalculations.accumulatedSavings(1_000_000L, reference, october, currentDate, balances, listOf(original, refund)))
+        assertEquals(40_000L, EconomyCalculations.totals(listOf(original, refund, EconomyMovement("income-oct", EconomyMovementType.INCOME, 40_000, "income", october.atDay(1).toEpochDay()))).liquidityCents)
+        assertEquals(-120_000L, EconomyCalculations.extraordinaryDeltaCents(listOf(original, refund), reference, currentDate))
+    }
+
+    @Test
+    fun accumulatedSavingsRecalculatesRetroactiveOrdinaryChangesAndMonthRollover() {
+        val reference = YearMonth.of(2027, 7)
+        val current = YearMonth.of(2027, 10)
+        val balances = listOf(
+            EconomyMonthlyBalance(YearMonth.of(2027, 7), 80_000, 0, 0),
+            EconomyMonthlyBalance(YearMonth.of(2027, 8), 0, 20_000, 0),
+            EconomyMonthlyBalance(YearMonth.of(2027, 9), 65_000, 0, 0),
+            EconomyMonthlyBalance(YearMonth.of(2027, 10), 40_000, 0, 0),
+        )
+        val extraordinary = listOf(
+            EconomyMovement("aircon", EconomyMovementType.EXPENSE, 140_000, "home", current.atDay(1).toEpochDay(), origin = EconomyMovementOrigin.EXTRAORDINARY, effectiveDateEpochDay = LocalDate.of(2027, 10, 10).toEpochDay()),
+            EconomyMovement("refund", EconomyMovementType.EXPENSE, 20_000, "home", current.atDay(1).toEpochDay(), origin = EconomyMovementOrigin.EXTRAORDINARY, refundOfMovementId = "aircon", effectiveDateEpochDay = LocalDate.of(2027, 10, 14).toEpochDay()),
+        )
+        val retroactiveJuly = balances.map { if (it.month == reference) it.copy(expenseCents = 25_000) else it }
+
+        assertEquals(1_005_000L, EconomyCalculations.accumulatedSavings(1_000_000L, reference, current, LocalDate.of(2027, 10, 15), balances, extraordinary))
+        assertEquals(980_000L, EconomyCalculations.accumulatedSavings(1_000_000L, reference, current, LocalDate.of(2027, 10, 15), retroactiveJuly, extraordinary))
+        assertEquals(1_020_000L, EconomyCalculations.accumulatedSavings(1_000_000L, reference, current.plusMonths(1), LocalDate.of(2027, 11, 1), retroactiveJuly, extraordinary))
+    }
+
+    @Test
+    fun extraordinaryRefundsRespectReferenceDateFutureDateAndOriginalAmount() {
+        val reference = YearMonth.of(2027, 7)
+        val currentDate = LocalDate.of(2027, 10, 15)
+        val oldExpense = EconomyMovement("old", EconomyMovementType.EXPENSE, 10_000, "home", YearMonth.of(2027, 6).atDay(1).toEpochDay(), origin = EconomyMovementOrigin.EXTRAORDINARY, effectiveDateEpochDay = LocalDate.of(2027, 6, 20).toEpochDay())
+        val beforeReferenceRefund = EconomyMovement("old-return", EconomyMovementType.EXPENSE, 3_000, "home", YearMonth.of(2027, 6).atDay(1).toEpochDay(), origin = EconomyMovementOrigin.EXTRAORDINARY, refundOfMovementId = "old", effectiveDateEpochDay = LocalDate.of(2027, 6, 25).toEpochDay())
+        val afterReferenceRefund = EconomyMovement("later-return", EconomyMovementType.EXPENSE, 2_000, "home", YearMonth.of(2027, 8).atDay(1).toEpochDay(), origin = EconomyMovementOrigin.EXTRAORDINARY, refundOfMovementId = "old", effectiveDateEpochDay = LocalDate.of(2027, 8, 1).toEpochDay())
+        val futureExpense = EconomyMovement("future", EconomyMovementType.EXPENSE, 50_000, "home", YearMonth.of(2027, 10).atDay(1).toEpochDay(), origin = EconomyMovementOrigin.EXTRAORDINARY, effectiveDateEpochDay = LocalDate.of(2027, 11, 1).toEpochDay())
+        val oversizedRefund = EconomyMovement("over-return", EconomyMovementType.EXPENSE, 20_000, "home", YearMonth.of(2027, 9).atDay(1).toEpochDay(), origin = EconomyMovementOrigin.EXTRAORDINARY, refundOfMovementId = "old", effectiveDateEpochDay = LocalDate.of(2027, 9, 1).toEpochDay())
+
+        assertEquals(7_000L, EconomyCalculations.extraordinaryDeltaCents(listOf(oldExpense, beforeReferenceRefund, afterReferenceRefund, futureExpense, oversizedRefund), reference, currentDate))
+    }
+
+    @Test
+    fun extraordinaryMovementsNeverEnterOrdinaryTotalsOrCategoryExpenses() {
+        val movements = listOf(
+            EconomyMovement("ordinary", EconomyMovementType.EXPENSE, 1_000, "home", 1),
+            EconomyMovement("extra", EconomyMovementType.EXPENSE, 8_000, "home", 1, origin = EconomyMovementOrigin.EXTRAORDINARY, effectiveDateEpochDay = 1),
+            EconomyMovement("refund", EconomyMovementType.EXPENSE, 1_000, "home", 1, origin = EconomyMovementOrigin.EXTRAORDINARY, refundOfMovementId = "extra", effectiveDateEpochDay = 1),
+        )
+        val totals = EconomyCalculations.totals(movements)
+        assertEquals(1_000L, totals.expenseCents)
+        assertEquals(0L, totals.incomeCents)
+    }
+
+    @Test
+    fun refundValidationPreventsOverRefundAndLocksUnsafeOriginalEditsOrDeletion() {
+        val purchaseDate = LocalDate.of(2027, 10, 10)
+        val original = EconomyMovement(
+            "purchase", EconomyMovementType.EXPENSE, 100_000, "home", YearMonth.of(2027, 10).atDay(1).toEpochDay(),
+            origin = EconomyMovementOrigin.EXTRAORDINARY,
+            effectiveDateEpochDay = purchaseDate.toEpochDay(),
+        )
+        assertTrue(EconomyCalculations.canAcceptExtraordinaryRefund(original, 30_000, purchaseDate.plusDays(2).toEpochDay(), 0))
+        assertTrue(!EconomyCalculations.canAcceptExtraordinaryRefund(original, 80_000, purchaseDate.plusDays(2).toEpochDay(), 30_000))
+        assertTrue(!EconomyCalculations.canAcceptExtraordinaryRefund(original, 1_000, purchaseDate.minusDays(1).toEpochDay(), 0))
+        assertTrue(!EconomyCalculations.canEditExtraordinaryExpenseWithRefunds(EconomyMovementOrigin.ORDINARY, EconomyMovementType.EXPENSE, 100_000, purchaseDate.toEpochDay(), 30_000, purchaseDate.plusDays(1).toEpochDay()))
+        assertTrue(!EconomyCalculations.canEditExtraordinaryExpenseWithRefunds(EconomyMovementOrigin.EXTRAORDINARY, EconomyMovementType.EXPENSE, 20_000, purchaseDate.toEpochDay(), 30_000, purchaseDate.plusDays(1).toEpochDay()))
+        assertTrue(!EconomyCalculations.canEditExtraordinaryExpenseWithRefunds(EconomyMovementOrigin.EXTRAORDINARY, EconomyMovementType.EXPENSE, 100_000, purchaseDate.plusDays(2).toEpochDay(), 30_000, purchaseDate.plusDays(1).toEpochDay()))
+        assertTrue(!EconomyCalculations.canDeleteMovement(original, 1))
+        assertTrue(EconomyCalculations.canDeleteMovement(original, 0))
+    }
+
+    @Test
+    fun historicalExpenseRequiresAnExplicitEffectiveDateWhenConvertedToExtraordinary() {
+        val today = LocalDate.of(2027, 10, 15)
+        val october = YearMonth.of(2027, 10)
+        val july = YearMonth.of(2027, 7)
+
+        assertEquals(today, defaultExtraordinaryEffectiveDate(null, true, october, october, today))
+        assertNull(defaultExtraordinaryEffectiveDate(null, false, july, october, today))
+        assertNull(defaultExtraordinaryEffectiveDate(null, true, july, october, today))
+        assertEquals(
+            LocalDate.of(2027, 7, 21),
+            defaultExtraordinaryEffectiveDate(LocalDate.of(2027, 7, 21).toEpochDay(), false, july, october, today),
         )
     }
 

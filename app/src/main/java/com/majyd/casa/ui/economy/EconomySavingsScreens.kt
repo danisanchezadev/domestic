@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
 import java.time.YearMonth
+import java.time.LocalDate
 import java.util.Locale
 
 @Composable
@@ -186,6 +187,11 @@ internal fun EconomySavingsBreakdownScreen(
                     item { Text("El ahorro acumulado no está configurado.", Modifier.padding(vertical = 12.dp), fontWeight = FontWeight.Bold) }
                     item { Button(onClick = onSettings, Modifier.fillMaxWidth()) { Text("Configurar ahorro") } }
                 } else {
+                    val extraordinaryContributions = com.majyd.casa.data.model.EconomyCalculations.extraordinaryContributions(
+                        savings.extraordinaryMovements,
+                        savings.referenceMonth,
+                        savings.currentDate,
+                    )
                     item {
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -202,7 +208,7 @@ internal fun EconomySavingsBreakdownScreen(
                             TextButton(onClick = onSettings) { Text("Configurar") }
                         }
                     }
-                    val monthCount = java.time.temporal.ChronoUnit.MONTHS.between(savings.referenceMonth, savings.currentMonth).toInt().coerceAtLeast(0)
+                    val monthCount = java.time.temporal.ChronoUnit.MONTHS.between(savings.referenceMonth, YearMonth.from(savings.currentDate)).toInt().coerceAtLeast(0)
                     if (monthCount == 0) {
                         item { Text("Todavía no hay meses cerrados desde la referencia.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
@@ -220,6 +226,32 @@ internal fun EconomySavingsBreakdownScreen(
                             Text(
                                 EconomyViewModel.formatCents(cents),
                                 color = when { cents > 0L -> MaterialTheme.colorScheme.primary; cents < 0L -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.onSurfaceVariant },
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    item { Text("Gastos extraordinarios y devoluciones", Modifier.padding(top = 8.dp), fontWeight = FontWeight.ExtraBold) }
+                    val includedExtraordinary = savings.extraordinaryMovements.filter { it.id in extraordinaryContributions }
+                    if (includedExtraordinary.isEmpty()) {
+                        item { Text("Sin gastos extraordinarios efectivos desde la referencia.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    items(includedExtraordinary, key = { it.id }) { movement ->
+                        val contribution = extraordinaryContributions.getValue(movement.id)
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onOpenMonth(YearMonth.from(LocalDate.ofEpochDay(movement.effectiveDateEpochDay ?: movement.dateEpochDay))) }.padding(horizontal = 4.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    movement.concept.takeIf { it.isNotBlank() }
+                                        ?: if (movement.refundOfMovementId == null) "Gasto extraordinario" else "Devolución extraordinaria",
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(EconomyViewModel.formatDate(movement.effectiveDateEpochDay ?: movement.dateEpochDay), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(
+                                EconomyViewModel.formatCents(contribution),
+                                color = if (contribution >= 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                                 fontWeight = FontWeight.Bold,
                             )
                         }

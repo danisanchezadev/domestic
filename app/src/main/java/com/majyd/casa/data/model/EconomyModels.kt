@@ -3,6 +3,7 @@ package com.majyd.casa.data.model
 import java.time.YearMonth
 
 enum class EconomyMovementType { INCOME, EXPENSE, INVESTMENT }
+enum class EconomyMovementOrigin { ORDINARY, EXTRAORDINARY }
 
 data class EconomyCategory(
     val id: String,
@@ -18,7 +19,13 @@ data class EconomyMovement(
     val categoryId: String,
     val dateEpochDay: Long,
     val deleted: Boolean = false,
+    val origin: EconomyMovementOrigin = EconomyMovementOrigin.ORDINARY,
+    val refundOfMovementId: String? = null,
+    val effectiveDateEpochDay: Long? = null,
+    val concept: String = "",
 )
+
+fun EconomyMovement.effectiveDateEpochDayOrAccountingDate(): Long = effectiveDateEpochDay ?: dateEpochDay
 
 data class EconomyMonthlyTarget(
     val monthKey: String,
@@ -53,11 +60,77 @@ data class EconomyTotals(
 }
 
 object EconomyCalculations {
+    fun canAcceptExtraordinaryRefund(
+        original: EconomyMovement,
+        amountCents: Long,
+        effectiveDateEpochDay: Long,
+        alreadyRefundedCents: Long,
+    ): Boolean = amountCents > 0L && original.type == EconomyMovementType.EXPENSE &&
+        original.origin == EconomyMovementOrigin.EXTRAORDINARY && original.refundOfMovementId == null && !original.deleted &&
+        effectiveDateEpochDay >= original.effectiveDateEpochDayOrAccountingDate() && alreadyRefundedCents in 0..original.amountCents &&
+        amountCents <= original.amountCents - alreadyRefundedCents
+
+    fun canEditExtraordinaryExpenseWithRefunds(
+        origin: EconomyMovementOrigin,
+        type: EconomyMovementType,
+        amountCents: Long,
+        effectiveDateEpochDay: Long,
+        refundedCents: Long,
+        earliestRefundEpochDay: Long,
+    ): Boolean = origin == EconomyMovementOrigin.EXTRAORDINARY && type == EconomyMovementType.EXPENSE &&
+        amountCents >= refundedCents && effectiveDateEpochDay <= earliestRefundEpochDay
+
+    fun canDeleteMovement(movement: EconomyMovement, activeRefundCount: Int): Boolean =
+        !(movement.origin == EconomyMovementOrigin.EXTRAORDINARY && movement.refundOfMovementId == null && activeRefundCount > 0)
+
     fun totals(movements: Iterable<EconomyMovement>): EconomyTotals = EconomyTotals(
-        incomeCents = movements.filter { it.type == EconomyMovementType.INCOME }.sumOf { it.amountCents },
-        expenseCents = movements.filter { it.type == EconomyMovementType.EXPENSE }.sumOf { it.amountCents },
-        investmentCents = movements.filter { it.type == EconomyMovementType.INVESTMENT }.sumOf { it.amountCents },
+        incomeCents = movements.filter { isOrdinary(it) && it.type == EconomyMovementType.INCOME }.sumOf { it.amountCents },
+        expenseCents = movements.filter { isOrdinary(it) && it.type == EconomyMovementType.EXPENSE }.sumOf { it.amountCents },
+        investmentCents = movements.filter { isOrdinary(it) && it.type == EconomyMovementType.INVESTMENT }.sumOf { it.amountCents },
     )
+
+    fun isOrdinary(movement: EconomyMovement): Boolean =
+        movement.origin == EconomyMovementOrigin.ORDINARY && movement.refundOfMovementId == null
+
+    fun extraordinaryDeltaCents(
+        movements: Iterable<EconomyMovement>,
+        referenceMonth: YearMonth,
+        currentDate: java.time.LocalDate,
+    ): Long = extraordinaryContributions(movements, referenceMonth, currentDate).values.sum()
+
+    fun extraordinaryContributions(
+        movements: Iterable<EconomyMovement>,
+        referenceMonth: YearMonth,
+        currentDate: java.time.LocalDate,
+    ): Map<String, Long> {
+        val active = movements.filter { !it.deleted && it.origin == EconomyMovementOrigin.EXTRAORDINARY }
+        val byId = active.associateBy { it.id }
+        val start = referenceMonth.atDay(1).toEpochDay()
+        val end = currentDate.toEpochDay()
+        val contributions = linkedMapOf<String, Long>()
+        active.filter {
+            it.refundOfMovementId == null && it.type == EconomyMovementType.EXPENSE &&
+                it.effectiveDateEpochDayOrAccountingDate() in start..end
+        }.forEach { contributions[it.id] = -it.amountCents }
+        val refundGroups = active.asSequence()
+            .filter { it.refundOfMovementId != null }
+            .groupBy { it.refundOfMovementId }
+            .values
+        refundGroups.forEach parentLoop@{ linkedRefunds ->
+                val original = byId[linkedRefunds.first().refundOfMovementId]
+                    ?.takeIf { it.refundOfMovementId == null && it.type == EconomyMovementType.EXPENSE }
+                    ?: return@parentLoop
+                var remainingCents = original.amountCents
+                linkedRefunds.sortedWith(compareBy<EconomyMovement> { it.effectiveDateEpochDayOrAccountingDate() }.thenBy { it.id }).forEach refundLoop@{ refund ->
+                    val effectiveDay = refund.effectiveDateEpochDayOrAccountingDate()
+                    if (effectiveDay < original.effectiveDateEpochDayOrAccountingDate() || effectiveDay > end) return@refundLoop
+                    val appliedCents = minOf(refund.amountCents, remainingCents)
+                    remainingCents -= appliedCents
+                    if (effectiveDay >= start && appliedCents > 0L) contributions[refund.id] = appliedCents
+                }
+            }
+        return contributions
+    }
 
     fun marginToTarget(totals: EconomyTotals, targetCents: Long): Long = totals.liquidityCents - targetCents
 
@@ -79,6 +152,16 @@ object EconomyCalculations {
             .map { it.balanceCents }
             .asIterable(),
     )
+
+    fun accumulatedSavings(
+        initialCents: Long,
+        referenceMonth: YearMonth,
+        currentMonth: YearMonth,
+        currentDate: java.time.LocalDate,
+        monthlyBalances: Iterable<EconomyMonthlyBalance>,
+        extraordinaryMovements: Iterable<EconomyMovement>,
+    ): Long = accumulatedSavings(initialCents, referenceMonth, currentMonth, monthlyBalances) +
+        extraordinaryDeltaCents(extraordinaryMovements, referenceMonth, currentDate)
 
     /** Logarithmic visual scale: unlike a percentage of income it keeps growing for larger deficits. */
     fun negativeLiquidityScale(balanceCents: Long): Float {

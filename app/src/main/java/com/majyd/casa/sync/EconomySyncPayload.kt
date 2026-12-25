@@ -6,7 +6,24 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class EconomyCategorySyncPayload(val id: String, val householdId: String, val type: String, val name: String, val normalizedName: String, val deleted: Boolean, val createdAt: Long, val updatedAt: Long, val version: Long, val updatedByDevice: String)
 @Serializable
-data class EconomyMovementSyncPayload(val id: String, val householdId: String, val type: String, val amountCents: Long, val categoryId: String, val dateEpochDay: Long, val deleted: Boolean, val createdAt: Long, val updatedAt: Long, val version: Long, val updatedByDevice: String)
+data class EconomyMovementSyncPayload(
+    val id: String,
+    val householdId: String,
+    val type: String,
+    val amountCents: Long,
+    val categoryId: String,
+    val dateEpochDay: Long,
+    val deleted: Boolean,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val version: Long,
+    val updatedByDevice: String,
+    val origin: String = "ORDINARY",
+    val refundOfMovementId: String? = null,
+    val classificationIncluded: Boolean = false,
+    val effectiveDateEpochDay: Long? = null,
+    val concept: String = "",
+)
 @Serializable
 data class EconomyTargetSyncPayload(val householdId: String, val monthKey: String, val targetCents: Long, val minimumCents: Long, val createdAt: Long, val updatedAt: Long, val version: Long, val updatedByDevice: String)
 @Serializable
