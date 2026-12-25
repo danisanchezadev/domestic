@@ -19,6 +19,9 @@ import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.model.TripServiceSaveResult
 import com.majyd.casa.data.model.TripServiceDocumentItem
 import com.majyd.casa.data.model.TripActivitySaveResult
+import com.majyd.casa.data.model.TripAdditionalExpenseItem
+import com.majyd.casa.data.model.TripAdditionalExpenseSaveResult
+import com.majyd.casa.data.model.TripBudgetSaveResult
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.repository.TripRepository
 import com.majyd.casa.data.repository.SettingsRepository
@@ -69,6 +72,7 @@ class TripsViewModel @Inject constructor(
     private val savePreparationMutex = Mutex()
     private val saveLuggageMutex = Mutex()
     private val saveActivityMutex = Mutex()
+    private val costOperationMutex = Mutex()
     private val _savingActivity = MutableStateFlow(false)
     val savingActivity: StateFlow<Boolean> = _savingActivity
 
@@ -77,6 +81,22 @@ class TripsViewModel @Inject constructor(
     fun activities(id: String): Flow<List<TripActivityItem>> = repository.observeActivities(id).recoverObservation()
     fun catalogDecisions(id: String): Flow<List<TripCatalogDecisionItem>> = repository.observeCatalogDecisions(id).recoverObservation()
     fun services(id: String): Flow<List<TripServiceItem>> = repository.observeServices(id).recoverObservation()
+    fun additionalExpenses(id: String): Flow<List<TripAdditionalExpenseItem>> = repository.observeAdditionalExpenses(id).recoverObservation()
+    fun saveTripBudget(tripId: String, version: Long, amountMinor: Long?, currencyCode: String, onSaved: () -> Unit) = costOperation {
+        when (repository.saveTripBudget(tripId, version, amountMinor, currencyCode)) {
+            TripBudgetSaveResult.SAVED -> onSaved()
+            TripBudgetSaveResult.INVALID -> fail("Revisa el importe y la moneda del presupuesto.")
+            TripBudgetSaveResult.STALE -> fail("El viaje cambió en otro dispositivo. Vuelve a cargarlo antes de guardar el presupuesto.")
+        }
+    }
+    fun saveAdditionalExpense(item: TripAdditionalExpenseItem?, tripId: String, concept: String, amountMinor: Long, currencyCode: String, dateEpochDay: Long, notes: String, onSaved: () -> Unit) = costOperation {
+        when (repository.saveAdditionalExpense(item?.id, tripId, concept, amountMinor, currencyCode, dateEpochDay, notes, item?.version)) {
+            TripAdditionalExpenseSaveResult.SAVED -> onSaved()
+            TripAdditionalExpenseSaveResult.INVALID -> fail("Revisa el concepto, el importe, la moneda y la fecha.")
+            TripAdditionalExpenseSaveResult.STALE -> fail("El gasto cambió o se eliminó en otro dispositivo. Recarga sus datos antes de guardar.")
+        }
+    }
+    fun deleteAdditionalExpense(id: String) = operation { if (!repository.deleteAdditionalExpense(id)) fail("No se pudo eliminar el gasto adicional.") }
     fun serviceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>> = repository.observeServiceDocuments(serviceId).recoverObservation()
     fun addServiceDocument(serviceId: String, uri: Uri, displayName: String, mimeType: String, onAdded: () -> Unit) = operation {
         if (repository.addServiceDocument(serviceId, uri, displayName, mimeType) == null) fail("No se pudo asociar el documento al servicio activo.")
@@ -341,6 +361,21 @@ class TripsViewModel @Inject constructor(
             // The operation already published a user-facing validation message.
         } catch (error: Exception) {
             _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudo completar la operación."
+        }
+    }
+
+    private fun costOperation(block: suspend () -> Unit) = viewModelScope.launch {
+        if (!costOperationMutex.tryLock()) return@launch
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: OperationRejectedException) {
+            // Validation errors are already exposed to the user.
+        } catch (error: Exception) {
+            _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudo guardar el coste del viaje."
+        } finally {
+            costOperationMutex.unlock()
         }
     }
 

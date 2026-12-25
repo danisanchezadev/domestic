@@ -103,7 +103,10 @@ class RoomEconomyRepository @Inject constructor(
             val otherRefunds = economyDao.sumActiveRefunds(device.householdId, refundOfMovementId) -
                 if (current?.refundOfMovementId == refundOfMovementId && !current.deleted) current.amountCents else 0L
             if (original.householdId != device.householdId ||
-                !EconomyCalculations.canAcceptExtraordinaryRefund(movementModel(original), amountCents, dateEpochDay, otherRefunds)
+                !EconomyCalculations.canAcceptExtraordinaryRefund(
+                    movementModel(original), amountCents, dateEpochDay, otherRefunds,
+                    current?.amountCents?.takeIf { !current.deleted && current.refundOfMovementId == refundOfMovementId },
+                )
             ) return@withTransaction null
         }
         if (current != null && current.refundOfMovementId == null) {

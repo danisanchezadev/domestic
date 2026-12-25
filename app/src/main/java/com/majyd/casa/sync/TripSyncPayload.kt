@@ -96,6 +96,13 @@ data class TripSyncPayload(
     val documentByteSize: Long = 0,
     val documentSha256: String = "",
     val serviceDocument: ServiceDocumentSyncRecord? = null,
+    val tripBudgetAmountMinor: Long? = null,
+    val tripBudgetCurrencyCode: String = "EUR",
+    val tripBudgetSpecified: Boolean = false,
+    val additionalExpenseConcept: String = "",
+    val additionalExpenseAmountMinor: Long = 0L,
+    val additionalExpenseCurrencyCode: String = "EUR",
+    val additionalExpenseDateEpochDay: Long? = null,
 )
 
 object TripSyncPayloadCodec {

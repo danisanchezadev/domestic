@@ -18,6 +18,26 @@ class CasaMigrationTest {
     )
 
     @Test
+    fun migrateFromRoom58AddsOptionalTripBudgetAndEmptyAdditionalExpenses() {
+        val name = "migration_58_trip_costs"
+        helper.createDatabase(name, 58).apply {
+            execSQL("INSERT INTO trips (id, householdId, name, destination, startDate, endDate, participantIdsJson, coverImageBase64, notes, deleted, createdAt, updatedAt, version, updatedByDevice, coverAttachmentId, coverCropScale, coverCropOffsetX, coverCropOffsetY) VALUES ('trip-58', 'house-58', 'Viaje previo', 'Destino', 22000, 22004, '[]', NULL, '', 0, 1, 2, 3, 'device-58', NULL, 1.0, 0.0, 0.0)")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 59, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT budgetAmountMinor, budgetCurrencyCode FROM trips WHERE id = 'trip-58'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+                assertEquals("EUR", cursor.getString(1))
+            }
+            database.query("SELECT COUNT(*) FROM trip_additional_expenses WHERE tripId = 'trip-58'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+        }
+    }
+
+    @Test
     fun migrateFromRoom8_preservesShoppingAndTasks() {
         helper.createDatabase(DB_NAME, 8).apply {
             execSQL("INSERT INTO tasks (id, title, normalizedTitle, notes, assignee, completed, deleted, createdAt, updatedAt, version, dueDate, dueTimeMinutes, reminderMinutesBefore, completedAt, completedByPersonId, createdByDeviceId, updatedByDeviceId, assignmentType) VALUES ('task-old', 'Tarea antigua', 'tarea antigua', '', 'PERSON_ONE', 0, 0, 1, 1, 1, 20000, NULL, NULL, NULL, NULL, NULL, NULL, 'NONE')")

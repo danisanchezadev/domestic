@@ -53,6 +53,51 @@ class TripSyncApplierTest {
     }
 
     @Test
+    fun tripBudgetAndAdditionalExpensesSyncWithoutLegacyBudgetClearingOrResurrection() = runTest {
+        val budget = tripPayload("trip-1", 2, 20_000, 20_002).copy(
+            tripBudgetAmountMinor = 150_000L, tripBudgetCurrencyCode = "EUR", tripBudgetSpecified = true,
+        )
+        assertTrue(applier.apply(operation("trip-budget", "trip", budget, 2)))
+        assertEquals(150_000L, database.tripDao().getTrip("trip-1")?.budgetAmountMinor)
+
+        val legacyTripUpdate = tripPayload("trip-1", 3, 20_000, 20_002)
+        assertTrue(applier.apply(operation("trip-legacy-update", "trip", legacyTripUpdate, 3)))
+        assertEquals(150_000L, database.tripDao().getTrip("trip-1")?.budgetAmountMinor)
+
+        val expense = TripSyncPayload(
+            kind = "additional_expense", id = "expense-1", householdId = HOUSEHOLD, tripId = "trip-1",
+            additionalExpenseConcept = "Transporte urbano", additionalExpenseAmountMinor = 2_500L,
+            additionalExpenseCurrencyCode = "EUR", additionalExpenseDateEpochDay = 20_001L,
+            deleted = false, createdAt = 1, updatedAt = 4, version = 1, updatedByDevice = "remote",
+        )
+        val create = operation("expense-create", "trip_additional_expense", expense, 1)
+        assertTrue(applier.apply(create))
+        assertEquals("Transporte urbano", database.tripDao().getAdditionalExpense("expense-1")?.concept)
+        assertTrue(applier.apply(create))
+
+        val delete = expense.copy(deleted = true, updatedAt = 5, version = 2)
+        assertTrue(applier.apply(operation("expense-delete", "trip_additional_expense", delete, 2)))
+        assertTrue(database.tripDao().getAdditionalExpense("expense-1")?.deleted == true)
+        assertTrue(applier.apply(operation("expense-old-replay", "trip_additional_expense", expense, 1)))
+        assertTrue(database.tripDao().getAdditionalExpense("expense-1")?.deleted == true)
+    }
+
+    @Test
+    fun additionalExpenseWaitsForTripDependencyThenApplies() = runTest {
+        val expense = TripSyncPayload(
+            kind = "additional_expense", id = "expense-delayed", householdId = HOUSEHOLD, tripId = "trip-later",
+            additionalExpenseConcept = "Comida", additionalExpenseAmountMinor = 1_000L,
+            additionalExpenseCurrencyCode = "EUR", additionalExpenseDateEpochDay = 20_001L,
+            deleted = false, createdAt = 1, updatedAt = 2, version = 1, updatedByDevice = "remote",
+        )
+        val operation = operation("expense-delayed", "trip_additional_expense", expense, 1)
+        assertFalse(applier.apply(operation))
+        assertTrue(applier.apply(operation("trip-later-create", "trip", tripPayload("trip-later", 1, 20_000, 20_002), 1)))
+        assertTrue(applier.apply(operation))
+        assertEquals(1_000L, database.tripDao().getAdditionalExpense("expense-delayed")?.amountMinor)
+    }
+
+    @Test
     fun luggageCategorySyncPreservesCategoryForLegacyPayloads() = runTest {
         val newFormat = luggagePayload(1, false).copy(luggageCategory = "Tecnología")
         assertTrue(applier.apply(operation("bag-category-new", "trip_luggage", newFormat, 1)))

@@ -12,6 +12,7 @@ import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
 import com.majyd.casa.data.local.entities.TripAttachmentEntity
+import com.majyd.casa.data.local.entities.TripAdditionalExpenseEntity
 import kotlinx.coroutines.flow.Flow
 
 data class TripServiceWithDocumentCount(
@@ -34,6 +35,14 @@ interface TripDao {
     suspend fun getActiveTripForHousehold(id: String, householdId: String): TripEntity?
 
     @Upsert suspend fun upsertTrip(trip: TripEntity)
+
+    @Query("SELECT * FROM trip_additional_expenses WHERE tripId = :tripId AND deleted = 0 ORDER BY dateEpochDay DESC, createdAt DESC")
+    fun observeAdditionalExpenses(tripId: String): Flow<List<TripAdditionalExpenseEntity>>
+    @Query("SELECT * FROM trip_additional_expenses WHERE tripId = :tripId")
+    suspend fun getAllAdditionalExpensesForTrip(tripId: String): List<TripAdditionalExpenseEntity>
+    @Query("SELECT * FROM trip_additional_expenses WHERE id = :id LIMIT 1")
+    suspend fun getAdditionalExpense(id: String): TripAdditionalExpenseEntity?
+    @Upsert suspend fun upsertAdditionalExpense(item: TripAdditionalExpenseEntity)
 
     @Query("SELECT * FROM trip_preparation WHERE tripId = :tripId AND deleted = 0 ORDER BY completed ASC, name COLLATE NOCASE ASC")
     fun observePreparation(tripId: String): Flow<List<TripPreparationEntity>>

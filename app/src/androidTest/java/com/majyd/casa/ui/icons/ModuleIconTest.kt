@@ -112,7 +112,15 @@ class ModuleIconTest {
                 "economy" -> {
                     click("Mes siguiente")
                     click("Mes anterior")
-                    click("Ayuda sobre liquidez")
+                    val liquidityHelp = hasContentDescription("Ayuda sobre liquidez")
+                    rule.waitUntil(10_000) {
+                        runCatching {
+                            rule.onNode(hasScrollAction()).performScrollToNode(liquidityHelp)
+                            rule.onNode(liquidityHelp).assertIsDisplayed()
+                            true
+                        }.getOrDefault(false)
+                    }
+                    rule.onNode(liquidityHelp).performClick()
                     capture("help", dialog = true)
                     rule.onNodeWithText("Entendido").performClick()
                 }
@@ -124,6 +132,14 @@ class ModuleIconTest {
                     rule.onNodeWithText("Cerrar").performClick()
                 }
                 "trips" -> {
+                    val newTrip = hasContentDescription("Nuevo viaje")
+                    rule.waitUntil(10_000) {
+                        runCatching {
+                            rule.onNode(hasScrollAction()).performScrollToNode(newTrip)
+                            rule.onNode(newTrip, useUnmergedTree = true).assertExists()
+                            true
+                        }.getOrDefault(false)
+                    }
                     rule.onNodeWithContentDescription("Nuevo viaje", useUnmergedTree = true).performClick()
                     capture("trip-form")
                     click("Volver")

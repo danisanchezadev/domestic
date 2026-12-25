@@ -192,8 +192,8 @@ class TripsDashboardUiTest {
                 activeFixture = createFixture(trips, preferences)
                 rule.waitForIdle()
                 rule.onAllNodesWithContentDescription("Opciones del viaje").onFirst().performClick()
-                rule.onNodeWithText("Editar viaje").assertIsDisplayed()
                 rule.mainClock.advanceTimeBy(500)
+                rule.onNodeWithText("Editar viaje").assertIsDisplayed()
                 capture("via08r2-trip-menu-${theme.name.lowercase()}-${if (dark) "dark" else "light"}")
 
                 activeFixture = createFixture(emptyList(), preferences)

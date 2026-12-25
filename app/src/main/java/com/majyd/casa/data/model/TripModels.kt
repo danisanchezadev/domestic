@@ -18,6 +18,8 @@ data class TripItem(
     val coverCropOffsetX: Float = 0f,
     val coverCropOffsetY: Float = 0f,
     val version: Long = 0L,
+    val budgetAmountMinor: Long? = null,
+    val budgetCurrencyCode: String = "EUR",
 )
 
 object TripCoverCropRules {
@@ -116,6 +118,20 @@ data class TripServiceItem(
     val details: Map<String, String> = emptyMap(),
 )
 
+data class TripAdditionalExpenseItem(
+    val id: String,
+    val tripId: String,
+    val concept: String,
+    val amountMinor: Long,
+    val currencyCode: String,
+    val dateEpochDay: Long,
+    val notes: String = "",
+    val version: Long = 0L,
+)
+
+enum class TripBudgetSaveResult { SAVED, INVALID, STALE }
+enum class TripAdditionalExpenseSaveResult { SAVED, INVALID, STALE }
+
 data class TripServiceDocumentItem(
     val id: String,
     val serviceId: String,
@@ -164,6 +180,58 @@ object TripServiceRules {
             (paidAmountMinor == null || paidAmountMinor >= 0) &&
             (paidAmountMinor == null || totalAmountMinor == null || paidAmountMinor <= totalAmountMinor) &&
             linksValid
+    }
+}
+
+data class TripCurrencyCostSummary(
+    val currencyCode: String,
+    val contractedKnownMinor: Long,
+    val unknownContractedServices: Int,
+    val servicesPaidKnownMinor: Long,
+    val unknownPaidServices: Int,
+    val pendingKnownMinor: Long,
+    val unknownPendingServices: Int,
+    val additionalExpensesMinor: Long,
+    val finalForecastKnownMinor: Long,
+) {
+    val forecastIncomplete: Boolean get() = unknownContractedServices > 0
+    val totalPaidKnownMinor: Long get() = servicesPaidKnownMinor + additionalExpensesMinor
+    val totalPaidIncomplete: Boolean get() = unknownPaidServices > 0
+}
+
+object TripCostCalculations {
+    fun summarize(
+        services: Iterable<TripServiceItem>,
+        additionalExpenses: Iterable<TripAdditionalExpenseItem>,
+    ): Map<String, TripCurrencyCostSummary> {
+        val booked = services.filter { it.type != TripServiceType.GENERAL_INFO }.groupBy { it.currencyCode }
+        val extras = additionalExpenses.groupBy { it.currencyCode }
+        return (booked.keys + extras.keys).associateWith { currency ->
+            val currencyServices = booked[currency].orEmpty()
+            val currencyExpenses = extras[currency].orEmpty()
+            val contracted = currencyServices.sumOf { it.totalAmountMinor ?: 0L }
+            val paid = currencyServices.sumOf { it.paidAmountMinor ?: 0L }
+            val pending = currencyServices.sumOf { service ->
+                if (service.totalAmountMinor != null && service.paidAmountMinor != null) {
+                    (service.totalAmountMinor - service.paidAmountMinor).coerceAtLeast(0L)
+                } else 0L
+            }
+            val extrasTotal = currencyExpenses.sumOf { it.amountMinor }
+            val minimumForUnknownContract = currencyServices.sumOf { service ->
+                if (service.totalAmountMinor == null) service.paidAmountMinor ?: 0L else 0L
+            }
+            TripCurrencyCostSummary(
+                currencyCode = currency,
+                contractedKnownMinor = contracted,
+                unknownContractedServices = currencyServices.count { it.totalAmountMinor == null },
+                servicesPaidKnownMinor = paid,
+                unknownPaidServices = currencyServices.count { it.paidAmountMinor == null },
+                pendingKnownMinor = pending,
+                unknownPendingServices = currencyServices.count { it.totalAmountMinor == null || it.paidAmountMinor == null },
+                additionalExpensesMinor = extrasTotal,
+                finalForecastKnownMinor = contracted + minimumForUnknownContract + extrasTotal,
+            )
+        }
     }
 }
 

@@ -17,6 +17,8 @@ import com.majyd.casa.data.model.TripActivitySaveResult
 import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.model.TripServiceType
 import com.majyd.casa.data.model.TripServiceSaveResult
+import com.majyd.casa.data.model.TripAdditionalExpenseSaveResult
+import com.majyd.casa.data.model.TripBudgetSaveResult
 import com.majyd.casa.data.model.TripDashboardRules
 import com.majyd.casa.data.model.TripStatus
 import com.majyd.casa.sync.DeviceManager
@@ -426,6 +428,25 @@ class RoomTripPreparationIntegrityTest {
     fun serviceRejectsUnknownCurrency() = runBlocking {
         val invalid = TripServiceItem("", TRIP_ID, TripServiceType.HOTEL, "Alojamiento", currencyCode = "ZZZ")
         assertEquals(TripServiceSaveResult.INVALID, repository.saveService(null, invalid))
+    }
+
+    @Test
+    fun budgetAndAdditionalExpensePersistWithVersionChecksAndTombstoneDelete() = runBlocking {
+        val trip = requireNotNull(repository.getTripForEdit(TRIP_ID))
+        assertEquals(TripBudgetSaveResult.SAVED, repository.saveTripBudget(TRIP_ID, trip.version, 150_000L, "EUR"))
+        val budgeted = requireNotNull(repository.getTripForEdit(TRIP_ID))
+        assertEquals(150_000L, budgeted.budgetAmountMinor)
+        assertEquals(TripBudgetSaveResult.STALE, repository.saveTripBudget(TRIP_ID, trip.version, 200_000L, "EUR"))
+
+        assertEquals(TripAdditionalExpenseSaveResult.SAVED, repository.saveAdditionalExpense(null, TRIP_ID, "Metro", 2_500L, "EUR", 20_001L))
+        val first = repository.observeAdditionalExpenses(TRIP_ID).first().single()
+        assertEquals("Metro", first.concept)
+        assertEquals(2_500L, first.amountMinor)
+        assertEquals(TripAdditionalExpenseSaveResult.STALE, repository.saveAdditionalExpense(first.id, TRIP_ID, "Metro corregido", 3_000L, "EUR", 20_001L, expectedVersion = first.version - 1L))
+        assertEquals(TripAdditionalExpenseSaveResult.SAVED, repository.saveAdditionalExpense(first.id, TRIP_ID, "Metro corregido", 3_000L, "EUR", 20_001L, expectedVersion = first.version))
+        assertTrue(repository.deleteAdditionalExpense(first.id))
+        assertTrue(database.tripDao().getAdditionalExpense(first.id)?.deleted == true)
+        assertTrue(repository.observeAdditionalExpenses(TRIP_ID).first().isEmpty())
     }
 
     companion object {

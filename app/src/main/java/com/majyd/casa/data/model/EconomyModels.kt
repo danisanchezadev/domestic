@@ -76,10 +76,25 @@ object EconomyCalculations {
         amountCents: Long,
         effectiveDateEpochDay: Long,
         alreadyRefundedCents: Long,
-    ): Boolean = amountCents > 0L && original.type == EconomyMovementType.EXPENSE &&
-        original.origin == EconomyMovementOrigin.EXTRAORDINARY && original.refundOfMovementId == null && !original.deleted &&
-        effectiveDateEpochDay >= original.effectiveDateEpochDayOrAccountingDate() && alreadyRefundedCents in 0..original.amountCents &&
-        amountCents <= original.amountCents - alreadyRefundedCents
+        currentlyEditedRefundCents: Long? = null,
+    ): Boolean {
+        if (amountCents <= 0L || original.type != EconomyMovementType.EXPENSE ||
+            original.origin != EconomyMovementOrigin.EXTRAORDINARY || original.refundOfMovementId != null || original.deleted ||
+            effectiveDateEpochDay < original.effectiveDateEpochDayOrAccountingDate() || alreadyRefundedCents < 0L
+        ) return false
+
+        val editedAmount = currentlyEditedRefundCents ?: return alreadyRefundedCents <= original.amountCents &&
+            amountCents <= original.amountCents - alreadyRefundedCents
+        if (editedAmount <= 0L) return false
+
+        val wasAlreadyOverRefunded = alreadyRefundedCents > original.amountCents ||
+            editedAmount > original.amountCents - alreadyRefundedCents
+        return if (wasAlreadyOverRefunded) {
+            amountCents <= editedAmount
+        } else {
+            amountCents <= original.amountCents - alreadyRefundedCents
+        }
+    }
 
     fun canEditExtraordinaryExpenseWithRefunds(
         origin: EconomyMovementOrigin,

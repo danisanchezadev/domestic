@@ -117,6 +117,7 @@ internal fun TripDetailScreen(
     onPreparationItem: (TripPreparationItem) -> Unit,
     onItinerary: (Int?) -> Unit,
     onInformation: () -> Unit,
+    onCosts: () -> Unit = {},
     presentation: TripInProgressPresentationSettings = TripInProgressPresentationSettings(),
     onPresentationSettings: () -> Unit = {},
     onOpenActivity: (TripActivityItem) -> Unit = {},
@@ -206,6 +207,7 @@ internal fun TripDetailScreen(
                 onLuggage = onLuggage,
                 onItinerary = { onItinerary(null) },
                 onInformation = onInformation,
+                onCosts = onCosts,
             )
         }
 
@@ -243,6 +245,7 @@ internal fun TripDetailScreen(
                     onPreparation = onPreparation,
                     onLuggage = onLuggage,
                     onInformation = onInformation,
+                    onCosts = onCosts,
                     onInformationService = onInformationService,
                 )
             }
@@ -276,6 +279,7 @@ private fun TripDetailHeader(
     onLuggage: () -> Unit,
     onItinerary: () -> Unit,
     onInformation: () -> Unit,
+    onCosts: () -> Unit,
 ) {
     val image = when (colorTheme) {
         ColorTheme.GREEN -> R.drawable.travel_header_green
@@ -331,6 +335,7 @@ private fun TripDetailHeader(
                         DropdownMenuItem(text = { Text("Equipaje") }, onClick = { menuOpen = false; onLuggage() }, leadingIcon = { DomesticIcon(DomesticIcons.Trips, null) })
                         DropdownMenuItem(text = { Text("Itinerario") }, onClick = { menuOpen = false; onItinerary() }, leadingIcon = { DomesticIcon(DomesticIcons.Calendar, null) })
                         DropdownMenuItem(text = { Text("Información") }, onClick = { menuOpen = false; onInformation() }, leadingIcon = { DomesticIcon(DomesticIcons.Information, null) })
+                        DropdownMenuItem(text = { Text("Costes del viaje") }, onClick = { menuOpen = false; onCosts() }, leadingIcon = { DomesticIcon(DomesticIcons.Economy, null) })
                     }
                   }
                 }
@@ -938,12 +943,16 @@ internal fun TripInformationScreen(
                         val total = items.sumOf { it.totalAmountMinor ?: 0L }
                         val paid = items.sumOf { (it.paidAmountMinor ?: 0L).coerceAtMost(it.totalAmountMinor ?: Long.MAX_VALUE) }
                         val pending = (total - paid).coerceAtLeast(0L)
-                        Text("Total: ${formatMinorUnits(total, currency)} $currency")
-                        Text("Pagado: ${formatMinorUnits(paid, currency)} $currency · Pendiente: ${formatMinorUnits(pending, currency)} $currency", style = MaterialTheme.typography.bodySmall)
+                        val unknownTotals = items.count { it.totalAmountMinor == null }
+                        val unknownPaid = items.count { it.paidAmountMinor == null }
+                        Text("Coste conocido: ${formatMinorUnits(total, currency)} $currency${if (unknownTotals > 0) " (parcial)" else ""}")
+                        Text("Pagado conocido: ${formatMinorUnits(paid, currency)} $currency${if (unknownPaid > 0) " (parcial)" else ""} · Pendiente conocido: ${formatMinorUnits(pending, currency)} $currency", style = MaterialTheme.typography.bodySmall)
+                        if (unknownTotals > 0 || unknownPaid > 0) Text("Hay servicios con importes desconocidos; consulta Costes del viaje para ver el detalle.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (total > 0) androidx.compose.material3.LinearProgressIndicator(progress = { (paid.toDouble() / total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                         items.groupBy { it.type.group }.toSortedMap().forEach { (category, categoryItems) ->
                             val categoryTotal = categoryItems.sumOf { it.totalAmountMinor ?: 0L }
-                            Text("$category: ${formatMinorUnits(categoryTotal, currency)} $currency", style = MaterialTheme.typography.bodySmall)
+                            val categoryUnknown = categoryItems.any { it.totalAmountMinor == null }
+                            Text("$category: ${formatMinorUnits(categoryTotal, currency)} $currency${if (categoryUnknown) " (parcial)" else ""}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     val missing = services.count { it.type != TripServiceType.GENERAL_INFO && it.totalAmountMinor == null }
@@ -961,7 +970,14 @@ internal fun TripInformationScreen(
         }
     }
     deleting?.let { candidate ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Eliminar servicio") }, text = { Text("Se eliminará ${candidate.title}. Las actividades y preparativos asociados no se eliminarán.") }, confirmButton = { TextButton(onClick = { viewModel.deleteService(candidate.id); deleting = null }) { Text("Eliminar") } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } })
+        val declaredPaid = candidate.paidAmountMinor?.takeIf { it > 0L }
+        val message = buildString {
+            append("Se eliminará ${candidate.title}. Las actividades y preparativos asociados no se eliminarán.")
+            if (declaredPaid != null) {
+                append(" El importe pagado declarado (${formatMinorUnits(declaredPaid, candidate.currencyCode)} ${candidate.currencyCode}) dejará de aparecer en los costes del viaje. Esto no registra una devolución ni crea un movimiento en Economía.")
+            }
+        }
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Eliminar servicio") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { viewModel.deleteService(candidate.id); deleting = null }) { Text("Eliminar") } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } })
     }
 }
 
@@ -1400,8 +1416,8 @@ private fun TripServiceDetails(
         service.totalAmountMinor?.let { ServiceDetail("Coste total", "${formatMinorUnits(it, service.currencyCode)} ${service.currencyCode}") }
         service.paidAmountMinor?.let { ServiceDetail("Pagado", "${formatMinorUnits(it, service.currencyCode)} ${service.currencyCode}") }
         if (service.totalAmountMinor != null || service.paidAmountMinor != null) {
-            val remaining = ((service.totalAmountMinor ?: 0L) - (service.paidAmountMinor ?: 0L)).coerceAtLeast(0L)
-            ServiceDetail("Pendiente", "${formatMinorUnits(remaining, service.currencyCode)} ${service.currencyCode}")
+            val remaining = if (service.totalAmountMinor != null && service.paidAmountMinor != null) (service.totalAmountMinor - service.paidAmountMinor).coerceAtLeast(0L) else null
+            ServiceDetail("Pendiente", remaining?.let { "${formatMinorUnits(it, service.currencyCode)} ${service.currencyCode}" } ?: "Desconocido")
         }
         service.paymentDueDate?.let { ServiceDetail("Fecha límite de pago", LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("d 'de' MMMM yyyy", java.util.Locale("es", "ES")))) }
         service.cancellationInfo.takeIf(String::isNotBlank)?.let { ServiceDetail("Cancelación y condiciones", it) }

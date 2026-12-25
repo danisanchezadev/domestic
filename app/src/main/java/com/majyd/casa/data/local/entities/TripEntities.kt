@@ -25,6 +25,8 @@ data class TripEntity(
     @ColumnInfo(defaultValue = "1.0") val coverCropScale: Float = 1f,
     @ColumnInfo(defaultValue = "0.0") val coverCropOffsetX: Float = 0f,
     @ColumnInfo(defaultValue = "0.0") val coverCropOffsetY: Float = 0f,
+    val budgetAmountMinor: Long? = null,
+    @ColumnInfo(defaultValue = "'EUR'") val budgetCurrencyCode: String = "EUR",
 )
 
 @Entity(tableName = "trip_preparation", indices = [Index("tripId"), Index("deleted"), Index(value = ["tripId", "activeCatalogKey"], unique = true)])
@@ -153,4 +155,20 @@ data class TripAttachmentEntity(
     val createdAt: Long,
     val deleted: Boolean,
     val cleanupPending: Boolean,
+)
+
+@Entity(tableName = "trip_additional_expenses", indices = [Index("tripId"), Index("deleted"), Index("dateEpochDay")])
+data class TripAdditionalExpenseEntity(
+    @PrimaryKey val id: String,
+    val tripId: String,
+    val concept: String,
+    val amountMinor: Long,
+    val currencyCode: String,
+    val dateEpochDay: Long,
+    val notes: String,
+    val deleted: Boolean,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val version: Long,
+    val updatedByDevice: String,
 )

@@ -22,13 +22,14 @@ class SyncModelsTest {
     @Test
     fun dependencyOrderPlacesTripOwnersBeforeServicesAndKeepsSameTypeOrder() {
         val service = syncOperation("service", "trip_service", "service-1", createdAt = 1L)
+        val expense = syncOperation("expense", "trip_additional_expense", "expense-1", createdAt = 5L)
         val tripLater = syncOperation("trip-2", "trip", "trip-2", createdAt = 2L)
         val tripFirst = syncOperation("trip-1", "trip", "trip-1", createdAt = 3L)
         val devicePerson = syncOperation("association", "device_person", "device-2", createdAt = 0L)
         val person = syncOperation("person", "person", "person-1", createdAt = 4L)
-        val ordered = SyncDependencyOrder.sort(listOf(service, tripLater, tripFirst, devicePerson, person))
+        val ordered = SyncDependencyOrder.sort(listOf(expense, service, tripLater, tripFirst, devicePerson, person))
 
-        assertEquals(listOf("person", "association", "trip-2", "trip-1", "service"), ordered.map { it.operationId })
+        assertEquals(listOf("person", "association", "trip-2", "trip-1", "expense", "service"), ordered.map { it.operationId })
     }
 
     private fun syncOperation(id: String, type: String, entityId: String, createdAt: Long) = SyncOperation(

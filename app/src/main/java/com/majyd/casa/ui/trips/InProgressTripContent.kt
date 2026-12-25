@@ -43,6 +43,7 @@ internal fun InProgressTripContent(
     onPreparation: () -> Unit,
     onLuggage: () -> Unit,
     onInformation: () -> Unit,
+    onCosts: () -> Unit,
     onInformationService: (String) -> Unit,
 ) {
     var accommodationChoices by remember(trip.id) { mutableStateOf<List<TripServiceItem>?>(null) }
@@ -80,6 +81,7 @@ internal fun InProgressTripContent(
                     services,
                     today,
                     onInformation,
+                    onCosts,
                     onPreparation,
                     onLuggage,
                     onInformationService,
@@ -128,7 +130,7 @@ private fun availableTripQuickAccess(
     val values = services.orEmpty()
     if ("reservations" in settings.quickAccess && values.isNotEmpty()) available.add("reservations")
     if ("accommodation" in settings.quickAccess && values.any { service -> isRelevantStay(service, today) }) available.add("accommodation")
-    if ("costs" in settings.quickAccess && values.any { service -> service.totalAmountMinor != null || service.paidAmountMinor != null }) available.add("costs")
+    if ("costs" in settings.quickAccess) available.add("costs")
     if ("preparation" in settings.quickAccess) available.add("preparation")
     if ("luggage" in settings.quickAccess) available.add("luggage")
     return available
@@ -147,15 +149,17 @@ private fun routeInProgressQuickAction(
     services: List<TripServiceItem>?,
     today: Long,
     onInformation: () -> Unit,
+    onCosts: () -> Unit,
     onPreparation: () -> Unit,
     onLuggage: () -> Unit,
     onInformationService: (String) -> Unit,
     onChooseAccommodation: (List<TripServiceItem>) -> Unit,
 ) {
-    if (action == "reservations" || action == "costs") {
+    if (action == "reservations") {
         onInformation()
         return
     }
+    if (action == "costs") { onCosts(); return }
     if (action == "preparation") {
         onPreparation()
         return

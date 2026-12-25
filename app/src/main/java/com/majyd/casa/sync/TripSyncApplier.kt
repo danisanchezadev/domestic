@@ -10,6 +10,7 @@ import com.majyd.casa.data.local.entities.TripCatalogDecisionEntity
 import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
 import com.majyd.casa.data.local.entities.TripAttachmentEntity
+import com.majyd.casa.data.local.entities.TripAdditionalExpenseEntity
 import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripDateRules
@@ -42,6 +43,7 @@ class TripSyncApplier @Inject constructor(
                 "activity" -> "trip_activity"
                 "catalog_decision" -> "trip_catalog_decision"
                 "service" -> "trip_service"
+                "additional_expense" -> "trip_additional_expense"
                 else -> return@withTransaction false
             }
             if (operation.entityType != expectedType) return@withTransaction false
@@ -86,8 +88,12 @@ class TripSyncApplier @Inject constructor(
                             cropMatchesPhoto -> payload.coverCropOffsetY
                             else -> 0f
                         }
-                        dao.upsertTrip(TripEntity(payload.id, payload.householdId, payload.name, payload.destination, payload.startDate, payload.endDate, payload.participantIdsJson, local?.coverImageBase64, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, incomingCoverId, cropScale, cropOffsetX, cropOffsetY))
+                        if (payload.tripBudgetSpecified && ((payload.tripBudgetAmountMinor != null && payload.tripBudgetAmountMinor < 0L) || !isValidCurrency(payload.tripBudgetCurrencyCode))) return@withTransaction false
+                        dao.upsertTrip(TripEntity(payload.id, payload.householdId, payload.name, payload.destination, payload.startDate, payload.endDate, payload.participantIdsJson, local?.coverImageBase64, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, incomingCoverId, cropScale, cropOffsetX, cropOffsetY, if (payload.tripBudgetSpecified) payload.tripBudgetAmountMinor else local?.budgetAmountMinor, if (payload.tripBudgetSpecified) payload.tripBudgetCurrencyCode else local?.budgetCurrencyCode ?: "EUR"))
                         if (payload.deleted && local != null) {
+                            dao.getAllAdditionalExpensesForTrip(payload.id).filterNot { it.deleted }.forEach { expense ->
+                                dao.upsertAdditionalExpense(expense.copy(deleted = true, updatedAt = payload.updatedAt, version = expense.version + 1, updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId }))
+                            }
                             dao.getActiveServiceDocumentsForTrip(payload.id).forEach { document ->
                                 dao.upsertServiceDocument(document.copy(deleted = true, cleanupPending = true))
                                 if (dao.countActiveAttachmentReferences(document.attachmentId) == 0) dao.markAttachmentCleanupPending(document.attachmentId)
@@ -104,12 +110,40 @@ class TripSyncApplier @Inject constructor(
                 "activity" -> applyActivity(dao, operation, payload)
                 "catalog_decision" -> applyCatalogDecision(dao, operation, payload)
                 "service" -> applyService(dao, operation, payload)
+                "additional_expense" -> applyAdditionalExpense(dao, operation, payload)
                 else -> return@withTransaction false
             }
             if (accepted) record(operation)
             accepted
         }
     }
+
+    private suspend fun applyAdditionalExpense(
+        dao: com.majyd.casa.data.local.dao.TripDao,
+        operation: SyncOperation,
+        payload: TripSyncPayload,
+    ): Boolean {
+        val trip = dao.getTripForHousehold(payload.tripId, payload.householdId) ?: return false
+        if (trip.deleted && !payload.deleted) return false
+        if (!payload.deleted && (payload.additionalExpenseConcept.isBlank() || payload.additionalExpenseAmountMinor < 0L ||
+                payload.additionalExpenseDateEpochDay == null || !TripDateRules.isValidEpochDay(payload.additionalExpenseDateEpochDay) ||
+                !isValidCurrency(payload.additionalExpenseCurrencyCode) || payload.notes.length > 2000)) return false
+        val local = dao.getAdditionalExpense(payload.id)
+        if (local != null && local.tripId != payload.tripId) return false
+        if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId })) {
+            dao.upsertAdditionalExpense(TripAdditionalExpenseEntity(
+                id = payload.id, tripId = payload.tripId, concept = payload.additionalExpenseConcept,
+                amountMinor = payload.additionalExpenseAmountMinor, currencyCode = payload.additionalExpenseCurrencyCode,
+                dateEpochDay = payload.additionalExpenseDateEpochDay ?: local?.dateEpochDay ?: 0L,
+                notes = payload.notes, deleted = payload.deleted, createdAt = payload.createdAt,
+                updatedAt = payload.updatedAt, version = payload.version,
+                updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId },
+            ))
+        }
+        return true
+    }
+
+    private fun isValidCurrency(code: String): Boolean = code.length == 3 && runCatching { java.util.Currency.getInstance(code) }.isSuccess
 
     private suspend fun applyPreparation(dao: com.majyd.casa.data.local.dao.TripDao, operation: SyncOperation, payload: TripSyncPayload): Boolean {
         val trip = dao.getTripForHousehold(payload.tripId, payload.householdId) ?: return false
