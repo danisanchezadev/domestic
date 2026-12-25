@@ -50,4 +50,4 @@ VIA16-E deberá determinar cómo asociar el gasto adicional existente a un únic
 
 ## Publicación
 
-Commit funcional publicado: `b2b99d0` (`Remove trip budget functionality`). Push a `origin/main` completado. Esta anotación documental posterior registra la publicación; el SHA final de `main` se confirmará tras su commit.
+Commit funcional publicado: `b2b99d0` (`Remove trip budget functionality`). El informe quedó actualizado en `8a6a260` (`Record VIA16-D-R1 publication status`); ambos commits están publicados en `origin/main`, cuyo SHA verificado es `8a6a26017ffd11d1bd499af4022189403c4fb764`.
