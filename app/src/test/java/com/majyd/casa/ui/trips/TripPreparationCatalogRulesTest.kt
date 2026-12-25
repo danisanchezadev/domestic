@@ -6,17 +6,19 @@ import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.data.model.TripPreparationItem
 import com.majyd.casa.data.model.TripDashboardRules
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TripPreparationCatalogRulesTest {
     @Test
-    fun catalogUsesTwelveCollapsedByDefaultCategoriesAndRetainsPackingIdentity() {
+    fun catalogUsesTwelveCategoriesAndRetainsPackingIdentityWithoutProjectBudgetTask() {
         assertEquals(12, TripCatalog.categories.size)
-        assertEquals(176, TripCatalog.entries.size)
+        assertEquals(175, TripCatalog.entries.size)
         assertEquals(TripCatalog.id("Equipaje y compras", "Preparar equipaje"), TripCatalog.PACKING_PREPARATION_ID)
         assertTrue(TripCatalog.categories.all { it.entries.isNotEmpty() })
         assertEquals(TripCatalog.entries.size, TripCatalog.entries.map { it.id }.distinct().size)
+        assertFalse(TripCatalog.entries.any { it.name.contains("presupuesto", ignoreCase = true) })
     }
 
     @Test

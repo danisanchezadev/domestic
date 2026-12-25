@@ -19,11 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -79,15 +77,10 @@ internal fun TripCostsScreen(
     val expenseState by expenseObservations.collectAsStateWithLifecycle(TripsObservation.Loading)
     val services = (serviceState as? TripsObservation.Loaded)?.value
     val expenses = (expenseState as? TripsObservation.Loaded)?.value
-    val summaries = remember(services, expenses, trip.budgetAmountMinor, trip.budgetCurrencyCode) {
-        val calculated = TripCostCalculations.summarize(services.orEmpty(), expenses.orEmpty())
-        if (trip.budgetAmountMinor != null && trip.budgetCurrencyCode !in calculated) calculated + (trip.budgetCurrencyCode to TripCurrencyCostSummary(trip.budgetCurrencyCode, 0, 0, 0, 0, 0, 0, 0, 0)) else calculated
-    }
+    val summaries = remember(services, expenses) { TripCostCalculations.summarize(services.orEmpty(), expenses.orEmpty()) }
     val summaryRows = remember(summaries) { summaries.values.sortedBy { it.currencyCode } }
     val serviceRows = remember(services) { buildServiceCostRows(services.orEmpty()) }
-    var editingBudget by remember(trip.id) { mutableStateOf(false) }
     var expenseEditor by remember(trip.id) { mutableStateOf<TripAdditionalExpenseItem?>(null) }
-    var creatingExpense by remember(trip.id) { mutableStateOf(false) }
     var expenseToDelete by remember { mutableStateOf<TripAdditionalExpenseItem?>(null) }
     val header = when (colorTheme) {
         ColorTheme.GREEN -> R.drawable.travel_header_green
@@ -101,7 +94,6 @@ internal fun TripCostsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
         item { TripCostsHeader(trip, header, viewModel, onBack) }
-        item { TripBudgetCard(trip, viewModel) { editingBudget = true } }
         if (serviceState is TripsObservation.Failed || expenseState is TripsObservation.Failed) {
             item {
                 Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -112,9 +104,9 @@ internal fun TripCostsScreen(
         } else if (services == null || expenses == null) {
             item { Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
         } else {
-            item { Text("Resumen", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+            item { Text("Resumen económico", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
             if (summaries.isEmpty()) item { Text("Aún no hay costes registrados.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(summaryRows, key = { "summary-${it.currencyCode}" }) { summary -> TripCostSummaryCard(summary, summaries.keys, trip.budgetAmountMinor, trip.budgetCurrencyCode) }
+            items(summaryRows, key = { "summary-${it.currencyCode}" }) { summary -> TripCostSummaryCard(summary) }
             if (serviceRows.isNotEmpty()) item { Text("Servicios contratados", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
             items(serviceRows, key = { it.key }) { row ->
                 when (row) {
@@ -122,20 +114,15 @@ internal fun TripCostsScreen(
                     is TripServiceCostRow.Service -> TripContractedServiceCard(row.item, onOpenService)
                 }
             }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Gastos adicionales", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Button(onClick = { creatingExpense = true }) { Text("Añadir") }
-                }
+            if (expenses.isNotEmpty()) {
+                item { Text("Gastos adicionales registrados", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+                items(expenses, key = { "expense-${it.id}" }) { expense -> TripAdditionalExpenseRow(expense, onEdit = { expenseEditor = expense }, onDelete = { expenseToDelete = expense }) }
             }
-            if (expenses.isEmpty()) item { Text("No hay gastos adicionales.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(expenses, key = { "expense-${it.id}" }) { expense -> TripAdditionalExpenseRow(expense, onEdit = { expenseEditor = expense }, onDelete = { expenseToDelete = expense }) }
             item { Spacer(Modifier.height(8.dp)) }
         }
         }
     }
-    if (editingBudget) BudgetEditorDialog(trip, viewModel) { editingBudget = false }
-    if (creatingExpense || expenseEditor != null) ExpenseEditorDialog(trip, expenseEditor, viewModel) { creatingExpense = false; expenseEditor = null }
+    expenseEditor?.let { ExpenseEditorDialog(trip, it, viewModel) { expenseEditor = null } }
     expenseToDelete?.let { expense ->
         AlertDialog(
             onDismissRequest = { expenseToDelete = null }, title = { Text("Eliminar gasto") },
@@ -186,52 +173,17 @@ private fun TripCostsHeader(trip: TripItem, header: Int, viewModel: TripsViewMod
 }
 
 @Composable
-private fun TripBudgetCard(trip: TripItem, viewModel: TripsViewModel, onEdit: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Presupuesto", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onEdit) { Text(if (trip.budgetAmountMinor == null) "Establecer" else "Editar") }
-            }
-            Text(trip.budgetAmountMinor?.let { formatTripMoney(it, trip.budgetCurrencyCode) } ?: "No establecido", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            if (trip.budgetAmountMinor != null) TextButton(onClick = { viewModel.saveTripBudget(trip.id, trip.version, null, trip.budgetCurrencyCode) {} }) { Text("Quitar presupuesto") }
-        }
-    }
-}
-
-@Composable
-private fun TripCostSummaryCard(
-    summary: TripCurrencyCostSummary,
-    currencies: Set<String>,
-    budgetAmountMinor: Long?,
-    budgetCurrencyCode: String,
-) {
-    val budgetComparable = budgetAmountMinor != null && budgetCurrencyCode == summary.currencyCode
-    val otherCurrencyCosts = currencies.any { it != budgetCurrencyCode }
-    val margin = if (budgetComparable) budgetAmountMinor!! - summary.finalForecastKnownMinor else null
-    val complete = !summary.forecastIncomplete && !otherCurrencyCosts
+private fun TripCostSummaryCard(summary: TripCurrencyCostSummary) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Importes en ${summary.currencyCode}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Coste total registrado · ${summary.currencyCode}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(formatTripMoney(summary.costTotalKnownMinor, summary.currencyCode), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            if (summary.costTotalIncomplete) Text("Importe parcial: faltan costes de servicios.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Resumen", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             CostLine("Coste contratado conocido", formatTripMoney(summary.contractedKnownMinor, summary.currencyCode))
-            if (summary.unknownContractedServices > 0) Text("Hay ${summary.unknownContractedServices} servicio(s) sin coste conocido; el subtotal es parcial.", color = MaterialTheme.colorScheme.error)
-            CostLine("Pagado en servicios", formatTripMoney(summary.servicesPaidKnownMinor, summary.currencyCode) + if (summary.unknownPaidServices > 0) " (parcial)" else "")
-            CostLine("Total pagado conocido", formatTripMoney(summary.totalPaidKnownMinor, summary.currencyCode) + if (summary.totalPaidIncomplete) " (parcial)" else "")
-            CostLine("Pendiente de pago", if (summary.unknownPendingServices > 0) "Desconocido / parcial: ${formatTripMoney(summary.pendingKnownMinor, summary.currencyCode)}" else formatTripMoney(summary.pendingKnownMinor, summary.currencyCode))
+            CostLine("Total pagado", formatTripMoney(summary.totalPaidKnownMinor, summary.currencyCode) + if (summary.totalPaidIncomplete) " (parcial)" else "")
+            CostLine("Pendiente de pago", if (summary.unknownPendingServices > 0) "Al menos ${formatTripMoney(summary.pendingKnownMinor, summary.currencyCode)}; faltan datos" else formatTripMoney(summary.pendingKnownMinor, summary.currencyCode))
             CostLine("Gastos adicionales", formatTripMoney(summary.additionalExpensesMinor, summary.currencyCode))
-            CostLine("Coste final previsto", formatTripMoney(summary.finalForecastKnownMinor, summary.currencyCode) + if (summary.forecastIncomplete) " (mínimo conocido)" else "")
-            if (budgetComparable) {
-                val marginValue = checkNotNull(margin)
-                CostLine(if (marginValue >= 0L) "Margen" else "Exceso sobre presupuesto", formatTripMoney(kotlin.math.abs(marginValue), summary.currencyCode))
-                if (budgetAmountMinor!! > 0L) LinearProgressIndicator(
-                    progress = { (summary.finalForecastKnownMinor.toDouble() / budgetAmountMinor.toDouble()).toFloat().coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(if (!complete) "Comparación provisional: faltan costes o hay otras monedas sin conversión." else if (marginValue >= 0) "Dentro del presupuesto" else "Presupuesto superado", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (summary.totalPaidIncomplete) Text("El total pagado es parcial porque faltan cantidades declaradas.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (budgetAmountMinor != null) {
-                Text("Margen no comparable: este resumen está en otra moneda.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
     }
 }
@@ -265,28 +217,7 @@ private fun TripAdditionalExpenseRow(expense: TripAdditionalExpenseItem, onEdit:
 }
 
 @Composable
-private fun BudgetEditorDialog(trip: TripItem, viewModel: TripsViewModel, onDismiss: () -> Unit) {
-    var amount by remember(trip.id) { mutableStateOf(trip.budgetAmountMinor?.let { formatInputAmount(it, trip.budgetCurrencyCode) }.orEmpty()) }
-    var currency by remember(trip.id) { mutableStateOf(trip.budgetCurrencyCode) }
-    var invalid by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss, title = { Text("Presupuesto del viaje") },
-        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(amount, { amount = it; invalid = false }, label = { Text("Importe (vacío para quitar)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = invalid)
-            OutlinedTextField(currency, { currency = it.uppercase(Locale.ROOT).take(3) }, label = { Text("Moneda (ISO 4217)") }, singleLine = true)
-            if (invalid) Text("Introduce un importe válido y una moneda ISO admitida.", color = MaterialTheme.colorScheme.error)
-        } },
-        confirmButton = { TextButton(onClick = {
-            val minor = if (amount.isBlank()) null else parseTripMoney(amount, currency)
-            if (amount.isNotBlank() && minor == null || !validCurrency(currency)) invalid = true
-            else viewModel.saveTripBudget(trip.id, trip.version, minor, currency) { onDismiss() }
-        }) { Text("Guardar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
-    )
-}
-
-@Composable
-private fun ExpenseEditorDialog(trip: TripItem, item: TripAdditionalExpenseItem?, viewModel: TripsViewModel, onDismiss: () -> Unit) {
+private fun ExpenseEditorDialog(trip: TripItem, item: TripAdditionalExpenseItem, viewModel: TripsViewModel, onDismiss: () -> Unit) {
     var concept by remember(item?.id) { mutableStateOf(item?.concept.orEmpty()) }
     var amount by remember(item?.id) { mutableStateOf(item?.let { formatInputAmount(it.amountMinor, it.currencyCode) }.orEmpty()) }
     var currency by remember(item?.id) { mutableStateOf(item?.currencyCode ?: "EUR") }
@@ -296,7 +227,7 @@ private fun ExpenseEditorDialog(trip: TripItem, item: TripAdditionalExpenseItem?
     var invalid by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (item == null) "Nuevo gasto adicional" else "Editar gasto") },
+        title = { Text("Editar gasto adicional") },
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(concept, { concept = it; invalid = false }, label = { Text("Concepto") }, singleLine = true)
             OutlinedTextField(amount, { amount = it; invalid = false }, label = { Text("Importe") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)

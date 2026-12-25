@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.TripEntity
+import com.majyd.casa.data.local.entities.TripAdditionalExpenseEntity
 import com.majyd.casa.data.files.TripAttachmentStore
 import com.majyd.casa.data.model.DeviceIdentity
 import com.majyd.casa.data.model.TripCatalog
@@ -18,12 +19,12 @@ import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.model.TripServiceType
 import com.majyd.casa.data.model.TripServiceSaveResult
 import com.majyd.casa.data.model.TripAdditionalExpenseSaveResult
-import com.majyd.casa.data.model.TripBudgetSaveResult
 import com.majyd.casa.data.model.TripDashboardRules
 import com.majyd.casa.data.model.TripStatus
 import com.majyd.casa.sync.DeviceManager
 import com.majyd.casa.sync.RoomSyncOperationRepository
 import com.majyd.casa.sync.SyncChangeNotifier
+import com.majyd.casa.sync.TripSyncPayloadCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -431,14 +432,22 @@ class RoomTripPreparationIntegrityTest {
     }
 
     @Test
-    fun budgetAndAdditionalExpensePersistWithVersionChecksAndTombstoneDelete() = runBlocking {
-        val trip = requireNotNull(repository.getTripForEdit(TRIP_ID))
-        assertEquals(TripBudgetSaveResult.SAVED, repository.saveTripBudget(TRIP_ID, trip.version, 150_000L, "EUR"))
-        val budgeted = requireNotNull(repository.getTripForEdit(TRIP_ID))
-        assertEquals(150_000L, budgeted.budgetAmountMinor)
-        assertEquals(TripBudgetSaveResult.STALE, repository.saveTripBudget(TRIP_ID, trip.version, 200_000L, "EUR"))
+    fun existingAdditionalExpensesRemainEditableAndNewIndependentExpensesAreRejected() = runBlocking {
+        val existingTrip = requireNotNull(database.tripDao().getTrip(TRIP_ID)).copy(
+            legacyBudgetAmountMinor = 150_000L,
+            legacyBudgetCurrencyCode = "EUR",
+        )
+        database.tripDao().upsertTrip(existingTrip)
+        repository.saveTrip(TRIP_ID, "Viaje corregido", "Destino", 20_000, 20_002, setOf("person-1"), "")
+        assertEquals(150_000L, database.tripDao().getTrip(TRIP_ID)?.legacyBudgetAmountMinor)
+        val tripOperation = database.syncOperationDao().observeAll(HOUSEHOLD).first().first { it.entityType == "trip" }
+        val outgoingPayload = requireNotNull(TripSyncPayloadCodec.decode(tripOperation.payload))
+        assertNull(outgoingPayload.legacyTripBudgetAmountMinor)
+        assertFalse(outgoingPayload.legacyTripBudgetSpecified)
 
-        assertEquals(TripAdditionalExpenseSaveResult.SAVED, repository.saveAdditionalExpense(null, TRIP_ID, "Metro", 2_500L, "EUR", 20_001L))
+        database.tripDao().upsertAdditionalExpense(
+            TripAdditionalExpenseEntity("expense-existing", TRIP_ID, "Metro", 2_500L, "EUR", 20_001L, "", false, 1L, 1L, 1L, "device-local"),
+        )
         val first = repository.observeAdditionalExpenses(TRIP_ID).first().single()
         assertEquals("Metro", first.concept)
         assertEquals(2_500L, first.amountMinor)

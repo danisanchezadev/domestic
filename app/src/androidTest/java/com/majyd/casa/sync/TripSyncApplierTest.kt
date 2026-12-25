@@ -53,16 +53,18 @@ class TripSyncApplierTest {
     }
 
     @Test
-    fun tripBudgetAndAdditionalExpensesSyncWithoutLegacyBudgetClearingOrResurrection() = runTest {
-        val budget = tripPayload("trip-1", 2, 20_000, 20_002).copy(
-            tripBudgetAmountMinor = 150_000L, tripBudgetCurrencyCode = "EUR", tripBudgetSpecified = true,
+    fun legacyTripFieldsSurviveCurrentUpdatesAndAdditionalExpensesKeepSyncing() = runTest {
+        val legacyTripPayload = tripPayload("trip-1", 2, 20_000, 20_002).copy(
+            legacyTripBudgetAmountMinor = 150_000L, legacyTripBudgetCurrencyCode = "EUR", legacyTripBudgetSpecified = true,
         )
-        assertTrue(applier.apply(operation("trip-budget", "trip", budget, 2)))
-        assertEquals(150_000L, database.tripDao().getTrip("trip-1")?.budgetAmountMinor)
+        val encodedLegacy = TripSyncPayloadCodec.encode(legacyTripPayload)
+        assertTrue(encodedLegacy.contains("tripBudgetAmountMinor"))
+        assertTrue(applier.apply(operation("trip-legacy-fields", "trip", legacyTripPayload, 2)))
+        assertEquals(150_000L, database.tripDao().getTrip("trip-1")?.legacyBudgetAmountMinor)
 
-        val legacyTripUpdate = tripPayload("trip-1", 3, 20_000, 20_002)
-        assertTrue(applier.apply(operation("trip-legacy-update", "trip", legacyTripUpdate, 3)))
-        assertEquals(150_000L, database.tripDao().getTrip("trip-1")?.budgetAmountMinor)
+        val currentTripUpdate = tripPayload("trip-1", 3, 20_000, 20_002)
+        assertTrue(applier.apply(operation("trip-current-update", "trip", currentTripUpdate, 3)))
+        assertEquals(150_000L, database.tripDao().getTrip("trip-1")?.legacyBudgetAmountMinor)
 
         val expense = TripSyncPayload(
             kind = "additional_expense", id = "expense-1", householdId = HOUSEHOLD, tripId = "trip-1",

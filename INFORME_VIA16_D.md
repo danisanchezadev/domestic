@@ -1,5 +1,7 @@
 # INFORME VIA16-D — Presupuesto y costes de viajes
 
+> **Estado histórico:** el presupuesto de viajes descrito en este informe quedó invalidado por la decisión funcional del propietario y fue retirado en VIA16-D-R1. Las secciones que describen presupuesto, previsión y margen documentan la implementación publicada anterior, no el comportamiento vigente. Véase `INFORME_VIA16_D_R1.md` y `docs/ECONOMIA_VIAJES.md`.
+
 ## Resultado
 
 **PARCIAL.** La funcionalidad, persistencia local y aplicación de operaciones de sincronización están implementadas y cubiertas por pruebas. No se demostró una sincronización real entre dos instalaciones y no se hizo inspección visual manual de la pantalla nueva con datos sintéticos.

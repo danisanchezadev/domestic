@@ -1,6 +1,7 @@
 package com.majyd.casa.sync
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -96,9 +97,10 @@ data class TripSyncPayload(
     val documentByteSize: Long = 0,
     val documentSha256: String = "",
     val serviceDocument: ServiceDocumentSyncRecord? = null,
-    val tripBudgetAmountMinor: Long? = null,
-    val tripBudgetCurrencyCode: String = "EUR",
-    val tripBudgetSpecified: Boolean = false,
+    // Legacy v59 wire fields: read old payloads only; current senders do not populate them.
+    @SerialName("tripBudgetAmountMinor") val legacyTripBudgetAmountMinor: Long? = null,
+    @SerialName("tripBudgetCurrencyCode") val legacyTripBudgetCurrencyCode: String = "EUR",
+    @SerialName("tripBudgetSpecified") val legacyTripBudgetSpecified: Boolean = false,
     val additionalExpenseConcept: String = "",
     val additionalExpenseAmountMinor: Long = 0L,
     val additionalExpenseCurrencyCode: String = "EUR",

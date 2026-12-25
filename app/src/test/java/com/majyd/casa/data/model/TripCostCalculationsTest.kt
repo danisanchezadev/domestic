@@ -7,7 +7,7 @@ import org.junit.Test
 
 class TripCostCalculationsTest {
     @Test
-    fun plannedTripTotalsDoNotDoubleCountServicePayments() {
+    fun registeredCostsDoNotDoubleCountServicePayments() {
         val result = TripCostCalculations.summarize(
             services = listOf(
                 service("flight", TripServiceType.FLIGHT, 38_000, 38_000),
@@ -24,12 +24,12 @@ class TripCostCalculationsTest {
         assertEquals(45_000L, result.pendingKnownMinor)
         assertEquals(10_000L, result.additionalExpensesMinor)
         assertEquals(73_000L, result.totalPaidKnownMinor)
-        assertEquals(118_000L, result.finalForecastKnownMinor)
-        assertFalse(result.forecastIncomplete)
+        assertEquals(118_000L, result.costTotalKnownMinor)
+        assertFalse(result.costTotalIncomplete)
     }
 
     @Test
-    fun unknownContractAndPaidValuesStayExplicitAndForecastOnlyKnownMinimum() {
+    fun unknownContractAndPaidValuesStayExplicitAndCostTotalIsPartialKnownMinimum() {
         val result = TripCostCalculations.summarize(
             services = listOf(
                 service("unknown-total", TripServiceType.HOTEL, null, 10_000),
@@ -41,23 +41,43 @@ class TripCostCalculationsTest {
         assertEquals(25_000L, result.contractedKnownMinor)
         assertEquals(10_000L, result.servicesPaidKnownMinor)
         assertEquals(0L, result.pendingKnownMinor)
-        assertEquals(35_000L, result.finalForecastKnownMinor)
+        assertEquals(35_000L, result.costTotalKnownMinor)
         assertEquals(1, result.unknownContractedServices)
         assertEquals(1, result.unknownPaidServices)
         assertEquals(2, result.unknownPendingServices)
-        assertTrue(result.forecastIncomplete)
+        assertTrue(result.costTotalIncomplete)
         assertTrue(result.totalPaidIncomplete)
     }
 
     @Test
-    fun differentCurrenciesRemainInSeparateSummariesAndZeroBudgetIsNotMissing() {
+    fun differentCurrenciesRemainInSeparateSummariesWithoutConversion() {
         val result = TripCostCalculations.summarize(
             services = listOf(service("eur", TripServiceType.FLIGHT, 10_000, 0), service("gbp", TripServiceType.HOTEL, 3_000, 3_000, "GBP")),
             additionalExpenses = emptyList(),
         )
         assertEquals(setOf("EUR", "GBP"), result.keys)
-        assertEquals(10_000L, result.getValue("EUR").finalForecastKnownMinor)
-        assertEquals(3_000L, result.getValue("GBP").finalForecastKnownMinor)
+        assertEquals(10_000L, result.getValue("EUR").costTotalKnownMinor)
+        assertEquals(3_000L, result.getValue("GBP").costTotalKnownMinor)
+    }
+
+    @Test
+    fun dublinAcceptanceScenarioShowsRegisteredTotalWithoutBudgetOrForecast() {
+        val result = TripCostCalculations.summarize(
+            services = listOf(
+                service("flight", TripServiceType.FLIGHT, 52_200, 52_200),
+                service("hotel", TripServiceType.HOTEL, 90_000, 90_000),
+            ),
+            additionalExpenses = listOf(
+                expense("food", 32_000), expense("museums", 8_500),
+                expense("transport", 6_000), expense("souvenirs", 4_500),
+            ),
+        ).getValue("EUR")
+
+        assertEquals(142_200L, result.contractedKnownMinor)
+        assertEquals(193_200L, result.costTotalKnownMinor)
+        assertEquals(193_200L, result.totalPaidKnownMinor)
+        assertEquals(0L, result.pendingKnownMinor)
+        assertEquals(51_000L, result.additionalExpensesMinor)
     }
 
     private fun service(id: String, type: TripServiceType, total: Long?, paid: Long?, currency: String = "EUR") =

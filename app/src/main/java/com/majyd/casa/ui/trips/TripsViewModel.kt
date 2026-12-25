@@ -21,7 +21,6 @@ import com.majyd.casa.data.model.TripServiceDocumentItem
 import com.majyd.casa.data.model.TripActivitySaveResult
 import com.majyd.casa.data.model.TripAdditionalExpenseItem
 import com.majyd.casa.data.model.TripAdditionalExpenseSaveResult
-import com.majyd.casa.data.model.TripBudgetSaveResult
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.repository.TripRepository
 import com.majyd.casa.data.repository.SettingsRepository
@@ -82,15 +81,8 @@ class TripsViewModel @Inject constructor(
     fun catalogDecisions(id: String): Flow<List<TripCatalogDecisionItem>> = repository.observeCatalogDecisions(id).recoverObservation()
     fun services(id: String): Flow<List<TripServiceItem>> = repository.observeServices(id).recoverObservation()
     fun additionalExpenses(id: String): Flow<List<TripAdditionalExpenseItem>> = repository.observeAdditionalExpenses(id).recoverObservation()
-    fun saveTripBudget(tripId: String, version: Long, amountMinor: Long?, currencyCode: String, onSaved: () -> Unit) = costOperation {
-        when (repository.saveTripBudget(tripId, version, amountMinor, currencyCode)) {
-            TripBudgetSaveResult.SAVED -> onSaved()
-            TripBudgetSaveResult.INVALID -> fail("Revisa el importe y la moneda del presupuesto.")
-            TripBudgetSaveResult.STALE -> fail("El viaje cambió en otro dispositivo. Vuelve a cargarlo antes de guardar el presupuesto.")
-        }
-    }
-    fun saveAdditionalExpense(item: TripAdditionalExpenseItem?, tripId: String, concept: String, amountMinor: Long, currencyCode: String, dateEpochDay: Long, notes: String, onSaved: () -> Unit) = costOperation {
-        when (repository.saveAdditionalExpense(item?.id, tripId, concept, amountMinor, currencyCode, dateEpochDay, notes, item?.version)) {
+    fun saveAdditionalExpense(item: TripAdditionalExpenseItem, tripId: String, concept: String, amountMinor: Long, currencyCode: String, dateEpochDay: Long, notes: String, onSaved: () -> Unit) = costOperation {
+        when (repository.saveAdditionalExpense(item.id, tripId, concept, amountMinor, currencyCode, dateEpochDay, notes, item.version)) {
             TripAdditionalExpenseSaveResult.SAVED -> onSaved()
             TripAdditionalExpenseSaveResult.INVALID -> fail("Revisa el concepto, el importe, la moneda y la fecha.")
             TripAdditionalExpenseSaveResult.STALE -> fail("El gasto cambió o se eliminó en otro dispositivo. Recarga sus datos antes de guardar.")

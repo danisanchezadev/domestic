@@ -14,7 +14,6 @@ import com.majyd.casa.data.model.TripServiceDocumentItem
 import com.majyd.casa.data.model.TripActivitySaveResult
 import com.majyd.casa.data.model.TripAdditionalExpenseItem
 import com.majyd.casa.data.model.TripAdditionalExpenseSaveResult
-import com.majyd.casa.data.model.TripBudgetSaveResult
 import kotlinx.coroutines.flow.Flow
 
 interface TripRepository {
@@ -77,10 +76,9 @@ interface TripRepository {
     suspend fun setActivityCompleted(id: String, completed: Boolean): Boolean
     suspend fun saveService(existing: TripServiceItem?, draft: TripServiceItem): TripServiceSaveResult
     suspend fun deleteService(id: String): Boolean
-    suspend fun saveTripBudget(tripId: String, expectedVersion: Long, budgetAmountMinor: Long?, currencyCode: String): TripBudgetSaveResult = TripBudgetSaveResult.INVALID
     suspend fun saveAdditionalExpense(
-        id: String?, tripId: String, concept: String, amountMinor: Long, currencyCode: String,
-        dateEpochDay: Long, notes: String = "", expectedVersion: Long? = null,
+        id: String, tripId: String, concept: String, amountMinor: Long, currencyCode: String,
+        dateEpochDay: Long, notes: String = "", expectedVersion: Long,
     ): TripAdditionalExpenseSaveResult = TripAdditionalExpenseSaveResult.INVALID
     suspend fun deleteAdditionalExpense(id: String): Boolean = false
     suspend fun setCatalogDecision(tripId: String, catalogId: String, state: String): Boolean

@@ -95,7 +95,7 @@ object TripCatalog {
             group("reservas", "Reservas", "Reservar entradas y espectáculos", "Reservar excursiones y visitas guiadas", "Reservar restaurantes", "Revisar condiciones de cancelación"),
         ),
         category("dinero_y_pagos", "Dinero y pagos", "Dinero y pagos",
-            group(null, null, "Establecer presupuesto", "Consultar moneda y medios de pago en destino", "Preparar efectivo", "Revisar tarjetas y límites bancarios", "Consultar comisiones bancarias", "Preparar medios de pago alternativos y fondo para imprevistos", "Revisar gastos contratados, pagos pendientes y depósitos", "Organizar gastos compartidos", "Guardar contacto bancario para incidencias"),
+            group(null, null, "Consultar moneda y medios de pago en destino", "Preparar efectivo", "Revisar tarjetas y límites bancarios", "Consultar comisiones bancarias", "Preparar medios de pago alternativos para imprevistos", "Revisar gastos contratados, pagos pendientes y depósitos", "Organizar gastos compartidos", "Guardar contacto bancario para incidencias"),
         ),
         category("tecnologia_y_comunicaciones", "Tecnología", "Tecnologia y comunicaciones",
             group("conectividad", "Conectividad", "Organizar conexión a internet, roaming o SIM", "Preparar adaptadores y comprobar compatibilidad eléctrica"),

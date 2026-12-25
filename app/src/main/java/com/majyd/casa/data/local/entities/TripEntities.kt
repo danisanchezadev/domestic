@@ -25,8 +25,9 @@ data class TripEntity(
     @ColumnInfo(defaultValue = "1.0") val coverCropScale: Float = 1f,
     @ColumnInfo(defaultValue = "0.0") val coverCropOffsetX: Float = 0f,
     @ColumnInfo(defaultValue = "0.0") val coverCropOffsetY: Float = 0f,
-    val budgetAmountMinor: Long? = null,
-    @ColumnInfo(defaultValue = "'EUR'") val budgetCurrencyCode: String = "EUR",
+    // Published in Room v59; keep inert legacy columns so existing values survive updates without an unsafe table rebuild.
+    @ColumnInfo(name = "budgetAmountMinor") val legacyBudgetAmountMinor: Long? = null,
+    @ColumnInfo(name = "budgetCurrencyCode", defaultValue = "'EUR'") val legacyBudgetCurrencyCode: String = "EUR",
 )
 
 @Entity(tableName = "trip_preparation", indices = [Index("tripId"), Index("deleted"), Index(value = ["tripId", "activeCatalogKey"], unique = true)])

@@ -38,7 +38,6 @@ import com.majyd.casa.data.files.TripAttachmentStore
 import com.majyd.casa.data.model.TripDateRules
 import com.majyd.casa.data.model.TripAdditionalExpenseItem
 import com.majyd.casa.data.model.TripAdditionalExpenseSaveResult
-import com.majyd.casa.data.model.TripBudgetSaveResult
 import com.majyd.casa.sync.DeviceManager
 import com.majyd.casa.sync.SyncOperationRepository
 import com.majyd.casa.sync.TripSyncPayload
@@ -350,7 +349,7 @@ class RoomTripRepository @Inject constructor(
         val current = id?.let { dao.getTrip(it) }
         if (current != null && (current.householdId != device.householdId || current.deleted)) return@withTransaction null
         val now = System.currentTimeMillis()
-        val entity = TripEntity(current?.id ?: UUID.randomUUID().toString(), device.householdId, name.trim(), destination.trim(), startDate, endDate, encode(participantIds), current?.coverImageBase64, notes.trim(), false, current?.createdAt ?: now, now, (current?.version ?: 0) + 1, device.deviceId, current?.coverAttachmentId, current?.coverCropScale ?: 1f, current?.coverCropOffsetX ?: 0f, current?.coverCropOffsetY ?: 0f, current?.budgetAmountMinor, current?.budgetCurrencyCode ?: "EUR")
+        val entity = TripEntity(current?.id ?: UUID.randomUUID().toString(), device.householdId, name.trim(), destination.trim(), startDate, endDate, encode(participantIds), current?.coverImageBase64, notes.trim(), false, current?.createdAt ?: now, now, (current?.version ?: 0) + 1, device.deviceId, current?.coverAttachmentId, current?.coverCropScale ?: 1f, current?.coverCropOffsetX ?: 0f, current?.coverCropOffsetY ?: 0f, current?.legacyBudgetAmountMinor, current?.legacyBudgetCurrencyCode ?: "EUR")
         dao.upsertTrip(entity)
         enqueueTrip(entity, if (current == null) "CREATE" else "UPDATE")
         entity.toModel()
@@ -379,7 +378,7 @@ class RoomTripRepository @Inject constructor(
             val attachment = coverAttachmentId?.let { dao.getAttachment(it) }
             if (coverAttachmentId != null && (attachment == null || attachment.householdId != device.householdId || attachment.deleted)) return@withTransaction null
             val now = System.currentTimeMillis()
-            val entity = TripEntity(current?.id ?: UUID.randomUUID().toString(), device.householdId, name.trim(), destination.trim(), startDate, endDate, encode(participantIds), current?.coverImageBase64, notes.trim(), false, current?.createdAt ?: now, now, (current?.version ?: 0) + 1, device.deviceId, coverAttachmentId, cropScale, cropOffsetX, cropOffsetY, current?.budgetAmountMinor, current?.budgetCurrencyCode ?: "EUR")
+            val entity = TripEntity(current?.id ?: UUID.randomUUID().toString(), device.householdId, name.trim(), destination.trim(), startDate, endDate, encode(participantIds), current?.coverImageBase64, notes.trim(), false, current?.createdAt ?: now, now, (current?.version ?: 0) + 1, device.deviceId, coverAttachmentId, cropScale, cropOffsetX, cropOffsetY, current?.legacyBudgetAmountMinor, current?.legacyBudgetCurrencyCode ?: "EUR")
             dao.upsertTrip(entity)
             val oldCover = current?.coverAttachmentId
             if (oldCover != null && oldCover != coverAttachmentId && dao.countActiveAttachmentReferences(oldCover) == 0) dao.markAttachmentCleanupPending(oldCover)
@@ -437,37 +436,23 @@ class RoomTripRepository @Inject constructor(
         attachmentIds.forEach { retryAttachmentCleanup(it) }
     }
 
-    override suspend fun saveTripBudget(tripId: String, expectedVersion: Long, budgetAmountMinor: Long?, currencyCode: String): TripBudgetSaveResult = database.withTransaction {
-        val currency = currencyCode.trim().uppercase()
-        if ((budgetAmountMinor != null && budgetAmountMinor < 0L) || !isValidCurrency(currency)) return@withTransaction TripBudgetSaveResult.INVALID
-        val device = deviceManager.ensureDevice()
-        val current = dao.getActiveTripForHousehold(tripId, device.householdId) ?: return@withTransaction TripBudgetSaveResult.INVALID
-        if (current.version != expectedVersion) return@withTransaction TripBudgetSaveResult.STALE
-        if (current.budgetAmountMinor == budgetAmountMinor && current.budgetCurrencyCode == currency) return@withTransaction TripBudgetSaveResult.SAVED
-        val updated = current.copy(budgetAmountMinor = budgetAmountMinor, budgetCurrencyCode = currency, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
-        dao.upsertTrip(updated)
-        enqueueTrip(updated, "UPDATE")
-        TripBudgetSaveResult.SAVED
-    }
-
-    override suspend fun saveAdditionalExpense(id: String?, tripId: String, concept: String, amountMinor: Long, currencyCode: String, dateEpochDay: Long, notes: String, expectedVersion: Long?): TripAdditionalExpenseSaveResult = database.withTransaction {
+    override suspend fun saveAdditionalExpense(id: String, tripId: String, concept: String, amountMinor: Long, currencyCode: String, dateEpochDay: Long, notes: String, expectedVersion: Long): TripAdditionalExpenseSaveResult = database.withTransaction {
         val cleanConcept = concept.trim()
         val currency = currencyCode.trim().uppercase()
         if (cleanConcept.isBlank() || amountMinor < 0L || !isValidCurrency(currency) || !TripDateRules.isValidEpochDay(dateEpochDay) || notes.length > 2000) return@withTransaction TripAdditionalExpenseSaveResult.INVALID
         val device = deviceManager.ensureDevice()
         if (dao.getActiveTripForHousehold(tripId, device.householdId) == null) return@withTransaction TripAdditionalExpenseSaveResult.INVALID
-        val current = id?.let { dao.getAdditionalExpense(it) }
-        if (id != null && (current == null || current.deleted || current.tripId != tripId || expectedVersion == null || current.version != expectedVersion)) return@withTransaction TripAdditionalExpenseSaveResult.STALE
-        if (id == null && expectedVersion != null) return@withTransaction TripAdditionalExpenseSaveResult.INVALID
+        val current = dao.getAdditionalExpense(id)
+        if (current == null || current.deleted || current.tripId != tripId || current.version != expectedVersion) return@withTransaction TripAdditionalExpenseSaveResult.STALE
         val now = System.currentTimeMillis()
         val item = TripAdditionalExpenseEntity(
-            id = current?.id ?: UUID.randomUUID().toString(), tripId = tripId, concept = cleanConcept,
+            id = current.id, tripId = tripId, concept = cleanConcept,
             amountMinor = amountMinor, currencyCode = currency, dateEpochDay = dateEpochDay, notes = notes.trim(),
-            deleted = false, createdAt = current?.createdAt ?: now, updatedAt = now,
-            version = (current?.version ?: 0L) + 1L, updatedByDevice = device.deviceId,
+            deleted = false, createdAt = current.createdAt, updatedAt = now,
+            version = current.version + 1L, updatedByDevice = device.deviceId,
         )
         dao.upsertAdditionalExpense(item)
-        enqueueAdditionalExpense(item, if (current == null) "CREATE" else "UPDATE")
+        enqueueAdditionalExpense(item, "UPDATE")
         TripAdditionalExpenseSaveResult.SAVED
     }
 
@@ -793,7 +778,7 @@ class RoomTripRepository @Inject constructor(
         }
     }
 
-    private fun TripEntity.toModel() = TripItem(id, name, destination, startDate, endDate, decode(participantIdsJson), notes, coverAttachmentId, coverCropScale, coverCropOffsetX, coverCropOffsetY, version, budgetAmountMinor, budgetCurrencyCode)
+    private fun TripEntity.toModel() = TripItem(id, name, destination, startDate, endDate, decode(participantIdsJson), notes, coverAttachmentId, coverCropScale, coverCropOffsetX, coverCropOffsetY, version)
     private fun TripAdditionalExpenseEntity.toModel() = TripAdditionalExpenseItem(id, tripId, concept, amountMinor, currencyCode, dateEpochDay, notes, version)
     private fun TripPreparationEntity.toModel() = TripPreparationItem(
         id = id,
@@ -836,7 +821,7 @@ class RoomTripRepository @Inject constructor(
 
     private suspend fun enqueueTrip(item: TripEntity, operationType: String) {
         val attachment = item.coverAttachmentId?.let { dao.getAttachment(it) }
-        syncOperationRepository.enqueue(item.householdId, item.updatedByDevice, "trip", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("trip", item.id, item.householdId, name = item.name, destination = item.destination, startDate = item.startDate, endDate = item.endDate, participantIdsJson = item.participantIdsJson, notes = item.notes, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice, coverAttachmentId = item.coverAttachmentId, coverAttachmentSpecified = true, coverDisplayName = attachment?.displayName.orEmpty(), coverMimeType = attachment?.mimeType.orEmpty(), coverByteSize = attachment?.byteSize ?: 0L, coverSha256 = attachment?.sha256.orEmpty(), coverCropAttachmentId = item.coverAttachmentId, coverCropScale = item.coverCropScale, coverCropOffsetX = item.coverCropOffsetX, coverCropOffsetY = item.coverCropOffsetY, tripBudgetAmountMinor = item.budgetAmountMinor, tripBudgetCurrencyCode = item.budgetCurrencyCode, tripBudgetSpecified = true)), item.version, item.updatedAt, item.deleted, operationType)
+        syncOperationRepository.enqueue(item.householdId, item.updatedByDevice, "trip", item.id, TripSyncPayloadCodec.encode(TripSyncPayload("trip", item.id, item.householdId, name = item.name, destination = item.destination, startDate = item.startDate, endDate = item.endDate, participantIdsJson = item.participantIdsJson, notes = item.notes, deleted = item.deleted, createdAt = item.createdAt, updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice, coverAttachmentId = item.coverAttachmentId, coverAttachmentSpecified = true, coverDisplayName = attachment?.displayName.orEmpty(), coverMimeType = attachment?.mimeType.orEmpty(), coverByteSize = attachment?.byteSize ?: 0L, coverSha256 = attachment?.sha256.orEmpty(), coverCropAttachmentId = item.coverAttachmentId, coverCropScale = item.coverCropScale, coverCropOffsetX = item.coverCropOffsetX, coverCropOffsetY = item.coverCropOffsetY)), item.version, item.updatedAt, item.deleted, operationType)
     }
 
     private suspend fun enqueueAdditionalExpense(item: TripAdditionalExpenseEntity, operationType: String) {

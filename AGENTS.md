@@ -82,3 +82,11 @@ Antes de implementar, identificar sistemas y componentes aplicables, comportamie
 - Documentar de forma veraz las limitaciones de seguridad y distinguir autorización del hogar de identidad individual del dispositivo. No presentar ARC03 como cerrada mientras sus criterios de aceptación sigan pendientes.
 - El estado parcial de ARC03 no bloquea el desarrollo de nuevas funcionalidades autorizadas. ARC04 queda aplazada hasta una nueva especificación.
 - No iniciar funcionalidades adicionales fuera de la especificación de trabajo activa.
+
+### Modelo económico permanente
+
+- Domestic registra y consulta la economía familiar; no planifica presupuestos ni impone disciplina financiera.
+- Existe una única bolsa común de ahorro acumulado. No crear presupuestos, fondos, límites de gasto ni objetivos de ahorro asociados a viajes, reformas, vehículos u otros proyectos, aunque el campo parezca opcional o reciba otro nombre.
+- Viajes puede mostrar costes contratados, cantidades pagadas y pendientes, y gastos registrados, manteniendo las monedas separadas cuando no existe conversión. No juzgar ni comparar el gasto con una cantidad objetivo.
+- Contratar un servicio no afecta por sí solo al ahorro. Los movimientos financieros reales y su vínculo con Viajes se implementarán únicamente con una especificación aprobada; nunca convertir automáticamente pagos históricos en movimientos ni duplicar un gasto.
+- No interpretar el silencio de una especificación como autorización para añadir presupuestos o asignaciones previas.

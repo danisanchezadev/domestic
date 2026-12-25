@@ -18,8 +18,6 @@ data class TripItem(
     val coverCropOffsetX: Float = 0f,
     val coverCropOffsetY: Float = 0f,
     val version: Long = 0L,
-    val budgetAmountMinor: Long? = null,
-    val budgetCurrencyCode: String = "EUR",
 )
 
 object TripCoverCropRules {
@@ -129,7 +127,6 @@ data class TripAdditionalExpenseItem(
     val version: Long = 0L,
 )
 
-enum class TripBudgetSaveResult { SAVED, INVALID, STALE }
 enum class TripAdditionalExpenseSaveResult { SAVED, INVALID, STALE }
 
 data class TripServiceDocumentItem(
@@ -192,9 +189,9 @@ data class TripCurrencyCostSummary(
     val pendingKnownMinor: Long,
     val unknownPendingServices: Int,
     val additionalExpensesMinor: Long,
-    val finalForecastKnownMinor: Long,
+    val costTotalKnownMinor: Long,
 ) {
-    val forecastIncomplete: Boolean get() = unknownContractedServices > 0
+    val costTotalIncomplete: Boolean get() = unknownContractedServices > 0
     val totalPaidKnownMinor: Long get() = servicesPaidKnownMinor + additionalExpensesMinor
     val totalPaidIncomplete: Boolean get() = unknownPaidServices > 0
 }
@@ -229,7 +226,7 @@ object TripCostCalculations {
                 pendingKnownMinor = pending,
                 unknownPendingServices = currencyServices.count { it.totalAmountMinor == null || it.paidAmountMinor == null },
                 additionalExpensesMinor = extrasTotal,
-                finalForecastKnownMinor = contracted + minimumForUnknownContract + extrasTotal,
+                costTotalKnownMinor = contracted + minimumForUnknownContract + extrasTotal,
             )
         }
     }

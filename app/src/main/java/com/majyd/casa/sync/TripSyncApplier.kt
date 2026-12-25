@@ -88,8 +88,11 @@ class TripSyncApplier @Inject constructor(
                             cropMatchesPhoto -> payload.coverCropOffsetY
                             else -> 0f
                         }
-                        if (payload.tripBudgetSpecified && ((payload.tripBudgetAmountMinor != null && payload.tripBudgetAmountMinor < 0L) || !isValidCurrency(payload.tripBudgetCurrencyCode))) return@withTransaction false
-                        dao.upsertTrip(TripEntity(payload.id, payload.householdId, payload.name, payload.destination, payload.startDate, payload.endDate, payload.participantIdsJson, local?.coverImageBase64, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, incomingCoverId, cropScale, cropOffsetX, cropOffsetY, if (payload.tripBudgetSpecified) payload.tripBudgetAmountMinor else local?.budgetAmountMinor, if (payload.tripBudgetSpecified) payload.tripBudgetCurrencyCode else local?.budgetCurrencyCode ?: "EUR"))
+                        val incomingLegacyBudgetAmount = payload.legacyTripBudgetAmountMinor
+                        val incomingLegacyBudgetCurrency = payload.legacyTripBudgetCurrencyCode.trim().uppercase()
+                        val preserveIncomingLegacyBudget = payload.legacyTripBudgetSpecified &&
+                            (incomingLegacyBudgetAmount == null || incomingLegacyBudgetAmount >= 0L) && isValidCurrency(incomingLegacyBudgetCurrency)
+                        dao.upsertTrip(TripEntity(payload.id, payload.householdId, payload.name, payload.destination, payload.startDate, payload.endDate, payload.participantIdsJson, local?.coverImageBase64, payload.notes, payload.deleted, payload.createdAt, payload.updatedAt, payload.version, payload.updatedByDevice.ifBlank { operation.deviceId }, incomingCoverId, cropScale, cropOffsetX, cropOffsetY, if (preserveIncomingLegacyBudget) incomingLegacyBudgetAmount else local?.legacyBudgetAmountMinor, if (preserveIncomingLegacyBudget) incomingLegacyBudgetCurrency else local?.legacyBudgetCurrencyCode ?: "EUR"))
                         if (payload.deleted && local != null) {
                             dao.getAllAdditionalExpensesForTrip(payload.id).filterNot { it.deleted }.forEach { expense ->
                                 dao.upsertAdditionalExpense(expense.copy(deleted = true, updatedAt = payload.updatedAt, version = expense.version + 1, updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId }))

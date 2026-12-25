@@ -18,7 +18,7 @@ class CasaMigrationTest {
     )
 
     @Test
-    fun migrateFromRoom58AddsOptionalTripBudgetAndEmptyAdditionalExpenses() {
+    fun migrateFromRoom58KeepsPublishedTripColumnsAndCreatesEmptyAdditionalExpenses() {
         val name = "migration_58_trip_costs"
         helper.createDatabase(name, 58).apply {
             execSQL("INSERT INTO trips (id, householdId, name, destination, startDate, endDate, participantIdsJson, coverImageBase64, notes, deleted, createdAt, updatedAt, version, updatedByDevice, coverAttachmentId, coverCropScale, coverCropOffsetX, coverCropOffsetY) VALUES ('trip-58', 'house-58', 'Viaje previo', 'Destino', 22000, 22004, '[]', NULL, '', 0, 1, 2, 3, 'device-58', NULL, 1.0, 0.0, 0.0)")
