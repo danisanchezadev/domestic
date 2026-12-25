@@ -62,6 +62,15 @@ interface EconomyDao {
         ORDER BY dateEpochDay ASC, createdAt ASC""")
     fun observeExtraordinaryMovementGraph(): Flow<List<EconomyMovementEntity>>
 
+    @Query("SELECT * FROM economy_movements WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1) AND deleted = 0 AND origin = 'EXTRAORDINARY' AND tripId = :tripId ORDER BY COALESCE(effectiveDateEpochDay, dateEpochDay) DESC, createdAt DESC, id DESC")
+    fun observeTravelMovements(tripId: String): Flow<List<EconomyMovementEntity>>
+
+    @Query("SELECT * FROM economy_movements WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1) AND deleted = 0 AND type = 'EXPENSE' AND refundOfMovementId IS NULL AND tripId IS NULL ORDER BY dateEpochDay DESC, createdAt DESC")
+    fun observeUnlinkedTravelCandidates(): Flow<List<EconomyMovementEntity>>
+
+    @Query("SELECT COUNT(*) FROM economy_movements WHERE householdId = :householdId AND tripServiceId = :serviceId AND tripId = :tripId AND deleted = 0")
+    suspend fun countActiveMovementsForTripService(householdId: String, tripId: String, serviceId: String): Int
+
     @Query("""SELECT * FROM economy_movements
         WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1)
         AND ((deleted = 0 AND origin = 'EXTRAORDINARY') OR id IN (
@@ -83,6 +92,9 @@ interface EconomyDao {
 
     @Query("SELECT * FROM economy_movements WHERE id = :id AND householdId = (SELECT householdId FROM device_identity LIMIT 1) LIMIT 1")
     suspend fun getMovement(id: String): EconomyMovementEntity?
+
+    @Query("SELECT * FROM economy_movements WHERE householdId = :householdId AND legacyTripExpenseId = :legacyExpenseId LIMIT 1")
+    suspend fun getMovementForLegacyTripExpense(householdId: String, legacyExpenseId: String): EconomyMovementEntity?
 
     @Upsert suspend fun upsertMovement(value: EconomyMovementEntity)
 

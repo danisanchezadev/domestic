@@ -25,6 +25,9 @@ import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.repository.TripRepository
 import com.majyd.casa.data.repository.SettingsRepository
 import com.majyd.casa.data.model.AppPreferences
+import com.majyd.casa.data.model.EconomyCategory
+import com.majyd.casa.data.model.EconomyMovement
+import com.majyd.casa.data.repository.EconomyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -36,6 +39,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +49,7 @@ class TripsViewModel @Inject constructor(
     private val repository: TripRepository,
     householdRepository: HouseholdRepository,
     private val settingsRepository: SettingsRepository,
+    private val economyRepository: EconomyRepository,
 ) : ViewModel() {
     enum class TripsLoadState { LOADING, LOADED, FAILED }
     private val _tripsLoadState = MutableStateFlow(TripsLoadState.LOADING)
@@ -81,6 +86,35 @@ class TripsViewModel @Inject constructor(
     fun catalogDecisions(id: String): Flow<List<TripCatalogDecisionItem>> = repository.observeCatalogDecisions(id).recoverObservation()
     fun services(id: String): Flow<List<TripServiceItem>> = repository.observeServices(id).recoverObservation()
     fun additionalExpenses(id: String): Flow<List<TripAdditionalExpenseItem>> = repository.observeAdditionalExpenses(id).recoverObservation()
+    fun travelMovements(id: String): Flow<List<EconomyMovement>> = economyRepository.observeTravelMovements(id).recoverObservation()
+    fun economyCategories(): Flow<List<EconomyCategory>> = economyRepository.observeCategories().recoverObservation()
+    fun unlinkedEconomyMovements(): Flow<List<EconomyMovement>> = economyRepository.observeUnlinkedTravelCandidates().recoverObservation()
+
+    fun saveTravelMovement(
+        id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String,
+        dateEpochDay: Long, concept: String, originalAmountMinor: Long, originalCurrencyCode: String,
+        legacyTripExpenseId: String? = null, reconcileLegacyPaidMinor: Long? = null, onSaved: () -> Unit = {},
+    ) = costOperation {
+        if (economyRepository.saveTravelMovement(id, tripId, serviceId, amountCents, categoryId, dateEpochDay, concept, originalAmountMinor, originalCurrencyCode, legacyTripExpenseId, reconcileLegacyPaidMinor) == null) {
+            fail("No se pudo guardar el movimiento. Revisa el importe, la categoría y que el viaje y el servicio sigan disponibles.")
+        }
+        onSaved()
+    }
+
+    fun linkExistingTravelMovement(
+        movementId: String, tripId: String, serviceId: String?, effectiveDateEpochDay: Long?,
+        originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String? = null,
+        reconcileLegacyPaidMinor: Long? = null, onSaved: () -> Unit = {},
+    ) = costOperation {
+        if (economyRepository.linkExistingTravelMovement(movementId, tripId, serviceId, effectiveDateEpochDay, originalAmountMinor, originalCurrencyCode, legacyTripExpenseId, reconcileLegacyPaidMinor) == null) {
+            fail("No se pudo vincular el movimiento. Comprueba su hogar, fecha, servicio y que no esté asociado a otro viaje.")
+        }
+        onSaved()
+    }
+
+    fun deleteTravelMovement(movement: EconomyMovement) = costOperation {
+        if (economyRepository.deleteMovement(movement.id) == null) fail("No se pudo eliminar el gasto. Comprueba si tiene devoluciones activas.")
+    }
     fun saveAdditionalExpense(item: TripAdditionalExpenseItem, tripId: String, concept: String, amountMinor: Long, currencyCode: String, dateEpochDay: Long, notes: String, onSaved: () -> Unit) = costOperation {
         when (repository.saveAdditionalExpense(item.id, tripId, concept, amountMinor, currencyCode, dateEpochDay, notes, item.version)) {
             TripAdditionalExpenseSaveResult.SAVED -> onSaved()

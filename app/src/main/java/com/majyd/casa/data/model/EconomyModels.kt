@@ -34,6 +34,14 @@ data class EconomyMovement(
     val refundOfMovementId: String? = null,
     val effectiveDateEpochDay: Long? = null,
     val concept: String = "",
+    val tripId: String? = null,
+    val tripServiceId: String? = null,
+    val tripNameSnapshot: String? = null,
+    val tripServiceTitleSnapshot: String? = null,
+    val tripOriginalAmountMinor: Long? = null,
+    val tripOriginalCurrencyCode: String? = null,
+    val legacyTripExpenseId: String? = null,
+    val legacyServicePaidMinor: Long = 0L,
 )
 
 fun EconomyMovement.effectiveDateEpochDayOrAccountingDate(): Long = effectiveDateEpochDay ?: dateEpochDay

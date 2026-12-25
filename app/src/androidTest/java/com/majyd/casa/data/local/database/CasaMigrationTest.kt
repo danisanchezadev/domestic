@@ -18,6 +18,33 @@ class CasaMigrationTest {
     )
 
     @Test
+    fun migrateFromRoom59PreservesServiceAndMovementAndAddsTravelLinkDefaults() {
+        val name = "migration_59_travel_economy_link"
+        helper.createDatabase(name, 59).apply {
+            execSQL("INSERT INTO trips (id, householdId, name, destination, startDate, endDate, participantIdsJson, coverImageBase64, notes, deleted, createdAt, updatedAt, version, updatedByDevice, coverAttachmentId, coverCropScale, coverCropOffsetX, coverCropOffsetY, budgetAmountMinor, budgetCurrencyCode) VALUES ('trip-59', 'house-59', 'Viaje', 'Dublín', 22000, 22004, '[]', NULL, '', 0, 1, 2, 3, 'device-59', NULL, 1.0, 0.0, 0.0, NULL, 'EUR')")
+            execSQL("INSERT INTO trip_services (id, tripId, serviceType, title, provider, confirmationCode, startDate, endDate, startMinutes, endMinutes, location, contactPhone, contactEmail, notes, participantsJson, currencyCode, totalAmountMinor, paidAmountMinor, paymentDueDate, cancellationInfo, linksJson, relatedActivityIdsJson, relatedPreparationIdsJson, deleted, createdAt, updatedAt, version, updatedByDevice, detailsJson) VALUES ('service-59', 'trip-59', 'HOTEL', 'Hotel', '', '', NULL, NULL, NULL, NULL, '', '', '', '', '[]', 'EUR', 90000, 20000, NULL, '', '[]', '[]', '[]', 0, 1, 2, 3, 'device-59', '{}')")
+            execSQL("INSERT INTO economy_movements (id, householdId, type, amountCents, categoryId, dateEpochDay, deleted, createdAt, updatedAt, version, updatedByDevice, origin, refundOfMovementId, effectiveDateEpochDay, concept) VALUES ('movement-59', 'house-59', 'EXPENSE', 12000, 'cat-59', 22000, 0, 1, 2, 3, 'device-59', 'EXTRAORDINARY', NULL, 22000, 'Anticipo')")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 60, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT totalAmountMinor, paidAmountMinor, cancelled, legacyPaidReconciledMinor FROM trip_services WHERE id = 'service-59'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(90000L, cursor.getLong(0))
+                assertEquals(20000L, cursor.getLong(1))
+                assertEquals(0, cursor.getInt(2))
+                assertEquals(0L, cursor.getLong(3))
+            }
+            database.query("SELECT amountCents, tripId, tripOriginalAmountMinor, legacyServicePaidMinor FROM economy_movements WHERE id = 'movement-59'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(12000L, cursor.getLong(0))
+                assertTrue(cursor.isNull(1))
+                assertTrue(cursor.isNull(2))
+                assertEquals(0L, cursor.getLong(3))
+            }
+        }
+    }
+
+    @Test
     fun migrateFromRoom58KeepsPublishedTripColumnsAndCreatesEmptyAdditionalExpenses() {
         val name = "migration_58_trip_costs"
         helper.createDatabase(name, 58).apply {

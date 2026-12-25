@@ -60,6 +60,29 @@ class EconomySyncApplier @Inject constructor(
         }
         val dao = database.economyDao()
         val local = dao.getMovement(p.id)
+        val resultingTripId = if (p.travelLinkIncluded) p.tripId else local?.tripId
+        val resultingServiceId = if (p.travelLinkIncluded) p.tripServiceId else local?.tripServiceId
+        val resultingLegacyExpenseId = if (p.travelLinkIncluded) p.legacyTripExpenseId else local?.legacyTripExpenseId
+        val resultingOriginalAmount = if (p.travelLinkIncluded) p.tripOriginalAmountMinor else local?.tripOriginalAmountMinor
+        val resultingOriginalCurrency = if (p.travelLinkIncluded) p.tripOriginalCurrencyCode else local?.tripOriginalCurrencyCode
+        val resultingLegacyServicePaid = if (p.travelLinkIncluded) p.legacyServicePaidMinor else local?.legacyServicePaidMinor ?: 0L
+        if (resultingLegacyServicePaid < 0L || (resultingLegacyServicePaid > 0L && resultingServiceId == null)) return false
+        if (resultingServiceId != null && resultingTripId == null) return false
+        if (resultingTripId != null) {
+            if (p.type != "EXPENSE" || (p.classificationIncluded && p.origin != "EXTRAORDINARY")) return false
+            if (resultingOriginalAmount == null || resultingOriginalAmount <= 0L ||
+                resultingOriginalCurrency?.let { code -> code.length == 3 && runCatching { java.util.Currency.getInstance(code) }.isSuccess } != true) return false
+            val knownTrip = database.tripDao().getTripForHousehold(resultingTripId, p.householdId)
+            if (knownTrip != null && resultingServiceId != null) {
+                val knownService = database.tripDao().getService(resultingServiceId)
+                if (knownService != null && knownService.tripId != resultingTripId) return false
+            }
+            if (knownTrip == null && p.tripNameSnapshot.isNullOrBlank() && local?.tripNameSnapshot.isNullOrBlank()) return false
+        }
+        if (resultingLegacyExpenseId != null) {
+            val duplicate = dao.getMovementForLegacyTripExpense(p.householdId, resultingLegacyExpenseId)
+            if (duplicate != null && duplicate.id != p.id) return false
+        }
         if (!p.classificationIncluded && local?.origin == "EXTRAORDINARY" && p.type != "EXPENSE") return false
         if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, p.version, p.updatedAt, p.updatedByDevice.ifBlank { operation.deviceId })) {
             val resultingOrigin = if (p.classificationIncluded) p.origin else local?.origin ?: "ORDINARY"
@@ -74,6 +97,14 @@ class EconomySyncApplier @Inject constructor(
                 refundOfMovementId = if (p.classificationIncluded) p.refundOfMovementId else local?.refundOfMovementId,
                 effectiveDateEpochDay = resultingEffectiveDate,
                 concept = if (p.classificationIncluded) p.concept else local?.concept.orEmpty(),
+                tripId = resultingTripId,
+                tripServiceId = resultingServiceId,
+                tripNameSnapshot = if (p.travelLinkIncluded) p.tripNameSnapshot else local?.tripNameSnapshot,
+                tripServiceTitleSnapshot = if (p.travelLinkIncluded) p.tripServiceTitleSnapshot else local?.tripServiceTitleSnapshot,
+                tripOriginalAmountMinor = resultingOriginalAmount,
+                tripOriginalCurrencyCode = resultingOriginalCurrency,
+                legacyTripExpenseId = resultingLegacyExpenseId,
+                legacyServicePaidMinor = resultingLegacyServicePaid,
             ))
         }
         return true

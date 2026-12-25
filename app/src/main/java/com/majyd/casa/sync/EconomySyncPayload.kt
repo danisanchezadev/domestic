@@ -23,6 +23,15 @@ data class EconomyMovementSyncPayload(
     val classificationIncluded: Boolean = false,
     val effectiveDateEpochDay: Long? = null,
     val concept: String = "",
+    val travelLinkIncluded: Boolean = false,
+    val tripId: String? = null,
+    val tripServiceId: String? = null,
+    val tripNameSnapshot: String? = null,
+    val tripServiceTitleSnapshot: String? = null,
+    val tripOriginalAmountMinor: Long? = null,
+    val tripOriginalCurrencyCode: String? = null,
+    val legacyTripExpenseId: String? = null,
+    val legacyServicePaidMinor: Long = 0L,
 )
 @Serializable
 data class EconomyTargetSyncPayload(val householdId: String, val monthKey: String, val targetCents: Long, val minimumCents: Long, val createdAt: Long, val updatedAt: Long, val version: Long, val updatedByDevice: String)

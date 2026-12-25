@@ -269,6 +269,11 @@ class RoomTripRepository @Inject constructor(
         val current = existing?.id?.let { dao.getService(it) }
         if (existing != null && (current == null || current.deleted || current.tripId != draft.tripId || current.version != existing.version)) return@withTransaction TripServiceSaveResult.STALE
         if (current != null && current.tripId != draft.tripId) return@withTransaction TripServiceSaveResult.INVALID
+        if (current != null && current.currencyCode != currency) {
+            val hasActivePayments = database.economyDao().countActiveMovementsForTripService(device.householdId, draft.tripId, current.id) > 0
+            val hasUnreconciledHistoricalPayment = (current.paidAmountMinor ?: 0L) > current.legacyPaidReconciledMinor
+            if (hasActivePayments || hasUnreconciledHistoricalPayment) return@withTransaction TripServiceSaveResult.INVALID
+        }
         val participants = decode(trip.participantIdsJson)
         if (draft.participantIds.any { it !in participants }) return@withTransaction TripServiceSaveResult.INVALID
         if (draft.relatedActivityIds.any { dao.getActiveActivityId(draft.tripId, it) == null } || draft.relatedPreparationIds.any { dao.getActivePreparationId(draft.tripId, it) == null }) return@withTransaction TripServiceSaveResult.INVALID
@@ -278,11 +283,13 @@ class RoomTripRepository @Inject constructor(
             provider = draft.provider.trim(), confirmationCode = draft.confirmationCode.trim(), startDate = draft.startDate, endDate = draft.endDate,
             startMinutes = draft.startMinutes, endMinutes = draft.endMinutes, location = draft.location.trim(), contactPhone = draft.contactPhone.trim(),
             contactEmail = draft.contactEmail.trim(), notes = draft.notes.trim(), participantsJson = encode(draft.participantIds), currencyCode = currency,
-            totalAmountMinor = draft.totalAmountMinor, paidAmountMinor = draft.paidAmountMinor, paymentDueDate = draft.paymentDueDate,
+            totalAmountMinor = draft.totalAmountMinor, paidAmountMinor = if (current != null) current.paidAmountMinor else draft.paidAmountMinor, paymentDueDate = draft.paymentDueDate,
             cancellationInfo = draft.cancellationInfo.trim(), linksJson = Json.encodeToString(ListSerializer(TripServiceLink.serializer()), draft.links),
             relatedActivityIdsJson = encode(draft.relatedActivityIds), relatedPreparationIdsJson = encode(draft.relatedPreparationIds), deleted = false,
             createdAt = current?.createdAt ?: now, updatedAt = now, version = (current?.version ?: 0) + 1, updatedByDevice = device.deviceId,
             detailsJson = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), draft.details.filterValues { it.isNotBlank() }),
+            cancelled = draft.cancelled,
+            legacyPaidReconciledMinor = current?.legacyPaidReconciledMinor ?: 0L,
         )
         dao.upsertService(item)
         enqueueService(item, if (current == null) "CREATE" else "UPDATE")
@@ -896,6 +903,9 @@ class RoomTripRepository @Inject constructor(
             cancellationInfo = item.cancellationInfo, linksJson = item.linksJson, relatedActivityIdsJson = item.relatedActivityIdsJson,
             relatedPreparationIdsJson = item.relatedPreparationIdsJson,
             serviceDetailsJson = item.detailsJson,
+            serviceFinancialMetadataIncluded = true,
+            serviceCancelled = item.cancelled,
+            legacyPaidReconciledMinor = item.legacyPaidReconciledMinor,
             serviceDocument = document,
             deleted = item.deleted, createdAt = item.createdAt,
             updatedAt = item.updatedAt, version = item.version, updatedByDevice = item.updatedByDevice,
@@ -909,6 +919,8 @@ class RoomTripRepository @Inject constructor(
         cancellationInfo, runCatching { Json.decodeFromString(ListSerializer(TripServiceLink.serializer()), linksJson) }.getOrDefault(emptyList()),
         decode(relatedActivityIdsJson), decode(relatedPreparationIdsJson), version = version,
         details = runCatching { Json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), detailsJson) }.getOrDefault(emptyMap()),
+        cancelled = cancelled,
+        legacyPaidReconciledMinor = legacyPaidReconciledMinor,
     )
 
     private fun TripServiceDocumentEntity.toDocumentItem(available: Boolean, availability: TripAttachmentAvailability = if (available) TripAttachmentAvailability.LOCAL else TripAttachmentAvailability.PENDING) = TripServiceDocumentItem(

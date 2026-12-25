@@ -185,13 +185,20 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
         origin: EconomyMovementOrigin = EconomyMovementOrigin.ORDINARY,
         refundOfMovementId: String? = null,
         concept: String = "",
+        travelOriginalAmountText: String? = null,
+        travelOriginalCurrencyCode: String? = null,
         onSaved: () -> Unit = {},
     ) = viewModelScope.launch {
         if (!movementWriteMutex.tryLock()) return@launch
         try {
             val cents = parseCents(amountText)
             if (cents == null || cents <= 0) { error.value = "Introduce un importe válido mayor que cero."; return@launch }
-            if (repository.saveMovement(id, type, cents, categoryId, date.toEpochDay(), origin, refundOfMovementId, concept) == null) {
+            val travelOriginalAmount = travelOriginalAmountText?.let { parseCurrencyMinor(it, travelOriginalCurrencyCode ?: "EUR") }
+            if (travelOriginalAmountText != null && (travelOriginalAmount == null || travelOriginalAmount <= 0L)) {
+                error.value = "Introduce el importe original devuelto en la moneda del viaje."
+                return@launch
+            }
+            if (repository.saveMovement(id, type, cents, categoryId, date.toEpochDay(), origin, refundOfMovementId, concept, travelOriginalAmount, travelOriginalCurrencyCode) == null) {
                 error.value = when {
                     refundOfMovementId != null -> "La devolución debe corresponder a un gasto extraordinario activo, tener una fecha posterior y no superar el importe pendiente de devolver."
                     origin == EconomyMovementOrigin.ORDINARY && id != null -> "No se puede cambiar el origen o la fecha: revisa las devoluciones registradas para este gasto."
@@ -230,6 +237,10 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
     }
 
     companion object {
+        private fun parseCurrencyMinor(value: String, currencyCode: String): Long? = runCatching {
+            val scale = java.util.Currency.getInstance(currencyCode).defaultFractionDigits.coerceAtLeast(0)
+            java.math.BigDecimal(value.trim().replace(',', '.')).setScale(scale, java.math.RoundingMode.UNNECESSARY).movePointRight(scale).longValueExact()
+        }.getOrNull()
         fun parseCents(value: String): Long? {
             val normalized = value.trim().replace("€", "").replace(" ", "")
             if (normalized.isBlank()) return null

@@ -2,6 +2,7 @@ package com.majyd.casa.data.local.entities
 
 import androidx.room.Entity
 import androidx.room.Index
+import androidx.room.ColumnInfo
 
 @Entity(
     tableName = "economy_categories",
@@ -28,6 +29,9 @@ data class EconomyCategoryEntity(
         Index(value = ["categoryId"]),
         Index(value = ["householdId", "origin", "dateEpochDay"]),
         Index(value = ["refundOfMovementId"]),
+        Index(value = ["householdId", "legacyTripExpenseId"], unique = true),
+        Index(value = ["householdId", "tripId", "deleted", "effectiveDateEpochDay"]),
+        Index(value = ["householdId", "tripServiceId", "deleted"]),
     ],
 )
 data class EconomyMovementEntity(
@@ -46,6 +50,14 @@ data class EconomyMovementEntity(
     val refundOfMovementId: String? = null,
     val effectiveDateEpochDay: Long? = null,
     val concept: String = "",
+    val tripId: String? = null,
+    val tripServiceId: String? = null,
+    val tripNameSnapshot: String? = null,
+    val tripServiceTitleSnapshot: String? = null,
+    val tripOriginalAmountMinor: Long? = null,
+    val tripOriginalCurrencyCode: String? = null,
+    val legacyTripExpenseId: String? = null,
+    @ColumnInfo(defaultValue = "0") val legacyServicePaidMinor: Long = 0L,
 )
 
 @Entity(

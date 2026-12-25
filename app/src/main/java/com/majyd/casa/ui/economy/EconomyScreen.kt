@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -36,8 +37,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -74,6 +73,9 @@ import com.majyd.casa.ui.components.DomesticDatePickerDialog
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.delay
+import java.math.BigDecimal
+import java.util.Currency
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -555,6 +557,13 @@ internal fun MovementRow(
             val details: @Composable () -> Unit = {
                 Text(category, fontWeight = FontWeight.Bold)
                 if (movement.concept.isNotBlank()) Text(movement.concept)
+                movement.tripId?.let {
+                    Text(buildString {
+                        append("Viaje · ")
+                        append(movement.tripNameSnapshot ?: "Viaje")
+                        movement.tripServiceTitleSnapshot?.let { service -> append(" · "); append(service) }
+                    }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                }
                 Text(
                     when {
                         isRefund -> "Devolución extraordinaria"
@@ -641,6 +650,10 @@ internal fun EconomyMovementDialog(
 ) {
     var amount by remember(editing) { mutableStateOf(editing?.let { "%.2f".format(java.util.Locale.US, it.amountCents / 100.0) } ?: "") }
     var concept by remember(editing) { mutableStateOf(editing?.concept.orEmpty()) }
+    val travelCurrency = editing?.tripOriginalCurrencyCode ?: "EUR"
+    var travelOriginalAmount by remember(editing) {
+        mutableStateOf(editing?.tripOriginalAmountMinor?.let { formatTripSourceAmount(it, travelCurrency) }.orEmpty())
+    }
     var categoryId by remember(editing) { mutableStateOf(editing?.categoryId ?: categories.firstOrNull { it.type == type }?.id.orEmpty()) }
     var selectedMonth by remember(editing, defaultMonth) { mutableStateOf(editing?.let { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) } ?: defaultMonth) }
     var selectedDate by remember(editing, defaultMonth) { mutableStateOf(defaultExtraordinaryEffectiveDate(editing?.effectiveDateEpochDay, editing == null, defaultMonth, YearMonth.now(), LocalDate.now())) }
@@ -672,7 +685,7 @@ internal fun EconomyMovementDialog(
         ) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text("Importe (€)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                OutlinedTextField(amount, { value -> amount = value; if (editing?.tripId != null && travelCurrency == "EUR") travelOriginalAmount = value }, Modifier.fillMaxWidth(), label = { Text("Importe (€)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
                 if (type == EconomyMovementType.EXPENSE) {
                     OutlinedTextField(
                         value = concept,
@@ -682,7 +695,17 @@ internal fun EconomyMovementDialog(
                         singleLine = true,
                     )
                 }
-                if (type == EconomyMovementType.EXPENSE && editing?.refundOfMovementId == null) {
+                if (editing?.tripId != null) {
+                    Text("Gasto vinculado a ${editing.tripNameSnapshot ?: "un viaje"}. Se conserva como extraordinario.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        travelOriginalAmount,
+                        { travelOriginalAmount = it },
+                        Modifier.fillMaxWidth(),
+                        label = { Text("Importe original (${travelCurrency})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                } else if (type == EconomyMovementType.EXPENSE && editing?.refundOfMovementId == null) {
                     Text("Origen del gasto", fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selectedOrigin == EconomyMovementOrigin.ORDINARY, { selectedOrigin = EconomyMovementOrigin.ORDINARY }, label = { Text("Ordinario") })
@@ -742,7 +765,12 @@ internal fun EconomyMovementDialog(
                 val date = if (type == EconomyMovementType.EXPENSE && selectedOrigin == EconomyMovementOrigin.EXTRAORDINARY) {
                     checkNotNull(selectedDate)
                 } else selectedMonth.withYear(selectedYear).atDay(1)
-                viewModel.saveMovement(editing?.id, type, amount, categoryId, date, selectedOrigin, concept = concept, onSaved = onDismiss)
+                viewModel.saveMovement(
+                    editing?.id, type, amount, categoryId, date, selectedOrigin, concept = concept,
+                    travelOriginalAmountText = travelOriginalAmount.takeIf { editing?.tripId != null },
+                    travelOriginalCurrencyCode = travelCurrency.takeIf { editing?.tripId != null },
+                    onSaved = onDismiss,
+                )
             }) { Text("Guardar", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
@@ -767,6 +795,11 @@ internal fun EconomyRefundDialog(
     var effectiveDate by remember(editing) {
         mutableStateOf(editing?.let { LocalDate.ofEpochDay(it.effectiveDateEpochDay ?: it.dateEpochDay) } ?: LocalDate.now())
     }
+    val isTravelRefund = original.tripId != null
+    val sourceCurrency = original.tripOriginalCurrencyCode ?: "EUR"
+    var sourceAmount by remember(editing) {
+        mutableStateOf(editing?.tripOriginalAmountMinor?.let { formatTripSourceAmount(it, sourceCurrency) } ?: "")
+    }
     var showDatePicker by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -776,12 +809,23 @@ internal fun EconomyRefundDialog(
                 Text("Devolución de ${EconomyViewModel.formatCents(original.amountCents)}. Aumentará el ahorro acumulado, sin contar como ingreso ordinario.")
                 OutlinedTextField(
                     amount,
-                    { amount = it },
+                    { amount = it; if (isTravelRefund && sourceCurrency == "EUR") sourceAmount = it },
                     Modifier.fillMaxWidth(),
                     label = { Text("Importe devuelto (€)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                 )
+                if (isTravelRefund) {
+                    OutlinedTextField(
+                        sourceAmount,
+                        { sourceAmount = it },
+                        Modifier.fillMaxWidth(),
+                        label = { Text("Importe devuelto en $sourceCurrency") },
+                        supportingText = { Text("El equivalente EUR anterior es obligatorio en el campo del importe devuelto.") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                }
                 OutlinedButton(onClick = { showDatePicker = true }, Modifier.fillMaxWidth()) {
                     Text("Fecha efectiva: ${EconomyViewModel.formatDate(effectiveDate.toEpochDay())}")
                 }
@@ -798,6 +842,8 @@ internal fun EconomyRefundDialog(
                     origin = EconomyMovementOrigin.EXTRAORDINARY,
                     refundOfMovementId = original.id,
                     concept = original.concept,
+                    travelOriginalAmountText = sourceAmount.takeIf { isTravelRefund },
+                    travelOriginalCurrencyCode = sourceCurrency.takeIf { isTravelRefund },
                     onSaved = onDismiss,
                 )
             }) { Text("Guardar", fontWeight = FontWeight.Bold) }
@@ -811,3 +857,8 @@ internal fun EconomyRefundDialog(
         onDismiss = { showDatePicker = false },
     )
 }
+
+private fun formatTripSourceAmount(minor: Long, currencyCode: String): String = runCatching {
+    val scale = Currency.getInstance(currencyCode).defaultFractionDigits.coerceAtLeast(0)
+    BigDecimal.valueOf(minor, scale).stripTrailingZeros().toPlainString()
+}.getOrDefault(minor.toString())

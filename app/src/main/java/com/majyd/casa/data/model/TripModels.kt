@@ -114,6 +114,8 @@ data class TripServiceItem(
     val documentCount: Int = 0,
     val version: Long = 0,
     val details: Map<String, String> = emptyMap(),
+    val cancelled: Boolean = false,
+    val legacyPaidReconciledMinor: Long = 0L,
 )
 
 data class TripAdditionalExpenseItem(
@@ -175,7 +177,6 @@ object TripServiceRules {
             (endMinutes == null || endMinutes in 0..1439) &&
             (totalAmountMinor == null || totalAmountMinor >= 0) &&
             (paidAmountMinor == null || paidAmountMinor >= 0) &&
-            (paidAmountMinor == null || totalAmountMinor == null || paidAmountMinor <= totalAmountMinor) &&
             linksValid
     }
 }
@@ -190,43 +191,68 @@ data class TripCurrencyCostSummary(
     val unknownPendingServices: Int,
     val additionalExpensesMinor: Long,
     val costTotalKnownMinor: Long,
+    val unlinkedHistoricalExpenses: Int = 0,
+    val unreconciledHistoricalServicePayments: Int = 0,
 ) {
-    val costTotalIncomplete: Boolean get() = unknownContractedServices > 0
+    val costTotalIncomplete: Boolean get() = unknownContractedServices > 0 || unlinkedHistoricalExpenses > 0 || unreconciledHistoricalServicePayments > 0
     val totalPaidKnownMinor: Long get() = servicesPaidKnownMinor + additionalExpensesMinor
-    val totalPaidIncomplete: Boolean get() = unknownPaidServices > 0
+    val totalPaidIncomplete: Boolean get() = unknownPaidServices > 0 || unreconciledHistoricalServicePayments > 0
 }
 
 object TripCostCalculations {
     fun summarize(
         services: Iterable<TripServiceItem>,
         additionalExpenses: Iterable<TripAdditionalExpenseItem>,
+        travelMovements: Iterable<EconomyMovement> = emptyList(),
     ): Map<String, TripCurrencyCostSummary> {
-        val booked = services.filter { it.type != TripServiceType.GENERAL_INFO }.groupBy { it.currencyCode }
-        val extras = additionalExpenses.groupBy { it.currencyCode }
-        return (booked.keys + extras.keys).associateWith { currency ->
-            val currencyServices = booked[currency].orEmpty()
-            val currencyExpenses = extras[currency].orEmpty()
-            val contracted = currencyServices.sumOf { it.totalAmountMinor ?: 0L }
-            val paid = currencyServices.sumOf { it.paidAmountMinor ?: 0L }
-            val pending = currencyServices.sumOf { service ->
-                if (service.totalAmountMinor != null && service.paidAmountMinor != null) {
-                    (service.totalAmountMinor - service.paidAmountMinor).coerceAtLeast(0L)
-                } else 0L
+        val allServices = services.filter { it.type != TripServiceType.GENERAL_INFO }.toList()
+        val movements = travelMovements.filter { !it.deleted && it.origin == EconomyMovementOrigin.EXTRAORDINARY }
+        val legacyExpenses = additionalExpenses.filter { expense -> movements.none { it.legacyTripExpenseId == expense.id } }
+        val currencies = allServices.map { it.currencyCode } + movements.map { it.tripOriginalCurrencyCode ?: "EUR" } + legacyExpenses.map { it.currencyCode }
+        return currencies.toSet().associateWith { currency ->
+            val currencyServices = allServices.filter { !it.cancelled && it.currencyCode == currency }
+            val activeContracts = currencyServices.sumOf { it.totalAmountMinor ?: 0L }
+            val linkedForCurrency = movements.filter { (it.tripOriginalCurrencyCode ?: "EUR") == currency }
+            val servicePayments = linkedForCurrency.filter { movement ->
+                movement.tripServiceId?.let { serviceId -> allServices.firstOrNull { it.id == serviceId }?.currencyCode == currency } == true
             }
-            val extrasTotal = currencyExpenses.sumOf { it.amountMinor }
-            val minimumForUnknownContract = currencyServices.sumOf { service ->
-                if (service.totalAmountMinor == null) service.paidAmountMinor ?: 0L else 0L
+            val signedOriginalAmount: (EconomyMovement) -> Long = { movement ->
+                val value = movement.tripOriginalAmountMinor ?: movement.amountCents
+                if (movement.refundOfMovementId == null) value else -value
             }
+            val paidByService = servicePayments.groupBy { it.tripServiceId }.mapValues { (_, rows) -> rows.sumOf(signedOriginalAmount) }
+            val paid = servicePayments.sumOf(signedOriginalAmount)
+            val uncontractedMovementExpenses = linkedForCurrency.filter { movement ->
+                movement.tripServiceId == null || allServices.firstOrNull { it.id == movement.tripServiceId }?.let { service ->
+                    service.cancelled || service.currencyCode != currency
+                } != false
+            }.sumOf(signedOriginalAmount)
+            val knownPending = currencyServices.sumOf { service ->
+                service.totalAmountMinor?.let {
+                    val knownPaid = maxOf(paidByService[service.id] ?: 0L, service.paidAmountMinor ?: 0L)
+                    (it - knownPaid).coerceAtLeast(0L)
+                } ?: 0L
+            }
+            val contractedCost = currencyServices.sumOf { service ->
+                val contract = service.totalAmountMinor ?: 0L
+                maxOf(contract, paidByService[service.id] ?: 0L)
+            }
+            val movementAdditional = uncontractedMovementExpenses
+            val unlinkedHistorical = legacyExpenses.count { it.currencyCode == currency }
+            val unreconciledHistoricalServices = currencyServices.count { (it.paidAmountMinor ?: 0L) > it.legacyPaidReconciledMinor }
+            val unknownContracted = currencyServices.count { it.totalAmountMinor == null }
             TripCurrencyCostSummary(
                 currencyCode = currency,
-                contractedKnownMinor = contracted,
-                unknownContractedServices = currencyServices.count { it.totalAmountMinor == null },
+                contractedKnownMinor = activeContracts,
+                unknownContractedServices = unknownContracted,
                 servicesPaidKnownMinor = paid,
                 unknownPaidServices = currencyServices.count { it.paidAmountMinor == null },
-                pendingKnownMinor = pending,
+                pendingKnownMinor = knownPending,
                 unknownPendingServices = currencyServices.count { it.totalAmountMinor == null || it.paidAmountMinor == null },
-                additionalExpensesMinor = extrasTotal,
-                costTotalKnownMinor = contracted + minimumForUnknownContract + extrasTotal,
+                additionalExpensesMinor = movementAdditional,
+                costTotalKnownMinor = contractedCost + movementAdditional,
+                unlinkedHistoricalExpenses = unlinkedHistorical,
+                unreconciledHistoricalServicePayments = unreconciledHistoricalServices,
             )
         }
     }

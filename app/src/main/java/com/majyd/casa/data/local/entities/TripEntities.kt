@@ -123,6 +123,8 @@ data class TripServiceEntity(
     val version: Long,
     val updatedByDevice: String,
     @ColumnInfo(defaultValue = "'{}'") val detailsJson: String = "{}",
+    @ColumnInfo(defaultValue = "0") val cancelled: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val legacyPaidReconciledMinor: Long = 0L,
 )
 
 @Entity(tableName = "trip_service_documents", indices = [Index("tripId"), Index("serviceId")])

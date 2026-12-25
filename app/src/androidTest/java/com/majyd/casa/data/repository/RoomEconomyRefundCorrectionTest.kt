@@ -8,6 +8,9 @@ import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.DeviceIdentityEntity
 import com.majyd.casa.data.local.entities.EconomyCategoryEntity
 import com.majyd.casa.data.local.entities.EconomyMovementEntity
+import com.majyd.casa.data.local.entities.TripAdditionalExpenseEntity
+import com.majyd.casa.data.local.entities.TripEntity
+import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.model.DeviceIdentity
 import com.majyd.casa.data.model.EconomyMovementOrigin
 import com.majyd.casa.data.model.EconomyMovementType
@@ -103,6 +106,65 @@ class RoomEconomyRefundCorrectionTest {
         assertEquals(100_000L, database.economyDao().sumActiveRefunds(HOUSEHOLD_ID, original.id))
     }
 
+    @Test
+    fun travelExpenseRequiresEuroAmountAndLegacyRegularizationIsIdempotent() = runBlocking {
+        val today = LocalDate.of(2027, 10, 15).toEpochDay()
+        database.tripDao().upsertTrip(
+            TripEntity(TRIP_ID, HOUSEHOLD_ID, "Viaje de prueba", "Dublín", today, today + 3, "[]", null, "", false, 1, 1, 1, identity.deviceId),
+        )
+        database.tripDao().upsertAdditionalExpense(
+            TripAdditionalExpenseEntity(LEGACY_EXPENSE_ID, TRIP_ID, "Comida", 4_000L, "GBP", today, "", false, 1, 1, 1, identity.deviceId),
+        )
+
+        val invalid = repository.saveTravelMovement(
+            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 0L, categoryId = CATEGORY_ID,
+            dateEpochDay = today, concept = "Comida", originalAmountMinor = 4_000L, originalCurrencyCode = "GBP",
+            legacyTripExpenseId = LEGACY_EXPENSE_ID,
+        )
+        assertNull("Sin equivalente EUR no se guarda un gasto", invalid)
+
+        val first = requireNotNull(repository.saveTravelMovement(
+            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 4_720L, categoryId = CATEGORY_ID,
+            dateEpochDay = today, concept = "Comida", originalAmountMinor = 4_000L, originalCurrencyCode = "GBP",
+            legacyTripExpenseId = LEGACY_EXPENSE_ID,
+        ))
+        val repeated = requireNotNull(repository.saveTravelMovement(
+            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 5_000L, categoryId = CATEGORY_ID,
+            dateEpochDay = today, concept = "Comida", originalAmountMinor = 4_000L, originalCurrencyCode = "GBP",
+            legacyTripExpenseId = LEGACY_EXPENSE_ID,
+        ))
+        assertEquals(first.id, repeated.id)
+        assertEquals(4_720L, repeated.amountCents)
+        assertEquals(4_000L, repeated.tripOriginalAmountMinor)
+        assertEquals("GBP", repeated.tripOriginalCurrencyCode)
+        assertEquals(1, database.economyDao().getAllMovements().count { it.legacyTripExpenseId == LEGACY_EXPENSE_ID })
+
+        database.tripDao().upsertService(
+            TripServiceEntity(
+                id = SERVICE_ID, tripId = TRIP_ID, serviceType = "HOTEL", title = "Hotel", provider = "", confirmationCode = "",
+                startDate = null, endDate = null, startMinutes = null, endMinutes = null, location = "", contactPhone = "", contactEmail = "",
+                notes = "", participantsJson = "[]", currencyCode = "EUR", totalAmountMinor = 20_000L, paidAmountMinor = 2_000L,
+                paymentDueDate = null, cancellationInfo = "", linksJson = "[]", relatedActivityIdsJson = "[]", relatedPreparationIdsJson = "[]",
+                deleted = false, createdAt = 1, updatedAt = 1, version = 1, updatedByDevice = identity.deviceId,
+            ),
+        )
+        val servicePaymentId = "legacy-service-paid-$SERVICE_ID-2000"
+        val servicePayment = requireNotNull(repository.saveTravelMovement(
+            id = servicePaymentId, tripId = TRIP_ID, serviceId = SERVICE_ID, amountCents = 2_000L, categoryId = CATEGORY_ID,
+            dateEpochDay = today, concept = "Anticipo hotel", originalAmountMinor = 2_000L, originalCurrencyCode = "EUR",
+            reconcileLegacyPaidMinor = 2_000L,
+        ))
+        repository.saveTravelMovement(
+            id = servicePaymentId, tripId = TRIP_ID, serviceId = SERVICE_ID, amountCents = 2_000L, categoryId = CATEGORY_ID,
+            dateEpochDay = today, concept = "Anticipo hotel", originalAmountMinor = 2_000L, originalCurrencyCode = "EUR",
+            reconcileLegacyPaidMinor = 2_000L,
+        )
+        assertEquals(2_000L, database.tripDao().getService(SERVICE_ID)?.legacyPaidReconciledMinor)
+        assertEquals(2_000L, database.economyDao().getMovement(servicePayment.id)?.legacyServicePaidMinor)
+        assertNotNull(repository.deleteMovement(servicePayment.id))
+        assertEquals(0L, database.tripDao().getService(SERVICE_ID)?.legacyPaidReconciledMinor)
+    }
+
     private fun refundEntity(id: String, originalId: String, amount: Long, accountingDay: Long, effectiveDay: Long) =
         EconomyMovementEntity(
             id = id,
@@ -127,5 +189,8 @@ class RoomEconomyRefundCorrectionTest {
         const val ORIGINAL_ID = "expense-refund-test"
         const val REFUND_A_ID = "refund-a-test"
         const val REFUND_B_ID = "refund-b-test"
+        const val TRIP_ID = "trip-travel-test"
+        const val LEGACY_EXPENSE_ID = "legacy-expense-test"
+        const val SERVICE_ID = "service-travel-test"
     }
 }

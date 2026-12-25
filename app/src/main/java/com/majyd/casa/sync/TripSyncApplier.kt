@@ -274,6 +274,8 @@ class TripSyncApplier @Inject constructor(
             val serviceParticipants = runCatching { json.decodeFromString(ListSerializer(String.serializer()), payload.serviceParticipantIdsJson).toSet() }.getOrNull() ?: return false
             if (serviceParticipants.any { it !in participants }) return false
         }
+        if (payload.serviceFinancialMetadataIncluded && (payload.legacyPaidReconciledMinor < 0L ||
+                payload.legacyPaidReconciledMinor > (payload.paidAmountMinor ?: 0L))) return false
         val local = dao.getService(payload.id)
         if (local != null && local.tripId != payload.tripId) return false
         val nestedDocument = payload.serviceDocument
@@ -305,6 +307,8 @@ class TripSyncApplier @Inject constructor(
                 cancellationInfo = payload.cancellationInfo, linksJson = payload.linksJson,
                 relatedActivityIdsJson = payload.relatedActivityIdsJson, relatedPreparationIdsJson = payload.relatedPreparationIdsJson,
                 detailsJson = payload.serviceDetailsJson,
+                cancelled = if (payload.serviceFinancialMetadataIncluded) payload.serviceCancelled else local?.cancelled ?: false,
+                legacyPaidReconciledMinor = if (payload.serviceFinancialMetadataIncluded) payload.legacyPaidReconciledMinor.coerceAtLeast(0L) else local?.legacyPaidReconciledMinor ?: 0L,
                 deleted = payload.deleted, createdAt = payload.createdAt, updatedAt = payload.updatedAt, version = payload.version,
                 updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId },
             ))

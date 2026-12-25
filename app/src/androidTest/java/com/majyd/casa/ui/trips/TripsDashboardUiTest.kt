@@ -26,6 +26,13 @@ import com.majyd.casa.data.model.HouseholdGroup
 import com.majyd.casa.data.model.HouseholdState
 import com.majyd.casa.data.model.Person
 import com.majyd.casa.data.model.PersonDeletionResult
+import com.majyd.casa.data.model.EconomyCategory
+import com.majyd.casa.data.model.EconomyMonthlyBalance
+import com.majyd.casa.data.model.EconomyMonthlyTarget
+import com.majyd.casa.data.model.EconomyMovement
+import com.majyd.casa.data.model.EconomyMovementOrigin
+import com.majyd.casa.data.model.EconomyMovementType
+import com.majyd.casa.data.model.EconomySettings
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripCatalogDecisionItem
 import com.majyd.casa.data.model.TripCatalog
@@ -34,6 +41,7 @@ import com.majyd.casa.data.model.TripLuggageItem
 import com.majyd.casa.data.model.TripPreparationItem
 import com.majyd.casa.data.model.TripPreparationSaveResult
 import com.majyd.casa.data.repository.HouseholdRepository
+import com.majyd.casa.data.repository.EconomyRepository
 import com.majyd.casa.data.repository.SettingsRepository
 import com.majyd.casa.data.repository.TripRepository
 import com.majyd.casa.test.TestComposeActivity
@@ -48,6 +56,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
 import org.junit.Rule
 import org.junit.Test
@@ -1108,7 +1117,7 @@ class TripsDashboardUiTest {
         val repository = FakeTripRepository(trips)
         val settings = FakeSettingsRepository(preferences)
         val time = MutableStateFlow(initialTime)
-        val viewModel = TripsViewModel(repository, FakeHouseholdRepository(), settings)
+        val viewModel = TripsViewModel(repository, FakeHouseholdRepository(), settings, EmptyEconomyRepository())
         return Fixture(UUID.randomUUID().toString(), repository, settings, time, viewModel, preferences)
     }
 
@@ -1266,6 +1275,33 @@ class TripsDashboardUiTest {
         override suspend fun resetPairingAttempts() = Unit
         override suspend fun getSyncAuthToken() = "01234567890123456789012345678901"
         override suspend fun setSyncAuthToken(token: String) = Unit
+    }
+
+    private class EmptyEconomyRepository : EconomyRepository {
+        override fun observeCategories() = flowOf(emptyList<EconomyCategory>())
+        override fun observeMovements() = flowOf(emptyList<EconomyMovement>())
+        override fun observeMovements(month: java.time.YearMonth) = flowOf(emptyList<EconomyMovement>())
+        override fun observeMovementsBetween(start: java.time.YearMonth, end: java.time.YearMonth) = flowOf(emptyList<EconomyMovement>())
+        override fun observeAllMovements() = flowOf(emptyList<EconomyMovement>())
+        override fun observeExtraordinaryMovementGraph() = flowOf(emptyList<EconomyMovement>())
+        override fun observeTravelMovements(tripId: String) = flowOf(emptyList<EconomyMovement>())
+        override fun observeUnlinkedTravelCandidates() = flowOf(emptyList<EconomyMovement>())
+        override fun observeMonthlyBalances(start: java.time.YearMonth, end: java.time.YearMonth) = flowOf(emptyList<EconomyMonthlyBalance>())
+        override fun observeSettings() = flowOf(EconomySettings())
+        override suspend fun getMovementsBetween(start: java.time.YearMonth, end: java.time.YearMonth) = emptyList<EconomyMovement>()
+        override suspend fun getAllMovements() = emptyList<EconomyMovement>()
+        override suspend fun ensureDefaults() = Unit
+        override suspend fun saveMovement(id: String?, type: EconomyMovementType, amountCents: Long, categoryId: String, dateEpochDay: Long, origin: EconomyMovementOrigin, refundOfMovementId: String?, concept: String, travelOriginalAmountMinor: Long?, travelOriginalCurrencyCode: String?) = null
+        override suspend fun saveTravelMovement(id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String, dateEpochDay: Long, concept: String, originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String?, reconcileLegacyPaidMinor: Long?) = null
+        override suspend fun linkExistingTravelMovement(movementId: String, tripId: String, serviceId: String?, effectiveDateEpochDay: Long?, originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String?, reconcileLegacyPaidMinor: Long?) = null
+        override suspend fun deleteMovement(id: String) = null
+        override suspend fun saveCategory(id: String?, type: EconomyMovementType, name: String) = null
+        override suspend fun archiveCategory(id: String) = Unit
+        override suspend fun getTarget(monthKey: String) = EconomyMonthlyTarget(monthKey, 0L, 0L)
+        override suspend fun saveTarget(monthKey: String, targetCents: Long, minimumCents: Long) = EconomyMonthlyTarget(monthKey, targetCents, minimumCents)
+        override suspend fun getSettings() = EconomySettings()
+        override suspend fun saveSettings(settings: EconomySettings) = settings
+        override suspend fun saveSavingsConfiguration(initialCents: Long, referenceMonth: java.time.YearMonth) = EconomySettings(initialSavingsCents = initialCents, savingsStartMonth = referenceMonth)
     }
 
     private class FakeHouseholdRepository : HouseholdRepository {
