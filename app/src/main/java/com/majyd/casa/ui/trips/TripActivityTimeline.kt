@@ -196,9 +196,6 @@ internal fun TripActivityTimeline(
                         }
                     }
                 }
-                if (isHighlighted) {
-                    DomesticIcon(DomesticIcons.ChevronRight, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                }
             }
         }
     }

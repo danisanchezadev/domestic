@@ -124,6 +124,28 @@ class TripActivityDashboardRulesTest {
         assertFalse(result.hasValidActivities)
     }
 
+    @Test fun selectsCurrentAndNextWithoutTreatingElapsedOrCompletedItemsAsCurrent() {
+        val activities = listOf(
+            activity("past", today, 8 * 60, end = 9 * 60),
+            activity("current", today, 10 * 60, end = 11 * 60),
+            activity("completed-next", today, 10 * 60 + 15, end = 11 * 60).copy(completed = true),
+            activity("next", today, 12 * 60, end = 13 * 60),
+        )
+        val selection = TripActivityDashboardRules.select(trip, activities, today, 10 * 60 + 30)
+        assertEquals("current", selection.current?.activity?.id)
+        assertEquals("next", selection.next?.activity?.id)
+    }
+
+    @Test fun resolvesOvernightActivityAcrossMidnightAndUsesStableTieBreak() {
+        val activities = listOf(
+            activity("b", today, 23 * 60, end = 30).copy(endsNextDay = true),
+            activity("a", today, 23 * 60, end = 30).copy(endsNextDay = true),
+        )
+        val selection = TripActivityDashboardRules.select(trip, activities, today + 1, 15)
+        assertEquals("a", selection.current?.activity?.id)
+        assertNull(selection.next)
+    }
+
     private fun evaluate(activities: List<TripActivityItem>, minute: Int) =
         TripActivityDashboardRules.evaluate(trip, activities, today, minute)
 

@@ -854,13 +854,29 @@ class TripsDashboardUiTest {
         val now = ZonedDateTime.of(LocalDate.now(), LocalTime.NOON, ZoneId.systemDefault())
         val today = now.toLocalDate().toEpochDay()
         val active = trip("via14-settings", "Viaje activo", today, today + 1)
-        launch(listOf(active), initialTime = now)
+        val initialPreferences = AppPreferences(
+            hideEconomyOnHome = true,
+            tripDashboard = com.majyd.casa.data.model.TripDashboardSettings(planningLimit = 1),
+        )
+        val fixture = launch(listOf(active), initialPreferences, initialTime = now)
         rule.onNodeWithText("Viaje activo").performClick()
         rule.onNodeWithTag("trip-current-activity-card").assertDoesNotExist()
         rule.onNodeWithTag("trip-next-activity-card").assertDoesNotExist()
 
         rule.onNodeWithContentDescription("Configuración de viajes en curso").performClick()
         rule.onNodeWithText("Configuración").assertIsDisplayed()
+        for (theme in ColorTheme.entries) {
+            for (dark in listOf(false, true)) {
+                fixture.settings.updateForTest { it.copy(colorTheme = theme, darkMode = dark) }
+                rule.waitForIdle()
+                rule.onNodeWithText("Viajes en curso").assertIsDisplayed()
+                rule.onNodeWithTag("trip-settings-Mostrar día actual del viaje").assertIsDisplayed()
+                rule.onNodeWithTag("trip-settings-Mostrar casillas de actividad realizada").performScrollTo().assertIsDisplayed()
+                rule.onNodeWithText("Restablecer configuración").performScrollTo().assertIsDisplayed()
+            }
+        }
+        fixture.settings.updateForTest { it.copy(colorTheme = ColorTheme.GREEN, darkMode = false) }
+        rule.waitForIdle()
         rule.onNodeWithTag("trip-settings-Mostrar barra de progreso de días").performClick()
         rule.onNodeWithTag("trip-settings-Mostrar días restantes").performClick()
         rule.onNodeWithTag("trip-settings-Mostrar día actual del viaje").performClick()
@@ -892,6 +908,11 @@ class TripsDashboardUiTest {
 
         rule.onNodeWithContentDescription("Configuración de viajes en curso").performClick()
         rule.onNodeWithText("Restablecer configuración").performScrollTo().performClick()
+        rule.waitUntil(5_000) {
+            fixture.settings.preferencesValue().tripInProgressPresentation == com.majyd.casa.data.model.TripInProgressPresentationSettings()
+        }
+        assertEquals(initialPreferences.tripDashboard, fixture.settings.preferencesValue().tripDashboard)
+        assertTrue(fixture.settings.preferencesValue().hideEconomyOnHome)
         rule.onNodeWithContentDescription("Volver").performClick()
         rule.onNodeWithContentDescription("Progreso temporal del viaje: día 1 de 2").assertDoesNotExist()
         rule.onNodeWithText("Día 1 de 2").assertExists()

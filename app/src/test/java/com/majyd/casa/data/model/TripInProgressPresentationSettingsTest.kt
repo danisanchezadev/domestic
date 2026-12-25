@@ -29,4 +29,27 @@ class TripInProgressPresentationSettingsTest {
         assertEquals(defaults.quickAccess - "luggage", updated.normalized().quickAccess)
         assertEquals(setOf("costs"), updated.copy(quickAccess = setOf("costs", "unknown")).normalized().quickAccess)
     }
+
+    @Test fun quickAccessSelectionsSurviveHidingAndRestoringThePanel() {
+        val customized = TripInProgressPresentationSettings()
+            .withQuickAccess("reservations", false)
+            .copy(showQuickAccessPanel = false)
+            .copy(showQuickAccessPanel = true)
+        assertFalse("reservations" in customized.quickAccess)
+        assertTrue("accommodation" in customized.quickAccess)
+        assertTrue(customized.showQuickAccessPanel)
+    }
+
+    @Test fun togglesAreIndependentAndUnknownKeysDoNotChangeSettings() {
+        val defaults = TripInProgressPresentationSettings()
+        val changed = defaults
+            .toggled("showTemporalProgress")
+            .toggled("showCompletionCheckboxes")
+            .toggled("quick:costs")
+        assertTrue(changed.showTemporalProgress)
+        assertFalse(changed.showCompletionCheckboxes)
+        assertFalse("costs" in changed.quickAccess)
+        assertEquals(changed, changed.toggled("unknown"))
+        assertEquals(TripInProgressPresentationSettings(), TripInProgressPresentationSettings().normalized())
+    }
 }
