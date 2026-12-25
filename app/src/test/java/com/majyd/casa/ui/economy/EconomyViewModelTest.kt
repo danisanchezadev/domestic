@@ -9,6 +9,7 @@ import com.majyd.casa.data.model.EconomyCalculations
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
 import com.majyd.casa.data.model.EconomyMovementOrigin
+import com.majyd.casa.data.model.EconomyRefundIssue
 import com.majyd.casa.data.model.EconomyMonthlyBalance
 import java.time.LocalDate
 
@@ -156,6 +157,55 @@ class EconomyViewModelTest {
         assertTrue(!EconomyCalculations.canEditExtraordinaryExpenseWithRefunds(EconomyMovementOrigin.EXTRAORDINARY, EconomyMovementType.EXPENSE, 100_000, purchaseDate.plusDays(2).toEpochDay(), 30_000, purchaseDate.plusDays(1).toEpochDay()))
         assertTrue(!EconomyCalculations.canDeleteMovement(original, 1))
         assertTrue(EconomyCalculations.canDeleteMovement(original, 0))
+        assertTrue(!EconomyCalculations.canDeleteMovement(original.copy(origin = EconomyMovementOrigin.ORDINARY), 1))
+    }
+
+    @Test
+    fun concurrentRefundsRemainCappedAreDiagnosedAndCanBeCorrected() {
+        val originalDate = LocalDate.of(2027, 10, 1)
+        val original = EconomyMovement(
+            "expense", EconomyMovementType.EXPENSE, 100_000, "home", YearMonth.of(2027, 10).atDay(1).toEpochDay(),
+            origin = EconomyMovementOrigin.EXTRAORDINARY, effectiveDateEpochDay = originalDate.toEpochDay(),
+        )
+        val refundA = EconomyMovement("refund-a", EconomyMovementType.EXPENSE, 60_000, "home", original.dateEpochDay, origin = EconomyMovementOrigin.EXTRAORDINARY, refundOfMovementId = original.id, effectiveDateEpochDay = originalDate.plusDays(2).toEpochDay())
+        val refundB = EconomyMovement("refund-b", EconomyMovementType.EXPENSE, 70_000, "home", original.dateEpochDay, origin = EconomyMovementOrigin.EXTRAORDINARY, refundOfMovementId = original.id, effectiveDateEpochDay = originalDate.plusDays(3).toEpochDay())
+        val reference = YearMonth.of(2027, 10)
+        val today = LocalDate.of(2027, 10, 31)
+        val movements = listOf(original, refundA, refundB)
+
+        val forwardContributions = EconomyCalculations.extraordinaryContributions(movements, reference, today)
+        val reverseContributions = EconomyCalculations.extraordinaryContributions(movements.reversed(), reference, today)
+        val diagnostic = EconomyCalculations.refundDiagnostics(movements, forwardContributions).single()
+        assertEquals(forwardContributions, reverseContributions)
+        assertEquals(100_000L, listOf(refundA, refundB).sumOf { forwardContributions[it.id] ?: 0L })
+        assertEquals(EconomyRefundIssue.OVER_REFUNDED, diagnostic.issue)
+        assertEquals(130_000L, diagnostic.registeredRefundCents)
+        assertEquals(100_000L, diagnostic.appliedRefundCents)
+        assertEquals(30_000L, diagnostic.excessCents)
+
+        val partlyCorrected = movements.map { if (it.id == refundB.id) it.copy(amountCents = 50_000) else it }
+        val remainingIssue = EconomyCalculations.refundDiagnostics(
+            partlyCorrected,
+            EconomyCalculations.extraordinaryContributions(partlyCorrected, reference, today),
+        ).single()
+        assertEquals(10_000L, remainingIssue.excessCents)
+
+        val corrected = partlyCorrected.map { if (it.id == refundB.id) it.copy(amountCents = 40_000) else it }
+        val correctedContributions = EconomyCalculations.extraordinaryContributions(corrected, reference, today)
+        assertTrue(EconomyCalculations.refundDiagnostics(corrected, correctedContributions).isEmpty())
+        assertEquals(100_000L, corrected.filter { it.refundOfMovementId != null }.sumOf { it.amountCents })
+        assertEquals(100_000L, corrected.filter { it.refundOfMovementId != null }.sumOf { correctedContributions[it.id] ?: 0L })
+    }
+
+    @Test
+    fun missingOriginalIsPendingButKnownDeletedOrReclassifiedOriginalIsInvalid() {
+        val refund = EconomyMovement("refund", EconomyMovementType.EXPENSE, 20_000, "home", 1, origin = EconomyMovementOrigin.EXTRAORDINARY, refundOfMovementId = "parent", effectiveDateEpochDay = 2)
+        assertEquals(EconomyRefundIssue.PENDING_ORIGINAL, EconomyCalculations.refundDiagnostics(listOf(refund)).single().issue)
+        val ordinaryParent = EconomyMovement("parent", EconomyMovementType.EXPENSE, 30_000, "home", 1)
+        assertEquals(EconomyRefundIssue.ORIGINAL_NOT_VALID, EconomyCalculations.refundDiagnostics(listOf(ordinaryParent, refund)).single().issue)
+        val earlierRefund = refund.copy(effectiveDateEpochDay = 0)
+        val extraordinaryParent = ordinaryParent.copy(origin = EconomyMovementOrigin.EXTRAORDINARY, effectiveDateEpochDay = 1)
+        assertEquals(EconomyRefundIssue.REFUND_BEFORE_ORIGINAL, EconomyCalculations.refundDiagnostics(listOf(extraordinaryParent, earlierRefund)).single().issue)
     }
 
     @Test

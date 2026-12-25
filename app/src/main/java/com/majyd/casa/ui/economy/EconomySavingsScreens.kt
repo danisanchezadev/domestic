@@ -166,6 +166,7 @@ internal fun EconomySavingsBreakdownScreen(
     onBack: () -> Unit,
     onSettings: () -> Unit,
     onOpenMonth: (YearMonth) -> Unit,
+    onReviewRefunds: (String) -> Unit,
 ) {
     val savings = state.savings
     Scaffold(
@@ -187,11 +188,7 @@ internal fun EconomySavingsBreakdownScreen(
                     item { Text("El ahorro acumulado no está configurado.", Modifier.padding(vertical = 12.dp), fontWeight = FontWeight.Bold) }
                     item { Button(onClick = onSettings, Modifier.fillMaxWidth()) { Text("Configurar ahorro") } }
                 } else {
-                    val extraordinaryContributions = com.majyd.casa.data.model.EconomyCalculations.extraordinaryContributions(
-                        savings.extraordinaryMovements,
-                        savings.referenceMonth,
-                        savings.currentDate,
-                    )
+                    val extraordinaryContributions = savings.extraordinaryContributions
                     item {
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -231,6 +228,17 @@ internal fun EconomySavingsBreakdownScreen(
                         }
                     }
                     item { Text("Gastos extraordinarios y devoluciones", Modifier.padding(top = 8.dp), fontWeight = FontWeight.ExtraBold) }
+                    state.refundDiagnostics.filter { it.issue == com.majyd.casa.data.model.EconomyRefundIssue.OVER_REFUNDED }.forEach { diagnostic ->
+                        item(key = "refund-warning-${diagnostic.originalId}") {
+                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Las devoluciones registradas superan en ${EconomyViewModel.formatCents(diagnostic.excessCents)} el importe del gasto original. Revisa los movimientos asociados.", color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.SemiBold)
+                                    Text("Original: ${EconomyViewModel.formatCents(diagnostic.originalAmountCents ?: 0L)} · Registradas: ${EconomyViewModel.formatCents(diagnostic.registeredRefundCents)} · Aplicado al ahorro: ${EconomyViewModel.formatCents(diagnostic.appliedRefundCents ?: 0L)}", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { onReviewRefunds(diagnostic.originalId) }) { Text("Revisar devoluciones") }
+                                }
+                            }
+                        }
+                    }
                     val includedExtraordinary = savings.extraordinaryMovements.filter { it.id in extraordinaryContributions }
                     if (includedExtraordinary.isEmpty()) {
                         item { Text("Sin gastos extraordinarios efectivos desde la referencia.", color = MaterialTheme.colorScheme.onSurfaceVariant) }

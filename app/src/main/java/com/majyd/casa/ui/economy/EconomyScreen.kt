@@ -68,6 +68,8 @@ import com.majyd.casa.data.model.EconomyCalculations
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
 import com.majyd.casa.data.model.EconomyMovementOrigin
+import com.majyd.casa.data.model.EconomyRefundDiagnostic
+import com.majyd.casa.data.model.EconomyRefundIssue
 import com.majyd.casa.ui.components.DomesticDatePickerDialog
 import java.time.LocalDate
 import java.time.YearMonth
@@ -94,6 +96,7 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
     var showMovements by remember { mutableStateOf(false) }
     var movementsInitialMonth by remember { mutableStateOf(YearMonth.now()) }
     var movementsFromHistory by remember { mutableStateOf(false) }
+    var reviewRefundParentId by remember { mutableStateOf<String?>(null) }
     val currentFiscalYear = if (YearMonth.now().monthValue >= state.settings.fiscalStartMonth) YearMonth.now().year else YearMonth.now().year - 1
     var historyFiscalYear by rememberSaveable(state.settings.fiscalStartMonth) { mutableStateOf(currentFiscalYear) }
     var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -124,7 +127,8 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
             state = state,
             viewModel = viewModel,
             initialMonth = movementsInitialMonth,
-            onBack = { showMovements = false; if (movementsFromHistory) showHistory = true; movementsFromHistory = false },
+            initialRefundParentId = reviewRefundParentId,
+            onBack = { showMovements = false; reviewRefundParentId = null; if (movementsFromHistory) showHistory = true; movementsFromHistory = false },
         )
         return
     }
@@ -134,6 +138,7 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
             onBack = { showSavingsBreakdown = false },
             onSettings = { showSavingsSettings = true; savingsSettingsFromSettings = false; savingsSettingsFromBreakdown = true },
             onOpenMonth = { month -> movementsInitialMonth = month; movementsFromHistory = false; showSavingsBreakdown = false; showMovements = true },
+            onReviewRefunds = { parentId -> reviewRefundParentId = parentId; movementsInitialMonth = selectedMonth; showMovements = true; showSavingsBreakdown = false },
         )
         return
     }
@@ -171,7 +176,7 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
     val investment = totals.investmentCents
     val balance = totals.liquidityCents
     val extraordinaryMonthlyExpenses = state.extraordinaryMovements.asSequence()
-        .filter { it.refundOfMovementId == null && YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) == month }
+        .filter { !it.deleted && it.origin == EconomyMovementOrigin.EXTRAORDINARY && it.refundOfMovementId == null && YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) == month }
         .sumOf { it.amountCents }
     val isFutureMonth = isFutureEconomyMonth(month, YearMonth.from(today))
     val daysRemaining = month.lengthOfMonth() - today.dayOfMonth + 1
@@ -209,6 +214,8 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
                 onEdit = { editing = movement },
                 onDelete = { pendingDelete = movement },
                 onRefund = { refundTarget = movement },
+                refundDiagnostic = state.refundDiagnostics.firstOrNull { it.originalId == movement.id },
+                onReviewRefunds = { parentId -> reviewRefundParentId = parentId; movementsInitialMonth = month; showMovements = true },
             ) }
             item { OutlinedButton(onClick = { movementsInitialMonth = month; movementsFromHistory = false; showMovements = true }, Modifier.fillMaxWidth()) { Text("Ver más", fontWeight = FontWeight.Bold) } }
             item { Button(onClick = { showHistory = true }, Modifier.fillMaxWidth()) { Text("Histórico y estadísticas", fontWeight = FontWeight.Bold) } }
@@ -530,6 +537,8 @@ internal fun MovementRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onRefund: (() -> Unit)? = null,
+    refundDiagnostic: EconomyRefundDiagnostic? = null,
+    onReviewRefunds: (String) -> Unit = {},
 ) {
     val category = categories.firstOrNull { it.id == movement.categoryId }?.name ?: "Categoría archivada"
     val isRefund = movement.refundOfMovementId != null
@@ -540,7 +549,8 @@ internal fun MovementRow(
     }
     var menuExpanded by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
             val compact = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.25f
             val details: @Composable () -> Unit = {
                 Text(category, fontWeight = FontWeight.Bold)
@@ -585,6 +595,26 @@ internal fun MovementRow(
                     actions()
                 }
             }
+        }
+        if (refundDiagnostic?.issue == EconomyRefundIssue.OVER_REFUNDED) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Las devoluciones registradas superan en ${EconomyViewModel.formatCents(refundDiagnostic.excessCents)} el importe del gasto original. Revisa los movimientos asociados.", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    Text("Original: ${EconomyViewModel.formatCents(refundDiagnostic.originalAmountCents ?: 0L)} · Registradas: ${EconomyViewModel.formatCents(refundDiagnostic.registeredRefundCents)}", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        refundDiagnostic.appliedRefundCents?.let { "Aplicado al ahorro: ${EconomyViewModel.formatCents(it)}" }
+                            ?: "Ahorro acumulado no configurado; no hay importe aplicado al ahorro.",
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = { onReviewRefunds(refundDiagnostic.originalId) }) { Text("Revisar devoluciones") }
+                }
+            }
+        } else if (isRefund && refundDiagnostic?.issue == EconomyRefundIssue.PENDING_ORIGINAL) {
+            Text("Devolución pendiente: todavía no se ha recibido su gasto original. No se aplica al ahorro.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        } else if (isRefund && refundDiagnostic?.issue in setOf(EconomyRefundIssue.ORIGINAL_NOT_VALID, EconomyRefundIssue.REFUND_BEFORE_ORIGINAL)) {
+            Text("Revisa esta devolución: el gasto original ya no es válido o la fecha es anterior al gasto.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
         }
     }
 }

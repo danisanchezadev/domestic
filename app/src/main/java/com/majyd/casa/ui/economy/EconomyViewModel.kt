@@ -9,6 +9,7 @@ import com.majyd.casa.data.model.EconomyMonthlyTarget
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
 import com.majyd.casa.data.model.EconomyMovementOrigin
+import com.majyd.casa.data.model.EconomyRefundDiagnostic
 import com.majyd.casa.data.model.EconomySettings
 import com.majyd.casa.data.repository.EconomyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -40,6 +41,7 @@ data class EconomyUiState(
     val historyMonthMovements: List<EconomyMovement> = emptyList(),
     val allHistoryMovements: List<EconomyMovement> = emptyList(),
     val extraordinaryMovements: List<EconomyMovement> = emptyList(),
+    val refundDiagnostics: List<EconomyRefundDiagnostic> = emptyList(),
     val target: EconomyMonthlyTarget = EconomyMonthlyTarget(YearMonth.now().toString(), 0, 0),
     val settings: EconomySettings = EconomySettings(),
     val savings: EconomySavingsState? = null,
@@ -52,12 +54,9 @@ data class EconomySavingsState(
     val currentDate: LocalDate,
     val monthlyBalances: Map<YearMonth, EconomyMonthlyBalance>,
     val extraordinaryMovements: List<EconomyMovement>,
-) {
-    val accumulatedCents: Long
-        get() = EconomyCalculations.accumulatedSavings(
-            initialCents, referenceMonth, YearMonth.from(currentDate), currentDate, monthlyBalances.values, extraordinaryMovements,
-        )
-}
+    val extraordinaryContributions: Map<String, Long>,
+    val accumulatedCents: Long,
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -73,6 +72,8 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private val settings = repository.observeSettings().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EconomySettings())
     private val accumulationDate = MutableStateFlow(LocalDate.now())
+    private val extraordinaryMovements = repository.observeExtraordinaryMovementGraph()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val savings = combine(settings, accumulationDate) { config, currentDate -> config to currentDate }
         .distinctUntilChanged()
         .flatMapLatest { (config, currentDate) ->
@@ -84,8 +85,15 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
                 val monthlyBalances = if (reference < currentMonth) {
                     repository.observeMonthlyBalances(reference, currentMonth.minusMonths(1))
                 } else flowOf(emptyList())
-                combine(monthlyBalances, repository.observeAllExtraordinaryMovements()) { balances, extraordinary ->
-                    EconomySavingsState(reference, config.initialSavingsCents, currentDate, balances.associateBy { it.month }, extraordinary)
+                combine(monthlyBalances, extraordinaryMovements) { balances, extraordinary ->
+                    val contributions = EconomyCalculations.extraordinaryContributions(extraordinary, reference, currentDate)
+                    EconomySavingsState(
+                        reference, config.initialSavingsCents, currentDate, balances.associateBy { it.month }, extraordinary,
+                        contributions,
+                        EconomyCalculations.accumulatedSavings(
+                            config.initialSavingsCents, reference, currentMonth, balances, contributions,
+                        ),
+                    )
                 }
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -100,8 +108,6 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
     private val allHistoryMovements = allHistoryRequested.flatMapLatest { requested ->
         if (requested) repository.observeAllMovements() else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    private val extraordinaryMovements = repository.observeAllExtraordinaryMovements()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val baseDataState = combine(categories, movements, historyMovements, historyMonthMovements) { cats, movementResult, historyResult, historyMonthValues ->
         EconomyUiState(
             categories = cats,
@@ -117,7 +123,13 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
     private val historyState = combine(baseUiState, allHistoryMovements, extraordinaryMovements) { state, all, extraordinary ->
         state.copy(allHistoryMovements = all, extraordinaryMovements = extraordinary)
     }
-    private val stateWithSavings = combine(historyState, savings) { state, savingsState -> state.copy(savings = savingsState) }
+    private val stateWithSavings = combine(historyState, savings, extraordinaryMovements) { state, savingsState, extraordinary ->
+        state.copy(
+            savings = savingsState,
+            extraordinaryMovements = extraordinary,
+            refundDiagnostics = EconomyCalculations.refundDiagnostics(extraordinary, savingsState?.extraordinaryContributions),
+        )
+    }
     val uiState: StateFlow<EconomyUiState> = combine(stateWithSavings, error) { state, message -> state.copy(error = message) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EconomyUiState())
 
@@ -196,7 +208,8 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
 
     fun deleteMovement(movement: EconomyMovement) = viewModelScope.launch {
         if (repository.deleteMovement(movement.id) == null) {
-            error.value = if (movement.origin == EconomyMovementOrigin.EXTRAORDINARY && movement.refundOfMovementId == null) {
+            val hasActiveRefunds = movement.refundOfMovementId == null && uiState.value.extraordinaryMovements.any { !it.deleted && it.refundOfMovementId == movement.id }
+            error.value = if (hasActiveRefunds) {
                 "No se puede eliminar este gasto mientras tenga devoluciones registradas. Elimina o corrige explícitamente las devoluciones primero."
             } else "No se pudo eliminar el movimiento."
         } else error.value = null

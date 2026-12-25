@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,7 +83,7 @@ class EconomyMonthlyBalanceDaoTest {
         val ordinary = dao.observeMonthlyBalances(july.atDay(1).toEpochDay(), july.atEndOfMonth().toEpochDay()).first().single()
         assertEquals(10_000L, ordinary.expenseCents)
 
-        val allExtra = dao.observeAllExtraordinaryMovements().first()
+        val allExtra = dao.observeExtraordinaryMovementGraph().first()
         val models = allExtra.map {
             EconomyMovement(
                 it.id,
@@ -102,11 +103,24 @@ class EconomyMonthlyBalanceDaoTest {
             movement("extra-refund", "EXPENSE", 60_000, july.atDay(1).toEpochDay())
                 .copy(origin = "EXTRAORDINARY", refundOfMovementId = "extra-expense", effectiveDateEpochDay = LocalDate.of(2027, 7, 29).toEpochDay()),
         )
-        val updated = dao.observeAllExtraordinaryMovements().first().map {
+        val updated = dao.observeExtraordinaryMovementGraph().first().map {
             EconomyMovement(it.id, EconomyMovementType.valueOf(it.type), it.amountCents, it.categoryId, it.dateEpochDay, it.deleted, EconomyMovementOrigin.valueOf(it.origin), it.refundOfMovementId, it.effectiveDateEpochDay)
         }
         assertEquals(-80_000L, EconomyCalculations.extraordinaryDeltaCents(updated, july, LocalDate.of(2027, 7, 31)))
         assertEquals(10_000L, dao.observeMonthlyBalances(july.atDay(1).toEpochDay(), july.atEndOfMonth().toEpochDay()).first().single().expenseCents)
+    }
+
+    @Test
+    fun extraordinaryGraphRetainsKnownParentWhenItIsReclassifiedOrDeleted() = runBlocking {
+        val day = YearMonth.of(2027, 7).atDay(1).toEpochDay()
+        dao.upsertMovement(movement("parent", "EXPENSE", 10_000, day))
+        dao.upsertMovement(movement("refund", "EXPENSE", 2_000, day).copy(origin = "EXTRAORDINARY", refundOfMovementId = "parent"))
+
+        assertTrue(dao.observeExtraordinaryMovementGraph().first().map { it.id }.toSet() == setOf("parent", "refund"))
+        dao.upsertMovement(movement("parent", "EXPENSE", 10_000, day).copy(deleted = true))
+        val afterTombstone = dao.observeExtraordinaryMovementGraph().first()
+        assertTrue(afterTombstone.any { it.id == "parent" && it.deleted })
+        assertTrue(afterTombstone.any { it.id == "refund" && !it.deleted })
     }
 
     private fun movement(id: String, type: String, amount: Long, day: Long, household: String = "household-a") =

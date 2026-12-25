@@ -62,12 +62,17 @@ class EconomySyncApplier @Inject constructor(
         val local = dao.getMovement(p.id)
         if (!p.classificationIncluded && local?.origin == "EXTRAORDINARY" && p.type != "EXPENSE") return false
         if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, p.version, p.updatedAt, p.updatedByDevice.ifBlank { operation.deviceId })) {
+            val resultingOrigin = if (p.classificationIncluded) p.origin else local?.origin ?: "ORDINARY"
+            val resultingEffectiveDate = if (p.classificationIncluded) p.effectiveDateEpochDay else local?.effectiveDateEpochDay
+            val accountingDate = if (resultingOrigin == "EXTRAORDINARY" && resultingEffectiveDate != null) {
+                java.time.YearMonth.from(java.time.LocalDate.ofEpochDay(resultingEffectiveDate)).atDay(1).toEpochDay()
+            } else p.dateEpochDay
             dao.upsertMovement(EconomyMovementEntity(
-                p.id, p.householdId, p.type, p.amountCents, p.categoryId, p.dateEpochDay, p.deleted, p.createdAt, p.updatedAt, p.version,
+                p.id, p.householdId, p.type, p.amountCents, p.categoryId, accountingDate, p.deleted, p.createdAt, p.updatedAt, p.version,
                 p.updatedByDevice.ifBlank { operation.deviceId },
-                origin = if (p.classificationIncluded) p.origin else local?.origin ?: "ORDINARY",
+                origin = resultingOrigin,
                 refundOfMovementId = if (p.classificationIncluded) p.refundOfMovementId else local?.refundOfMovementId,
-                effectiveDateEpochDay = if (p.classificationIncluded) p.effectiveDateEpochDay else local?.effectiveDateEpochDay,
+                effectiveDateEpochDay = resultingEffectiveDate,
                 concept = if (p.classificationIncluded) p.concept else local?.concept.orEmpty(),
             ))
         }

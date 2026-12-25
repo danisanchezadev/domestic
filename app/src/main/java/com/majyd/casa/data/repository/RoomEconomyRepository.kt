@@ -40,7 +40,7 @@ class RoomEconomyRepository @Inject constructor(
     override fun observeMovements(month: java.time.YearMonth): Flow<List<EconomyMovement>> = economyDao.observeMovementsBetween(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).map { it.map(::movementModel) }
     override fun observeMovementsBetween(start: java.time.YearMonth, end: java.time.YearMonth): Flow<List<EconomyMovement>> = economyDao.observeMovementsBetween(start.atDay(1).toEpochDay(), end.atEndOfMonth().toEpochDay()).map { it.map(::movementModel) }
     override fun observeAllMovements(): Flow<List<EconomyMovement>> = economyDao.observeAllMovements().map { it.map(::movementModel) }
-    override fun observeAllExtraordinaryMovements(): Flow<List<EconomyMovement>> = economyDao.observeAllExtraordinaryMovements().map { it.map(::movementModel) }
+    override fun observeExtraordinaryMovementGraph(): Flow<List<EconomyMovement>> = economyDao.observeExtraordinaryMovementGraph().map { it.map(::movementModel) }
     override fun observeMonthlyBalances(start: java.time.YearMonth, end: java.time.YearMonth): Flow<List<EconomyMonthlyBalance>> =
         economyDao.observeMonthlyBalances(start.atDay(1).toEpochDay(), end.atEndOfMonth().toEpochDay()).map { rows ->
             rows.mapNotNull { row -> runCatching { java.time.YearMonth.parse(row.monthKey) }.getOrNull()?.let { month -> EconomyMonthlyBalance(month, row.incomeCents, row.expenseCents, row.investmentCents) } }
@@ -53,6 +53,20 @@ class RoomEconomyRepository @Inject constructor(
 
     override suspend fun ensureDefaults() = database.withTransaction {
         val device = deviceManager.ensureDevice()
+        economyDao.getExtraordinaryMovementGraph().forEach { movement ->
+            val effectiveDay = movement.effectiveDateEpochDay ?: return@forEach
+            val expectedAccountingDay = java.time.YearMonth.from(java.time.LocalDate.ofEpochDay(effectiveDay)).atDay(1).toEpochDay()
+            if (!movement.deleted && movement.origin == EconomyMovementOrigin.EXTRAORDINARY.name && movement.dateEpochDay != expectedAccountingDay) {
+                val repaired = movement.copy(
+                    dateEpochDay = expectedAccountingDay,
+                    updatedAt = System.currentTimeMillis(),
+                    version = movement.version + 1,
+                    updatedByDevice = device.deviceId,
+                )
+                economyDao.upsertMovement(repaired)
+                enqueueMovement(repaired, "UPDATE")
+            }
+        }
         listOf(
             EconomyMovementType.INCOME to listOf("Nómina", "Aportación familiar", "Devoluciones", "Otros ingresos"),
             EconomyMovementType.EXPENSE to listOf("Compra", "Vivienda", "Suministros", "Transporte", "Ocio", "Salud", "Otros gastos"),
@@ -92,7 +106,7 @@ class RoomEconomyRepository @Inject constructor(
                 !EconomyCalculations.canAcceptExtraordinaryRefund(movementModel(original), amountCents, dateEpochDay, otherRefunds)
             ) return@withTransaction null
         }
-        if (current != null && current.refundOfMovementId == null && current.origin == EconomyMovementOrigin.EXTRAORDINARY.name) {
+        if (current != null && current.refundOfMovementId == null) {
             val refundCount = economyDao.countActiveRefunds(device.householdId, current.id)
             if (refundCount > 0) {
                 val earliestRefund = economyDao.earliestActiveRefundDay(device.householdId, current.id) ?: Long.MAX_VALUE

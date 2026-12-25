@@ -4,6 +4,17 @@ import java.time.YearMonth
 
 enum class EconomyMovementType { INCOME, EXPENSE, INVESTMENT }
 enum class EconomyMovementOrigin { ORDINARY, EXTRAORDINARY }
+enum class EconomyRefundIssue { PENDING_ORIGINAL, OVER_REFUNDED, ORIGINAL_NOT_VALID, REFUND_BEFORE_ORIGINAL }
+
+data class EconomyRefundDiagnostic(
+    val originalId: String,
+    val issue: EconomyRefundIssue,
+    val refundIds: List<String>,
+    val originalAmountCents: Long? = null,
+    val registeredRefundCents: Long,
+    val appliedRefundCents: Long? = null,
+    val excessCents: Long = 0L,
+)
 
 data class EconomyCategory(
     val id: String,
@@ -81,7 +92,44 @@ object EconomyCalculations {
         amountCents >= refundedCents && effectiveDateEpochDay <= earliestRefundEpochDay
 
     fun canDeleteMovement(movement: EconomyMovement, activeRefundCount: Int): Boolean =
-        !(movement.origin == EconomyMovementOrigin.EXTRAORDINARY && movement.refundOfMovementId == null && activeRefundCount > 0)
+        !(movement.refundOfMovementId == null && activeRefundCount > 0)
+
+    fun refundDiagnostics(
+        movements: Iterable<EconomyMovement>,
+        appliedContributions: Map<String, Long>? = null,
+    ): List<EconomyRefundDiagnostic> {
+        val all = movements.toList()
+        val active = all.filterNot { it.deleted }
+        val byId = all.associateBy { it.id }
+        return active.asSequence()
+            .filter { it.refundOfMovementId != null }
+            .groupBy { it.refundOfMovementId!! }
+            .mapNotNull { (originalId, refunds) ->
+                val registered = refunds.sumOf { it.amountCents }
+                val original = byId[originalId]
+                when {
+                    original == null -> EconomyRefundDiagnostic(
+                        originalId, EconomyRefundIssue.PENDING_ORIGINAL, refunds.map { it.id },
+                        registeredRefundCents = registered,
+                    )
+                    original.deleted || original.origin != EconomyMovementOrigin.EXTRAORDINARY || original.refundOfMovementId != null || original.type != EconomyMovementType.EXPENSE -> EconomyRefundDiagnostic(
+                        originalId, EconomyRefundIssue.ORIGINAL_NOT_VALID, refunds.map { it.id }, original.amountCents,
+                        registered, appliedContributions?.let { values -> refunds.sumOf { values[it.id] ?: 0L } },
+                    )
+                    registered > original.amountCents -> EconomyRefundDiagnostic(
+                        originalId, EconomyRefundIssue.OVER_REFUNDED, refunds.map { it.id }, original.amountCents,
+                        registered, appliedContributions?.let { values -> refunds.sumOf { values[it.id] ?: 0L } },
+                        registered - original.amountCents,
+                    )
+                    refunds.any { it.effectiveDateEpochDayOrAccountingDate() < original.effectiveDateEpochDayOrAccountingDate() } -> EconomyRefundDiagnostic(
+                        originalId, EconomyRefundIssue.REFUND_BEFORE_ORIGINAL, refunds.map { it.id }, original.amountCents,
+                        registered, appliedContributions?.let { values -> refunds.sumOf { values[it.id] ?: 0L } },
+                    )
+                    else -> null
+                }
+            }
+            .sortedBy { it.originalId }
+    }
 
     fun totals(movements: Iterable<EconomyMovement>): EconomyTotals = EconomyTotals(
         incomeCents = movements.filter { isOrdinary(it) && it.type == EconomyMovementType.INCOME }.sumOf { it.amountCents },
@@ -162,6 +210,14 @@ object EconomyCalculations {
         extraordinaryMovements: Iterable<EconomyMovement>,
     ): Long = accumulatedSavings(initialCents, referenceMonth, currentMonth, monthlyBalances) +
         extraordinaryDeltaCents(extraordinaryMovements, referenceMonth, currentDate)
+
+    fun accumulatedSavings(
+        initialCents: Long,
+        referenceMonth: YearMonth,
+        currentMonth: YearMonth,
+        monthlyBalances: Iterable<EconomyMonthlyBalance>,
+        extraordinaryContributions: Map<String, Long>,
+    ): Long = accumulatedSavings(initialCents, referenceMonth, currentMonth, monthlyBalances) + extraordinaryContributions.values.sum()
 
     /** Logarithmic visual scale: unlike a percentage of income it keeps growing for larger deficits. */
     fun negativeLiquidityScale(balanceCents: Long): Float {

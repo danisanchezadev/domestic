@@ -52,8 +52,25 @@ interface EconomyDao {
         GROUP BY monthKey ORDER BY monthKey ASC""")
     fun observeMonthlyBalances(startEpochDay: Long, endEpochDay: Long): Flow<List<EconomyMonthlyBalanceRow>>
 
-    @Query("SELECT * FROM economy_movements WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1) AND deleted = 0 AND origin = 'EXTRAORDINARY' ORDER BY dateEpochDay ASC, createdAt ASC")
-    fun observeAllExtraordinaryMovements(): Flow<List<EconomyMovementEntity>>
+    @Query("""SELECT * FROM economy_movements
+        WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1)
+        AND ((deleted = 0 AND origin = 'EXTRAORDINARY') OR id IN (
+            SELECT refundOfMovementId FROM economy_movements
+            WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1)
+            AND deleted = 0 AND origin = 'EXTRAORDINARY' AND refundOfMovementId IS NOT NULL
+        ))
+        ORDER BY dateEpochDay ASC, createdAt ASC""")
+    fun observeExtraordinaryMovementGraph(): Flow<List<EconomyMovementEntity>>
+
+    @Query("""SELECT * FROM economy_movements
+        WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1)
+        AND ((deleted = 0 AND origin = 'EXTRAORDINARY') OR id IN (
+            SELECT refundOfMovementId FROM economy_movements
+            WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1)
+            AND deleted = 0 AND origin = 'EXTRAORDINARY' AND refundOfMovementId IS NOT NULL
+        ))
+        ORDER BY dateEpochDay ASC, createdAt ASC""")
+    suspend fun getExtraordinaryMovementGraph(): List<EconomyMovementEntity>
 
     @Query("SELECT COALESCE(SUM(amountCents), 0) FROM economy_movements WHERE householdId = :householdId AND deleted = 0 AND origin = 'EXTRAORDINARY' AND refundOfMovementId = :originalId")
     suspend fun sumActiveRefunds(householdId: String, originalId: String): Long

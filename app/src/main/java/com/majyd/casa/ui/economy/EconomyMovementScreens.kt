@@ -45,6 +45,7 @@ internal fun EconomyMovementsScreen(
     state: EconomyUiState,
     viewModel: EconomyViewModel,
     initialMonth: YearMonth,
+    initialRefundParentId: String? = null,
     onBack: () -> Unit,
 ) {
     var month by remember(initialMonth) { mutableStateOf(initialMonth) }
@@ -56,6 +57,7 @@ internal fun EconomyMovementsScreen(
     var editing by remember { mutableStateOf<EconomyMovement?>(null) }
     var pendingDelete by remember { mutableStateOf<EconomyMovement?>(null) }
     var refundTarget by remember { mutableStateOf<EconomyMovement?>(null) }
+    var reviewParentId by remember(initialRefundParentId) { mutableStateOf(initialRefundParentId) }
 
     LaunchedEffect(month) { viewModel.loadTarget(month) }
     val loaded = state.movementsMonth == month
@@ -67,6 +69,9 @@ internal fun EconomyMovementsScreen(
     }.sortedWith(compareByDescending<EconomyMovement> { it.effectiveDateEpochDay ?: it.dateEpochDay }.thenByDescending { it.id })
     val totals = EconomyCalculations.totals(monthMovements)
     val filtersActive = typeFilter != null || originFilter != null || categoryFilter != null
+    val refundReviewMovements = reviewParentId?.let { parentId ->
+        state.extraordinaryMovements.filter { !it.deleted && (it.id == parentId || it.refundOfMovementId == parentId) }
+    }.orEmpty()
 
     Scaffold(
         topBar = {
@@ -81,6 +86,23 @@ internal fun EconomyMovementsScreen(
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (reviewParentId != null) {
+                item { Text("Gasto y devoluciones asociadas", fontWeight = FontWeight.ExtraBold) }
+                if (refundReviewMovements.isEmpty()) {
+                    item { Text("No hay movimientos activos asociados.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                } else {
+                    items(refundReviewMovements, key = { "refund-review-${it.id}" }) { movement ->
+                        MovementRow(
+                            movement = movement,
+                            categories = state.categories,
+                            onEdit = { editing = movement },
+                            onDelete = { pendingDelete = movement },
+                            onRefund = { refundTarget = movement },
+                            refundDiagnostic = state.refundDiagnostics.firstOrNull { it.originalId == (movement.refundOfMovementId ?: movement.id) },
+                        )
+                    }
+                }
+            } else {
             item {
                 PeriodSelector(month, onPrevious = { month = month.minusMonths(1) }, onNext = { month = month.plusMonths(1) }, onSelect = { showPeriodPicker = true })
             }
@@ -114,8 +136,11 @@ internal fun EconomyMovementsScreen(
                         onEdit = { editing = movement },
                         onDelete = { pendingDelete = movement },
                         onRefund = { refundTarget = movement },
+                        refundDiagnostic = state.refundDiagnostics.firstOrNull { it.originalId == movement.id },
+                        onReviewRefunds = { parentId -> reviewParentId = parentId },
                     )
                 }
+            }
             }
         }
     }
