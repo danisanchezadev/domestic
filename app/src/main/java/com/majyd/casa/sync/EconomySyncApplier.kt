@@ -70,7 +70,18 @@ class EconomySyncApplier @Inject constructor(
         val dao = database.economyDao()
         val local = dao.getSettings(p.householdId)
         if (local == null || conflictResolver.incomingWins(local.version, local.updatedAt, local.updatedByDevice, p.version, p.updatedAt, p.updatedByDevice.ifBlank { operation.deviceId })) {
-            dao.upsertSettings(EconomySettingsEntity(p.householdId, p.fiscalStartMonth.coerceIn(1, 12), p.currency, p.targetCents.coerceAtLeast(0L), p.minimumCents.coerceAtLeast(0L), p.updatedAt, p.version, p.updatedByDevice.ifBlank { operation.deviceId }))
+            dao.upsertSettings(EconomySettingsEntity(
+                householdId = p.householdId,
+                fiscalStartMonth = p.fiscalStartMonth.coerceIn(1, 12),
+                currency = p.currency,
+                targetCents = p.targetCents.coerceAtLeast(0L),
+                minimumCents = p.minimumCents.coerceAtLeast(0L),
+                updatedAt = p.updatedAt,
+                version = p.version,
+                updatedByDevice = p.updatedByDevice.ifBlank { operation.deviceId },
+                initialSavingsCents = if (p.savingsConfigIncluded) p.initialSavingsCents else local?.initialSavingsCents ?: 0L,
+                savingsStartMonthKey = if (p.savingsConfigIncluded) p.savingsStartMonthKey else local?.savingsStartMonthKey,
+            ))
         }
         return true
     }

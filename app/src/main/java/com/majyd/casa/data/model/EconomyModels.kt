@@ -1,5 +1,7 @@
 package com.majyd.casa.data.model
 
+import java.time.YearMonth
+
 enum class EconomyMovementType { INCOME, EXPENSE, INVESTMENT }
 
 data class EconomyCategory(
@@ -29,7 +31,18 @@ data class EconomySettings(
     val currency: String = "EUR",
     val targetCents: Long = 0L,
     val minimumCents: Long = 0L,
+    val initialSavingsCents: Long = 0L,
+    val savingsStartMonth: YearMonth? = null,
 )
+
+data class EconomyMonthlyBalance(
+    val month: YearMonth,
+    val incomeCents: Long,
+    val expenseCents: Long,
+    val investmentCents: Long,
+) {
+    val balanceCents: Long get() = EconomyCalculations.monthlyBalance(incomeCents, expenseCents, investmentCents)
+}
 
 data class EconomyTotals(
     val incomeCents: Long,
@@ -47,6 +60,25 @@ object EconomyCalculations {
     )
 
     fun marginToTarget(totals: EconomyTotals, targetCents: Long): Long = totals.liquidityCents - targetCents
+
+    fun monthlyBalance(incomeCents: Long, expenseCents: Long, investmentCents: Long): Long =
+        incomeCents - expenseCents - investmentCents
+
+    fun accumulatedSavings(initialCents: Long, monthlyBalances: Iterable<Long>): Long =
+        monthlyBalances.fold(initialCents) { total, month -> total + month }
+
+    fun accumulatedSavings(
+        initialCents: Long,
+        referenceMonth: YearMonth,
+        currentMonth: YearMonth,
+        monthlyBalances: Iterable<EconomyMonthlyBalance>,
+    ): Long = accumulatedSavings(
+        initialCents,
+        monthlyBalances.asSequence()
+            .filter { it.month >= referenceMonth && it.month < currentMonth }
+            .map { it.balanceCents }
+            .asIterable(),
+    )
 
     /** Logarithmic visual scale: unlike a percentage of income it keeps growing for larger deficits. */
     fun negativeLiquidityScale(balanceCents: Long): Float {

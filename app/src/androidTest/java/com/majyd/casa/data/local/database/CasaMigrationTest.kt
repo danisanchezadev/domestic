@@ -66,6 +66,33 @@ class CasaMigrationTest {
     }
 
     @Test
+    fun migrateFromRoom56_preservesEconomyAndLeavesSavingsUnconfigured() {
+        val name = "migration_56_accumulated_savings"
+        helper.createDatabase(name, 56).apply {
+            execSQL("INSERT INTO economy_settings (householdId, fiscalStartMonth, currency, targetCents, minimumCents, updatedAt, version, updatedByDevice) VALUES ('household-a', 7, 'EUR', 250000, 100000, 12, 4, 'device-a')")
+            execSQL("INSERT INTO economy_categories (id, householdId, type, name, normalizedName, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('cat-a', 'household-a', 'INCOME', 'Nómina', 'nomina', 0, 1, 2, 1, 'device-a')")
+            execSQL("INSERT INTO economy_movements (id, householdId, type, amountCents, categoryId, dateEpochDay, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('movement-a', 'household-a', 'INCOME', 350000, 'cat-a', 21000, 0, 1, 2, 1, 'device-a')")
+            close()
+        }
+
+        helper.runMigrationsAndValidate(name, 57, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT fiscalStartMonth, currency, targetCents, minimumCents, initialSavingsCents, savingsStartMonthKey FROM economy_settings WHERE householdId = 'household-a'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(7, cursor.getInt(0))
+                assertEquals("EUR", cursor.getString(1))
+                assertEquals(250000L, cursor.getLong(2))
+                assertEquals(100000L, cursor.getLong(3))
+                assertEquals(0L, cursor.getLong(4))
+                assertTrue(cursor.isNull(5))
+            }
+            database.query("SELECT amountCents FROM economy_movements WHERE id = 'movement-a'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(350000L, cursor.getLong(0))
+            }
+        }
+    }
+
+    @Test
     fun migrateFromRoom2_emptyDatabase_reachesCurrentSchema() {
         helper.createDatabase(ROOM2_DB_NAME, 2).close()
 

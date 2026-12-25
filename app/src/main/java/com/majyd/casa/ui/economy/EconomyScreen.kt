@@ -79,6 +79,10 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
     var editing by remember { mutableStateOf<EconomyMovement?>(null) }
     var showHistory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showSavingsBreakdown by remember { mutableStateOf(false) }
+    var showSavingsSettings by remember { mutableStateOf(false) }
+    var savingsSettingsFromSettings by remember { mutableStateOf(false) }
+    var savingsSettingsFromBreakdown by remember { mutableStateOf(false) }
     var showCategorySettings by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<EconomyMovement?>(null) }
     var showPeriodPicker by remember { mutableStateOf(false) }
@@ -99,6 +103,7 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
         }
     }
     LaunchedEffect(selectedMonth) { viewModel.loadTarget(selectedMonth) }
+    LaunchedEffect(today.year, today.monthValue) { viewModel.updateCurrentMonth(YearMonth.from(today)) }
     if (showHistory) {
         EconomyHistoryScreen(
             state,
@@ -119,11 +124,36 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
         )
         return
     }
+    if (showSavingsBreakdown) {
+        EconomySavingsBreakdownScreen(
+            state = state,
+            onBack = { showSavingsBreakdown = false },
+            onSettings = { showSavingsSettings = true; savingsSettingsFromSettings = false; savingsSettingsFromBreakdown = true },
+            onOpenMonth = { month -> movementsInitialMonth = month; movementsFromHistory = false; showSavingsBreakdown = false; showMovements = true },
+        )
+        return
+    }
+    if (showSavingsSettings) {
+        EconomySavingsSettingsScreen(state, viewModel, onBack = {
+            showSavingsSettings = false
+            showSettings = savingsSettingsFromSettings
+            showSavingsBreakdown = savingsSettingsFromBreakdown
+            savingsSettingsFromSettings = false
+            savingsSettingsFromBreakdown = false
+        })
+        return
+    }
     if (showSettings) {
         if (showCategorySettings) {
             EconomyCategorySettingsScreen(state, viewModel, onBack = { showCategorySettings = false })
         } else {
-            EconomySettingsScreen(state, viewModel, onBack = { showSettings = false }, onCategories = { showCategorySettings = true })
+            EconomySettingsScreen(
+                state,
+                viewModel,
+                onBack = { showSettings = false },
+                onCategories = { showCategorySettings = true },
+                onSavings = { showSavingsSettings = true; savingsSettingsFromSettings = true },
+            )
         }
         return
     }
@@ -147,6 +177,13 @@ fun EconomyScreen(onBack: () -> Unit, viewModel: EconomyViewModel = hiltViewMode
             LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = { selectedMonth = selectedMonth.minusMonths(1) }) { DomesticIcon(DomesticIcons.ChevronLeft, "Mes anterior") }; Text(EconomyViewModel.formatMonth(month), Modifier.weight(1f, fill = false).clickable { showPeriodPicker = true }.padding(horizontal = 12.dp), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center); IconButton(onClick = { selectedMonth = selectedMonth.plusMonths(1) }) { DomesticIcon(DomesticIcons.ChevronRight, "Mes siguiente") } } }
             item { if (isFutureMonth) EconomyFutureSummary(month) else EconomyMonthlySummary(month, balance, income, expense, investment, status, movementsLoaded) }
+            item {
+                EconomyAccumulatedSavingsCard(
+                    state = state,
+                    onBreakdown = { showSavingsBreakdown = true },
+                    onConfigure = { showSavingsSettings = true; savingsSettingsFromSettings = false; savingsSettingsFromBreakdown = false },
+                )
+            }
             if (movementsLoaded && !isFutureMonth) {
                 item { Text("Margen hasta el objetivo: ${EconomyViewModel.formatCents(balance - state.target.targetCents)}", Modifier.fillMaxWidth(), fontWeight = FontWeight.Bold, color = status) }
                 item { EconomyLiquidityBar(income, balance, state.target.targetCents, state.target.minimumCents, status, onHelp = { showLiquidityHelp = true }) }

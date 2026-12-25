@@ -7,6 +7,7 @@ import com.majyd.casa.data.local.entities.EconomyCategoryEntity
 import com.majyd.casa.data.local.entities.EconomyMovementEntity
 import com.majyd.casa.data.local.entities.EconomyMonthlyTargetEntity
 import com.majyd.casa.data.local.entities.EconomySettingsEntity
+import com.majyd.casa.data.local.entities.EconomyMonthlyBalanceRow
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -39,6 +40,16 @@ interface EconomyDao {
 
     @Query("SELECT * FROM economy_movements WHERE deleted = 0 AND householdId = (SELECT householdId FROM device_identity LIMIT 1) ORDER BY dateEpochDay DESC, createdAt DESC")
     fun observeAllMovements(): Flow<List<EconomyMovementEntity>>
+
+    @Query("""SELECT strftime('%Y-%m', date(dateEpochDay * 86400, 'unixepoch')) AS monthKey,
+        SUM(CASE WHEN type = 'INCOME' THEN amountCents ELSE 0 END) AS incomeCents,
+        SUM(CASE WHEN type = 'EXPENSE' THEN amountCents ELSE 0 END) AS expenseCents,
+        SUM(CASE WHEN type = 'INVESTMENT' THEN amountCents ELSE 0 END) AS investmentCents
+        FROM economy_movements
+        WHERE deleted = 0 AND householdId = (SELECT householdId FROM device_identity LIMIT 1)
+        AND dateEpochDay BETWEEN :startEpochDay AND :endEpochDay
+        GROUP BY monthKey ORDER BY monthKey ASC""")
+    fun observeMonthlyBalances(startEpochDay: Long, endEpochDay: Long): Flow<List<EconomyMonthlyBalanceRow>>
 
     @Query("SELECT * FROM economy_movements WHERE id = :id AND householdId = (SELECT householdId FROM device_identity LIMIT 1) LIMIT 1")
     suspend fun getMovement(id: String): EconomyMovementEntity?

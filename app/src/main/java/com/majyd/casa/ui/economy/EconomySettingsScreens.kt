@@ -42,7 +42,7 @@ import com.majyd.casa.data.model.EconomyMovementType
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EconomySettingsScreen(state: EconomyUiState, viewModel: EconomyViewModel, onBack: () -> Unit, onCategories: () -> Unit) {
+internal fun EconomySettingsScreen(state: EconomyUiState, viewModel: EconomyViewModel, onBack: () -> Unit, onCategories: () -> Unit, onSavings: () -> Unit) {
     var target by remember(state.target) { mutableStateOf("%.2f".format(java.util.Locale.US, state.target.targetCents / 100.0)) }
     var minimum by remember(state.target) { mutableStateOf("%.2f".format(java.util.Locale.US, state.target.minimumCents / 100.0)) }
     var fiscalStartMonth by remember(state.settings) { mutableStateOf(state.settings.fiscalStartMonth) }
@@ -73,7 +73,12 @@ internal fun EconomySettingsScreen(state: EconomyUiState, viewModel: EconomyView
                     }
                 }
                 Button(onClick = { viewModel.saveConfiguration(fiscalStartMonth, target, minimum) }, Modifier.fillMaxWidth()) { Text("Guardar objetivos", fontWeight = FontWeight.Bold) }
-                Card(Modifier.fillMaxWidth()) { TextButton(onClick = onCategories, Modifier.fillMaxWidth().padding(8.dp)) { Text("Configurar categorías", fontWeight = FontWeight.Bold) } }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                        TextButton(onClick = onSavings, Modifier.fillMaxWidth()) { Text("Ahorro acumulado", fontWeight = FontWeight.Bold) }
+                        TextButton(onClick = onCategories, Modifier.fillMaxWidth()) { Text("Configurar categorías", fontWeight = FontWeight.Bold) }
+                    }
+                }
             }
         }
     }

@@ -8,8 +8,61 @@ import java.time.YearMonth
 import com.majyd.casa.data.model.EconomyCalculations
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
+import com.majyd.casa.data.model.EconomyMonthlyBalance
 
 class EconomyViewModelTest {
+    @Test
+    fun accumulatedSavingsUsesReferenceMonthAndExcludesCurrentAndFutureMonths() {
+        val reference = YearMonth.of(2027, 7)
+        val current = YearMonth.of(2027, 10)
+        val balances = listOf(
+            EconomyMonthlyBalance(YearMonth.of(2027, 6), 90_000, 0, 0),
+            EconomyMonthlyBalance(YearMonth.of(2027, 7), 80_000, 0, 0),
+            EconomyMonthlyBalance(YearMonth.of(2027, 8), 0, 20_000, 0),
+            EconomyMonthlyBalance(YearMonth.of(2027, 9), 65_000, 0, 0),
+            EconomyMonthlyBalance(YearMonth.of(2027, 10), 40_000, 0, 0),
+            EconomyMonthlyBalance(YearMonth.of(2027, 11), 50_000, 0, 0),
+        )
+
+        assertEquals(1_125_000L, EconomyCalculations.accumulatedSavings(1_000_000L, reference, current, balances))
+        assertEquals(
+            1_100_000L,
+            EconomyCalculations.accumulatedSavings(
+                1_000_000L,
+                reference,
+                current,
+                balances.map { if (it.month == reference) it.copy(expenseCents = 25_000) else it },
+            ),
+        )
+        val retroactivelyCorrected = balances.map { if (it.month == reference) it.copy(expenseCents = 25_000) else it }
+        assertEquals(1_140_000L, EconomyCalculations.accumulatedSavings(1_000_000L, reference, current.plusMonths(1), retroactivelyCorrected))
+    }
+
+    @Test
+    fun accumulatedSavingsPreservesNegativeMonthsAndZeroConfiguration() {
+        val start = YearMonth.of(2027, 1)
+        val current = YearMonth.of(2027, 3)
+        val balances = listOf(
+            EconomyMonthlyBalance(start, 0, 0, 0),
+            EconomyMonthlyBalance(start.plusMonths(1), 0, 300_000, 0),
+        )
+        assertEquals(-300_000L, EconomyCalculations.accumulatedSavings(0L, start, current, balances))
+        assertEquals(50_000L, EconomyCalculations.accumulatedSavings(50_000L, current, current, balances))
+        assertEquals(50_000L, EconomyCalculations.accumulatedSavings(50_000L, current.plusMonths(2), current, balances))
+    }
+
+    @Test
+    fun accumulatedSavingsCrossesYearBoundaryWithoutFiscalYearInput() {
+        val balances = listOf(
+            EconomyMonthlyBalance(YearMonth.of(2027, 12), 10_000, 0, 0),
+            EconomyMonthlyBalance(YearMonth.of(2028, 1), 0, 2_500, 0),
+        )
+        assertEquals(
+            107_500L,
+            EconomyCalculations.accumulatedSavings(100_000L, YearMonth.of(2027, 12), YearMonth.of(2028, 2), balances),
+        )
+    }
+
     @Test
     fun parsesSpanishDecimalAmountsAsCents() {
         assertEquals(12345L, EconomyViewModel.parseCents("123,45"))

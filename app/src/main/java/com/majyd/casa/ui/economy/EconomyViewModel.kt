@@ -3,6 +3,8 @@ package com.majyd.casa.ui.economy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.majyd.casa.data.model.EconomyCategory
+import com.majyd.casa.data.model.EconomyCalculations
+import com.majyd.casa.data.model.EconomyMonthlyBalance
 import com.majyd.casa.data.model.EconomyMonthlyTarget
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
@@ -18,7 +20,9 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -35,9 +39,21 @@ data class EconomyUiState(
     val allHistoryMovements: List<EconomyMovement> = emptyList(),
     val target: EconomyMonthlyTarget = EconomyMonthlyTarget(YearMonth.now().toString(), 0, 0),
     val settings: EconomySettings = EconomySettings(),
+    val savings: EconomySavingsState? = null,
     val error: String? = null,
 )
 
+data class EconomySavingsState(
+    val referenceMonth: YearMonth,
+    val initialCents: Long,
+    val currentMonth: YearMonth,
+    val monthlyBalances: Map<YearMonth, EconomyMonthlyBalance>,
+) {
+    val accumulatedCents: Long
+        get() = EconomyCalculations.accumulatedSavings(initialCents, referenceMonth, currentMonth, monthlyBalances.values)
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class EconomyViewModel @Inject constructor(private val repository: EconomyRepository) : ViewModel() {
     private val error = MutableStateFlow<String?>(null)
@@ -49,6 +65,19 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
     private val movements = selectedMonth.flatMapLatest { month -> repository.observeMovements(month).map { month to it } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private val settings = repository.observeSettings().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EconomySettings())
+    private val accumulationMonth = MutableStateFlow(YearMonth.now())
+    private val savings = combine(settings, accumulationMonth) { config, currentMonth -> config to currentMonth }
+        .distinctUntilChanged()
+        .flatMapLatest { (config, currentMonth) ->
+            val reference = config.savingsStartMonth
+            if (reference == null || reference >= currentMonth) {
+                flowOf(reference?.let { EconomySavingsState(it, config.initialSavingsCents, currentMonth, emptyMap()) })
+            } else {
+                repository.observeMonthlyBalances(reference, currentMonth.minusMonths(1)).map { balances ->
+                    EconomySavingsState(reference, config.initialSavingsCents, currentMonth, balances.associateBy { it.month })
+                }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private val target = combine(settings, selectedMonth) { config, month -> EconomyMonthlyTarget(month.toString(), config.targetCents, config.minimumCents) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EconomyMonthlyTarget(YearMonth.now().toString(), 0, 0))
     private val historyMovements = historyRange.flatMapLatest { range ->
@@ -73,7 +102,8 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
     private val baseTargetState = combine(baseDataState, target) { state, goal -> state.copy(target = goal) }
     private val baseUiState = combine(baseTargetState, settings) { state, config -> state.copy(settings = config) }
     private val historyState = combine(baseUiState, allHistoryMovements) { state, all -> state.copy(allHistoryMovements = all) }
-    val uiState: StateFlow<EconomyUiState> = combine(historyState, error) { state, message -> state.copy(error = message) }
+    private val stateWithSavings = combine(historyState, savings) { state, savingsState -> state.copy(savings = savingsState) }
+    val uiState: StateFlow<EconomyUiState> = combine(stateWithSavings, error) { state, message -> state.copy(error = message) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EconomyUiState())
 
     init {
@@ -84,6 +114,7 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
     }
 
     fun clearError() { error.value = null }
+    fun updateCurrentMonth(month: YearMonth) { accumulationMonth.value = month }
     fun loadTarget(month: YearMonth) { selectedMonth.value = month }
     fun loadHistory() { loadHistory(YearMonth.now().minusMonths(11), YearMonth.now()) }
     fun loadHistory(start: YearMonth, end: YearMonth) { historyRange.value = start to end }
@@ -100,6 +131,19 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
         }
         repository.saveSettings(settings.value.copy(fiscalStartMonth = startMonth.coerceIn(1, 12), targetCents = targetCents, minimumCents = minimumCents))
         error.value = null
+    }
+
+    fun saveSavingsConfiguration(initialText: String, month: Int, yearText: String, onSaved: () -> Unit = {}) = viewModelScope.launch {
+        val initialCents = parseCents(initialText)
+        val year = parseAccountingYear(yearText)
+        val reference = if (year != null && month in 1..12) runCatching { YearMonth.of(year, month) }.getOrNull() else null
+        if (initialCents == null || reference == null) {
+            error.value = "Introduce un saldo válido y un mes y año de referencia válidos."
+            return@launch
+        }
+        repository.saveSavingsConfiguration(initialCents, reference)
+        error.value = null
+        onSaved()
     }
 
     fun saveMovement(id: String?, type: EconomyMovementType, amountText: String, categoryId: String, date: LocalDate = LocalDate.now(), onSaved: () -> Unit = {}) = viewModelScope.launch {
@@ -144,6 +188,7 @@ class EconomyViewModel @Inject constructor(private val repository: EconomyReposi
         fun parseAccountingYear(value: String): Int? = value.trim().toIntOrNull()?.takeIf { it in 1..9999 }
 
         fun formatCents(cents: Long): String = "%.2f €".format(Locale("es", "ES"), cents / 100.0)
+        fun formatCentsInput(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString()
         fun formatDate(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(DateTimeFormatter.ofPattern("dd-MM-yyyy"))
         fun formatMonth(month: YearMonth): String = month.month.getDisplayName(java.time.format.TextStyle.FULL, Locale("es", "ES"))
             .replaceFirstChar { it.uppercase(Locale("es", "ES")) } + " " + month.year

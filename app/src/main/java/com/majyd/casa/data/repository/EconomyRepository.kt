@@ -2,6 +2,7 @@ package com.majyd.casa.data.repository
 
 import com.majyd.casa.data.model.EconomyCategory
 import com.majyd.casa.data.model.EconomyMonthlyTarget
+import com.majyd.casa.data.model.EconomyMonthlyBalance
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
 import com.majyd.casa.data.model.EconomySettings
@@ -14,6 +15,7 @@ interface EconomyRepository {
     fun observeMovements(month: YearMonth): Flow<List<EconomyMovement>>
     fun observeMovementsBetween(start: YearMonth, end: YearMonth): Flow<List<EconomyMovement>>
     fun observeAllMovements(): Flow<List<EconomyMovement>>
+    fun observeMonthlyBalances(start: YearMonth, end: YearMonth): Flow<List<EconomyMonthlyBalance>>
     fun observeSettings(): Flow<EconomySettings>
     suspend fun getMovementsBetween(start: YearMonth, end: YearMonth): List<EconomyMovement>
     suspend fun getAllMovements(): List<EconomyMovement>
@@ -26,4 +28,5 @@ interface EconomyRepository {
     suspend fun saveTarget(monthKey: String, targetCents: Long, minimumCents: Long): EconomyMonthlyTarget?
     suspend fun getSettings(): EconomySettings
     suspend fun saveSettings(settings: EconomySettings): EconomySettings
+    suspend fun saveSavingsConfiguration(initialCents: Long, referenceMonth: YearMonth): EconomySettings
 }

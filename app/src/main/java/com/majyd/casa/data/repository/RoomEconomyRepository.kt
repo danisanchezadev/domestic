@@ -9,6 +9,7 @@ import com.majyd.casa.data.local.entities.EconomyMonthlyTargetEntity
 import com.majyd.casa.data.local.entities.EconomySettingsEntity
 import com.majyd.casa.data.model.EconomyCategory
 import com.majyd.casa.data.model.EconomyMonthlyTarget
+import com.majyd.casa.data.model.EconomyMonthlyBalance
 import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
 import com.majyd.casa.sync.DeviceManager
@@ -37,8 +38,12 @@ class RoomEconomyRepository @Inject constructor(
     override fun observeMovements(month: java.time.YearMonth): Flow<List<EconomyMovement>> = economyDao.observeMovementsBetween(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).map { it.map(::movementModel) }
     override fun observeMovementsBetween(start: java.time.YearMonth, end: java.time.YearMonth): Flow<List<EconomyMovement>> = economyDao.observeMovementsBetween(start.atDay(1).toEpochDay(), end.atEndOfMonth().toEpochDay()).map { it.map(::movementModel) }
     override fun observeAllMovements(): Flow<List<EconomyMovement>> = economyDao.observeAllMovements().map { it.map(::movementModel) }
+    override fun observeMonthlyBalances(start: java.time.YearMonth, end: java.time.YearMonth): Flow<List<EconomyMonthlyBalance>> =
+        economyDao.observeMonthlyBalances(start.atDay(1).toEpochDay(), end.atEndOfMonth().toEpochDay()).map { rows ->
+            rows.mapNotNull { row -> runCatching { java.time.YearMonth.parse(row.monthKey) }.getOrNull()?.let { month -> EconomyMonthlyBalance(month, row.incomeCents, row.expenseCents, row.investmentCents) } }
+        }
     override fun observeSettings(): Flow<com.majyd.casa.data.model.EconomySettings> = economyDao.observeSettings().map { entity ->
-        entity?.let { com.majyd.casa.data.model.EconomySettings(it.fiscalStartMonth, it.currency, it.targetCents, it.minimumCents) } ?: com.majyd.casa.data.model.EconomySettings()
+        entity?.let(::settingsModel) ?: com.majyd.casa.data.model.EconomySettings()
     }
     override suspend fun getMovementsBetween(start: java.time.YearMonth, end: java.time.YearMonth): List<EconomyMovement> = economyDao.getMovementsBetween(start.atDay(1).toEpochDay(), end.atEndOfMonth().toEpochDay()).map(::movementModel)
     override suspend fun getAllMovements(): List<EconomyMovement> = economyDao.getAllMovements().map(::movementModel)
@@ -116,7 +121,7 @@ class RoomEconomyRepository @Inject constructor(
         val device = deviceManager.ensureDevice()
         val currentSettings = economyDao.getSettings(device.householdId)
         val now = System.currentTimeMillis()
-        val settings = EconomySettingsEntity(device.householdId, currentSettings?.fiscalStartMonth ?: 1, currentSettings?.currency ?: "EUR", targetCents, minimumCents, now, (currentSettings?.version ?: 0) + 1, device.deviceId)
+        val settings = EconomySettingsEntity(device.householdId, currentSettings?.fiscalStartMonth ?: 1, currentSettings?.currency ?: "EUR", targetCents, minimumCents, now, (currentSettings?.version ?: 0) + 1, device.deviceId, currentSettings?.initialSavingsCents ?: 0L, currentSettings?.savingsStartMonthKey)
         economyDao.upsertSettings(settings)
         enqueueSettings(settings, if (currentSettings == null) "CREATE" else "UPDATE")
         EconomyMonthlyTarget(monthKey, targetCents, minimumCents)
@@ -125,28 +130,49 @@ class RoomEconomyRepository @Inject constructor(
     override suspend fun getSettings(): com.majyd.casa.data.model.EconomySettings = database.withTransaction {
         val device = deviceManager.ensureDevice()
         val existing = economyDao.getSettings(device.householdId)
-        if (existing != null) return@withTransaction com.majyd.casa.data.model.EconomySettings(existing.fiscalStartMonth, existing.currency, existing.targetCents, existing.minimumCents)
+        if (existing != null) return@withTransaction settingsModel(existing)
         val now = System.currentTimeMillis()
         val previousTarget = economyDao.getTargets(device.householdId).maxByOrNull { it.updatedAt }
         val created = EconomySettingsEntity(device.householdId, 1, "EUR", previousTarget?.targetCents ?: 0L, previousTarget?.minimumCents ?: 0L, now, 1, device.deviceId)
         economyDao.upsertSettings(created)
         enqueueSettings(created, "CREATE")
-        com.majyd.casa.data.model.EconomySettings(targetCents = created.targetCents, minimumCents = created.minimumCents)
+        settingsModel(created)
     }
 
     override suspend fun saveSettings(settings: com.majyd.casa.data.model.EconomySettings): com.majyd.casa.data.model.EconomySettings = database.withTransaction {
         val device = deviceManager.ensureDevice()
         val current = economyDao.getSettings(device.householdId)
-        val updated = EconomySettingsEntity(device.householdId, settings.fiscalStartMonth.coerceIn(1, 12), current?.currency ?: settings.currency, settings.targetCents.coerceAtLeast(0L), settings.minimumCents.coerceAtLeast(0L), System.currentTimeMillis(), (current?.version ?: 0) + 1, device.deviceId)
+        val updated = EconomySettingsEntity(device.householdId, settings.fiscalStartMonth.coerceIn(1, 12), current?.currency ?: settings.currency, settings.targetCents.coerceAtLeast(0L), settings.minimumCents.coerceAtLeast(0L), System.currentTimeMillis(), (current?.version ?: 0) + 1, device.deviceId, current?.initialSavingsCents ?: 0L, current?.savingsStartMonthKey)
         economyDao.upsertSettings(updated)
         enqueueSettings(updated, if (current == null) "CREATE" else "UPDATE")
-        com.majyd.casa.data.model.EconomySettings(updated.fiscalStartMonth, updated.currency, updated.targetCents, updated.minimumCents)
+        settingsModel(updated)
+    }
+
+    override suspend fun saveSavingsConfiguration(initialCents: Long, referenceMonth: java.time.YearMonth): com.majyd.casa.data.model.EconomySettings = database.withTransaction {
+        val device = deviceManager.ensureDevice()
+        val current = economyDao.getSettings(device.householdId)
+        val updated = EconomySettingsEntity(
+            householdId = device.householdId,
+            fiscalStartMonth = current?.fiscalStartMonth ?: 1,
+            currency = current?.currency ?: "EUR",
+            targetCents = current?.targetCents ?: 0L,
+            minimumCents = current?.minimumCents ?: 0L,
+            updatedAt = System.currentTimeMillis(),
+            version = (current?.version ?: 0) + 1,
+            updatedByDevice = device.deviceId,
+            initialSavingsCents = initialCents,
+            savingsStartMonthKey = referenceMonth.toString(),
+        )
+        economyDao.upsertSettings(updated)
+        enqueueSettings(updated, if (current == null) "CREATE" else "UPDATE")
+        settingsModel(updated)
     }
 
     private suspend fun enqueueCategory(e: EconomyCategoryEntity, operation: String) = syncOperationRepository.enqueue(e.householdId, e.updatedByDevice, "economy_category", e.id, EconomySyncPayloadCodec.encode(EconomyCategorySyncPayload(e.id, e.householdId, e.type, e.name, e.normalizedName, e.deleted, e.createdAt, e.updatedAt, e.version, e.updatedByDevice)), e.version, e.updatedAt, e.deleted, operation)
     private suspend fun enqueueMovement(e: EconomyMovementEntity, operation: String) = syncOperationRepository.enqueue(e.householdId, e.updatedByDevice, "economy_movement", e.id, EconomySyncPayloadCodec.encode(EconomyMovementSyncPayload(e.id, e.householdId, e.type, e.amountCents, e.categoryId, e.dateEpochDay, e.deleted, e.createdAt, e.updatedAt, e.version, e.updatedByDevice)), e.version, e.updatedAt, e.deleted, operation)
     private suspend fun enqueueTarget(e: EconomyMonthlyTargetEntity, operation: String) = syncOperationRepository.enqueue(e.householdId, e.updatedByDevice, "economy_target", "${e.householdId}:${e.monthKey}", EconomySyncPayloadCodec.encode(EconomyTargetSyncPayload(e.householdId, e.monthKey, e.targetCents, e.minimumCents, e.createdAt, e.updatedAt, e.version, e.updatedByDevice)), e.version, e.updatedAt, false, operation)
-    private suspend fun enqueueSettings(e: EconomySettingsEntity, operation: String) = syncOperationRepository.enqueue(e.householdId, e.updatedByDevice, "economy_settings", e.householdId, EconomySyncPayloadCodec.encode(EconomySettingsSyncPayload(e.householdId, e.fiscalStartMonth, e.currency, e.targetCents, e.minimumCents, e.updatedAt, e.version, e.updatedByDevice)), e.version, e.updatedAt, false, operation)
+    private suspend fun enqueueSettings(e: EconomySettingsEntity, operation: String) = syncOperationRepository.enqueue(e.householdId, e.updatedByDevice, "economy_settings", e.householdId, EconomySyncPayloadCodec.encode(EconomySettingsSyncPayload(e.householdId, e.fiscalStartMonth, e.currency, e.targetCents, e.minimumCents, e.updatedAt, e.version, e.updatedByDevice, e.initialSavingsCents, e.savingsStartMonthKey, true)), e.version, e.updatedAt, false, operation)
+    private fun settingsModel(e: EconomySettingsEntity) = com.majyd.casa.data.model.EconomySettings(e.fiscalStartMonth, e.currency, e.targetCents, e.minimumCents, e.initialSavingsCents, e.savingsStartMonthKey?.let { runCatching { java.time.YearMonth.parse(it) }.getOrNull() })
     private fun categoryModel(e: EconomyCategoryEntity) = EconomyCategory(e.id, runCatching { EconomyMovementType.valueOf(e.type) }.getOrDefault(EconomyMovementType.EXPENSE), e.name, e.deleted)
     private fun movementModel(e: EconomyMovementEntity) = EconomyMovement(e.id, runCatching { EconomyMovementType.valueOf(e.type) }.getOrDefault(EconomyMovementType.EXPENSE), e.amountCents, e.categoryId, e.dateEpochDay, e.deleted)
 }

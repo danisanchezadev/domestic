@@ -64,4 +64,13 @@ data class EconomySettingsEntity(
     val updatedAt: Long,
     val version: Long,
     val updatedByDevice: String,
+    val initialSavingsCents: Long = 0L,
+    val savingsStartMonthKey: String? = null,
+)
+
+data class EconomyMonthlyBalanceRow(
+    val monthKey: String,
+    val incomeCents: Long,
+    val expenseCents: Long,
+    val investmentCents: Long,
 )
