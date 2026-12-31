@@ -8,7 +8,7 @@ internal object SyncDependencyOrder {
             "group" -> 1
             "device_person" -> 2
             "trip" -> 3
-            "trip_service", "trip_additional_expense" -> 4
+            "trip_service", "trip_additional_expense", "trip_information" -> 4
             else -> 5
         }
     }

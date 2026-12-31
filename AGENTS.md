@@ -101,3 +101,10 @@ Antes de implementar, identificar sistemas y componentes aplicables, comportamie
 - No crear registros financieros independientes nuevos en tablas históricas de Viajes. Los registros legacy se consultan y corrigen; su regularización requiere una acción explícita e idempotente.
 - La protección de Economía mediante clave de acceso queda pendiente de una especificación futura. No implementar PIN, contraseña, biometría ni bloqueo de sesión anticipadamente.
 - Una configuración general de moneda en Economía es una posibilidad futura, no un requisito aprobado.
+
+### Información libre de los viajes
+
+- El apartado Información de cada viaje es una lista ordenable de entradas de texto libre con únicamente Nombre e Información. No categorizar ni interpretar su contenido, aunque el usuario escriba importes, fechas, contactos o reservas.
+- Información no consulta ni modifica Economía, Gastos del viaje, ahorro, balance mensual o servicios contratados.
+- No añadir plantillas ni convertir registros históricos de servicios en entradas. Los datos técnicos legacy que sigan sosteniendo pagos, documentos, itinerarios o sincronización se conservan sin exponerlos como el antiguo apartado Información; su retirada requiere una revisión de dependencias propia.
+- Los accesos rápidos de reservas y alojamiento están retirados. No reintroducirlos como rutas alternativas a información de servicios.

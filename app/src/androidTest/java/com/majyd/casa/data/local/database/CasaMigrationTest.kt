@@ -18,6 +18,26 @@ class CasaMigrationTest {
     )
 
     @Test
+    fun migrateFromRoom60AddsFreeTextInformationWithoutGeneratingLegacyEntries() {
+        val name = "migration_60_free_trip_information"
+        helper.createDatabase(name, 60).apply {
+            execSQL("INSERT INTO trips (id, householdId, name, destination, startDate, endDate, participantIdsJson, coverImageBase64, notes, deleted, createdAt, updatedAt, version, updatedByDevice, coverAttachmentId, coverCropScale, coverCropOffsetX, coverCropOffsetY, budgetAmountMinor, budgetCurrencyCode) VALUES ('trip-60', 'house-60', 'Viaje', 'Dublín', 22000, 22004, '[]', NULL, '', 0, 1, 2, 3, 'device-60', NULL, 1.0, 0.0, 0.0, NULL, 'EUR')")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 61, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT name, destination FROM trips WHERE id = 'trip-60'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Viaje", cursor.getString(0))
+                assertEquals("Dublín", cursor.getString(1))
+            }
+            database.query("SELECT COUNT(*) FROM trip_information").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+        }
+    }
+
+    @Test
     fun migrateFromRoom59PreservesServiceAndMovementAndAddsTravelLinkDefaults() {
         val name = "migration_59_travel_economy_link"
         helper.createDatabase(name, 59).apply {

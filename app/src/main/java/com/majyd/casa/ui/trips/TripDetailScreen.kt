@@ -122,7 +122,6 @@ internal fun TripDetailScreen(
     presentation: TripInProgressPresentationSettings = TripInProgressPresentationSettings(),
     onPresentationSettings: () -> Unit = {},
     onOpenActivity: (TripActivityItem) -> Unit = {},
-    onInformationService: (String) -> Unit = {},
 ) {
     val household by viewModel.household.collectAsStateWithLifecycle()
     val participantNames = remember(household.people) { household.people.associate { it.id to it.name } }
@@ -131,19 +130,19 @@ internal fun TripDetailScreen(
     val preparationFlow = remember(trip.id) { viewModel.preparation(trip.id) }
     val decisionsFlow = remember(trip.id) { viewModel.catalogDecisions(trip.id) }
     val activitiesFlow = remember(trip.id) { viewModel.activities(trip.id) }
-    val servicesFlow = remember(trip.id) { viewModel.services(trip.id) }
+    val informationFlow = remember(trip.id) { viewModel.information(trip.id) }
     val preparationObservation = remember(preparationFlow) { preparationFlow.observeWithLoading() }
     val decisionsObservation = remember(decisionsFlow) { decisionsFlow.observeWithLoading() }
     val activitiesObservation = remember(activitiesFlow) { activitiesFlow.observeWithLoading() }
-    val servicesObservation = remember(servicesFlow) { servicesFlow.observeWithLoading() }
+    val informationObservation = remember(informationFlow) { informationFlow.observeWithLoading() }
     val preparationState by preparationObservation.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
     val decisionsState by decisionsObservation.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
     val activitiesState by activitiesObservation.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
-    val servicesState by servicesObservation.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
+    val informationState by informationObservation.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
     val preparation = (preparationState as? TripsObservation.Loaded)?.value
     val decisions = (decisionsState as? TripsObservation.Loaded)?.value
     val activities = (activitiesState as? TripsObservation.Loaded)?.value
-    val services = (servicesState as? TripsObservation.Loaded)?.value
+    val information = (informationState as? TripsObservation.Loaded)?.value
     val validCatalogIds = remember { TripCatalog.entries.mapTo(mutableSetOf()) { it.id } }
     val progress = if (preparation != null && decisions != null) {
         TripDashboardRules.preparationProgress(preparation, decisions, validCatalogIds)
@@ -232,7 +231,7 @@ internal fun TripDetailScreen(
             item(key = "trip-itinerary-summary") {
                 ItinerarySummaryCard(trip, activities, activitiesState, tripDays, daysWithActivities, onItinerary)
             }
-            item(key = "trip-information-summary") { InformationSummaryCard(trip, services, servicesState, onInformation) }
+            item(key = "trip-information-summary") { InformationSummaryCard(information, informationState, onInformation) }
         } else if (status == TripStatus.IN_PROGRESS) {
             item(key = "trip-active-content") {
                 InProgressTripContent(
@@ -248,23 +247,19 @@ internal fun TripDetailScreen(
                     highlightedId = highlightedToday,
                     highlightedLabel = highlightedLabel,
                     pastActivityIds = pastTodayIds,
-                    services = services,
                     settings = presentation,
                     onOpenItinerary = { onItinerary(null) },
                     onOpenActivity = onOpenActivity,
                     onCompletedChange = viewModel::setActivityCompleted,
                     onPreparation = onPreparation,
                     onLuggage = onLuggage,
-                    onInformation = onInformation,
-                    onCosts = onCosts,
-                    onInformationService = onInformationService,
                 )
             }
         } else {
             item(key = "trip-itinerary-summary") {
                 ItinerarySummaryCard(trip, activities, activitiesState, tripDays, daysWithActivities, onItinerary)
             }
-            item(key = "trip-information-summary") { InformationSummaryCard(trip, services, servicesState, onInformation) }
+            item(key = "trip-information-summary") { InformationSummaryCard(information, informationState, onInformation) }
             item(key = "trip-preparation-summary") {
                 PreparationSummaryCard(progress, preparationState, decisionsState, preparation.orEmpty().let { if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) TripPreparationRules.nextDue(it, today) else null }, today, participantNames, onPreparation, onPreparationItem)
             }
@@ -524,14 +519,19 @@ private fun ItinerarySummaryCard(
 }
 
 @Composable
-private fun InformationSummaryCard(trip: TripItem, services: List<TripServiceItem>?, observation: TripsObservation<List<TripServiceItem>>, onClick: () -> Unit) {
+private fun InformationSummaryCard(information: List<com.majyd.casa.data.model.TripInformationItem>?, observation: TripsObservation<List<com.majyd.casa.data.model.TripInformationItem>>, onClick: () -> Unit) {
     SummaryCard(DomesticIcons.Information, "Información", onClick, Modifier.testTag("trip-information-summary")) {
-        if (services == null) {
+        if (information == null) {
             ObservationPlaceholder(observation, "No se pudo cargar la información")
         } else {
-            val counts = services.groupingBy { it.type.group }.eachCount().toSortedMap()
-            if (counts.isEmpty()) Text(if (trip.notes.isNotBlank()) trip.notes else "Datos del viaje y participantes", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else counts.forEach { (group, count) -> Text("$count ${if (count == 1) group.lowercase().removeSuffix("s") else group.lowercase()}", style = MaterialTheme.typography.bodySmall) }
+            Text(
+                if (information.isEmpty()) "Sin información guardada"
+                else "${information.size} ${if (information.size == 1) "entrada" else "entradas"}",
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -810,7 +810,7 @@ private fun SummaryHeading(icon: DomesticIcons, title: String, showChevron: Bool
 }
 
 @Composable
-internal fun TripInformationScreen(
+internal fun LegacyTripInformationScreen(
     trip: TripItem,
     people: List<Person>,
     theme: ColorTheme,
@@ -822,6 +822,7 @@ internal fun TripInformationScreen(
     initialServiceId: String? = null,
     onInitialServiceConsumed: () -> Unit = {},
 ) {
+    val openedFromCosts = remember { initialServiceId != null }
     val servicesFlow = remember(trip.id) { viewModel.services(trip.id) }
     val servicesObservation = remember(servicesFlow) { servicesFlow.observeWithLoading() }
     val servicesState by servicesObservation.collectAsStateWithLifecycle(initialValue = TripsObservation.Loading)
@@ -851,7 +852,7 @@ internal fun TripInformationScreen(
         TripServiceDetails(
             viewing!!, people, theme, viewModel,
             travelMovements = travelMovements,
-            onBack = { viewing = null },
+            onBack = { if (openedFromCosts) onBack() else viewing = null },
             onEdit = { editing = viewing; viewing = null },
             onDelete = { deleting = viewing; viewing = null },
             onAddActivity = onAddActivity,

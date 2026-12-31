@@ -111,8 +111,6 @@ private fun NavigationSettingsGroup(settings: TripInProgressPresentationSettings
             SettingToggle("Mostrar acceso al itinerario completo", settings.showFullItineraryAccess) { onUpdate("showFullItineraryAccess") }
             SettingToggle("Mostrar panel de accesos rápidos", settings.showQuickAccessPanel) { onUpdate("showQuickAccessPanel") }
             if (settings.showQuickAccessPanel) {
-                QuickAccessOption("Reservas", "reservations", settings, onUpdate)
-                QuickAccessOption("Alojamiento", "accommodation", settings, onUpdate)
                 QuickAccessOption("Preparación", "preparation", settings, onUpdate)
                 QuickAccessOption("Equipaje", "luggage", settings, onUpdate)
             }

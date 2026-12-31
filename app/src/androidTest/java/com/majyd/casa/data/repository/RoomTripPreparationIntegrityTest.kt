@@ -20,6 +20,8 @@ import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.model.TripServiceType
 import com.majyd.casa.data.model.TripServiceSaveResult
 import com.majyd.casa.data.model.TripAdditionalExpenseSaveResult
+import com.majyd.casa.data.model.TripInformationItem
+import com.majyd.casa.data.model.TripInformationSaveResult
 import com.majyd.casa.data.model.TripDashboardRules
 import com.majyd.casa.data.model.TripStatus
 import com.majyd.casa.sync.DeviceManager
@@ -67,6 +69,31 @@ class RoomTripPreparationIntegrityTest {
 
     @After
     fun tearDown() = database.close()
+
+    @Test
+    fun freeTextInformationAppendsEditsReordersAndDeletesWithoutChangingOtherTripData() = runBlocking {
+        assertEquals(TripInformationSaveResult.SAVED, repository.saveInformation(null, TRIP_ID, "Localizador", "ABC123"))
+        assertEquals(TripInformationSaveResult.SAVED, repository.saveInformation(null, TRIP_ID, "Hotel", "Entrada desde las 15:00"))
+        val initial = database.tripDao().getActiveInformation(TRIP_ID).map {
+            TripInformationItem(it.id, it.tripId, it.name, it.information, it.position, it.version)
+        }
+        assertEquals(listOf("Localizador", "Hotel"), initial.map { it.name })
+        assertEquals(listOf(0, 1), initial.map { it.position })
+
+        val edited = initial[0].copy(name = "Código de reserva", information = "ABC123\nConservar línea", version = initial[0].version)
+        assertEquals(TripInformationSaveResult.SAVED, repository.saveInformation(edited, TRIP_ID, edited.name, edited.information))
+        assertEquals(TripInformationSaveResult.STALE, repository.saveInformation(edited, TRIP_ID, "Obsoleto", "No debe guardar"))
+
+        val current = database.tripDao().getActiveInformation(TRIP_ID).map {
+            TripInformationItem(it.id, it.tripId, it.name, it.information, it.position, it.version)
+        }
+        assertTrue(repository.reorderInformation(TRIP_ID, current.reversed()))
+        assertEquals(listOf("Hotel", "Código de reserva"), database.tripDao().getActiveInformation(TRIP_ID).map { it.name })
+        val toDelete = database.tripDao().getActiveInformation(TRIP_ID).first()
+        assertEquals(TripInformationSaveResult.SAVED, repository.deleteInformation(TripInformationItem(toDelete.id, toDelete.tripId, toDelete.name, toDelete.information, toDelete.position, toDelete.version)))
+        assertEquals(listOf("Código de reserva"), database.tripDao().getActiveInformation(TRIP_ID).map { it.name })
+        assertFalse(database.tripDao().getInformation(toDelete.id)?.deleted == false)
+    }
 
     @Test
     fun savingAnEditedTaskAfterRemoteWithdrawalCannotReactivateIt() = runBlocking {

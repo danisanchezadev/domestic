@@ -21,6 +21,8 @@ import com.majyd.casa.data.model.TripServiceDocumentItem
 import com.majyd.casa.data.model.TripActivitySaveResult
 import com.majyd.casa.data.model.TripAdditionalExpenseItem
 import com.majyd.casa.data.model.TripAdditionalExpenseSaveResult
+import com.majyd.casa.data.model.TripInformationItem
+import com.majyd.casa.data.model.TripInformationSaveResult
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.repository.TripRepository
 import com.majyd.casa.data.repository.SettingsRepository
@@ -76,6 +78,9 @@ class TripsViewModel @Inject constructor(
     private val savePreparationMutex = Mutex()
     private val saveLuggageMutex = Mutex()
     private val saveActivityMutex = Mutex()
+    private val informationMutex = Mutex()
+    private val _savingInformation = MutableStateFlow(false)
+    val savingInformation: StateFlow<Boolean> = _savingInformation
     private val costOperationMutex = Mutex()
     private val _savingActivity = MutableStateFlow(false)
     val savingActivity: StateFlow<Boolean> = _savingActivity
@@ -85,6 +90,7 @@ class TripsViewModel @Inject constructor(
     fun activities(id: String): Flow<List<TripActivityItem>> = repository.observeActivities(id).recoverObservation()
     fun catalogDecisions(id: String): Flow<List<TripCatalogDecisionItem>> = repository.observeCatalogDecisions(id).recoverObservation()
     fun services(id: String): Flow<List<TripServiceItem>> = repository.observeServices(id).recoverObservation()
+    fun information(id: String): Flow<List<TripInformationItem>> = repository.observeInformation(id).recoverObservation()
     fun additionalExpenses(id: String): Flow<List<TripAdditionalExpenseItem>> = repository.observeAdditionalExpenses(id).recoverObservation()
     fun travelMovements(id: String): Flow<List<EconomyMovement>> = economyRepository.observeTravelMovements(id).recoverObservation()
     fun economyCategories(): Flow<List<EconomyCategory>> = economyRepository.observeCategories().recoverObservation()
@@ -123,6 +129,42 @@ class TripsViewModel @Inject constructor(
         }
     }
     fun deleteAdditionalExpense(id: String) = operation { if (!repository.deleteAdditionalExpense(id)) fail("No se pudo eliminar el gasto adicional.") }
+
+    fun saveInformation(existing: TripInformationItem?, tripId: String, name: String, information: String, onSaved: () -> Unit) = viewModelScope.launch {
+        if (!informationMutex.tryLock()) return@launch
+        _savingInformation.value = true
+        try {
+            when (repository.saveInformation(existing, tripId, name, information)) {
+                TripInformationSaveResult.SAVED -> onSaved()
+                TripInformationSaveResult.INVALID -> fail("Escribe un nombre y una información para guardar la entrada.")
+                TripInformationSaveResult.STALE -> fail("La entrada cambió o el viaje ya no está disponible. Vuelve a abrirla antes de guardar.")
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: OperationRejectedException) {
+            // The validation message has already been published.
+        } catch (error: Exception) {
+            _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudo guardar la información."
+        } finally {
+            _savingInformation.value = false
+            informationMutex.unlock()
+        }
+    }
+
+    fun deleteInformation(item: TripInformationItem, onDeleted: () -> Unit) = operation {
+        when (repository.deleteInformation(item)) {
+            TripInformationSaveResult.SAVED -> onDeleted()
+            TripInformationSaveResult.INVALID -> fail("No se pudo eliminar la entrada.")
+            TripInformationSaveResult.STALE -> fail("La entrada cambió o ya no existe. Actualiza la pantalla antes de eliminarla.")
+        }
+    }
+
+    fun reorderInformation(tripId: String, items: List<TripInformationItem>, onStale: () -> Unit = {}) = operation {
+        if (!repository.reorderInformation(tripId, items)) {
+            onStale()
+            fail("La lista cambió en otro dispositivo. Se ha actualizado; vuelve a ordenar las entradas.")
+        }
+    }
     fun serviceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>> = repository.observeServiceDocuments(serviceId).recoverObservation()
     fun addServiceDocument(serviceId: String, uri: Uri, displayName: String, mimeType: String, onAdded: () -> Unit) = operation {
         if (repository.addServiceDocument(serviceId, uri, displayName, mimeType) == null) fail("No se pudo asociar el documento al servicio activo.")

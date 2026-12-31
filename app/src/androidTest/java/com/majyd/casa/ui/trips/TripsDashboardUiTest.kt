@@ -889,7 +889,7 @@ class TripsDashboardUiTest {
         rule.onNodeWithTag("trip-settings-Mostrar barra de progreso de días").performClick()
         rule.onNodeWithTag("trip-settings-Mostrar días restantes").performClick()
         rule.onNodeWithTag("trip-settings-Mostrar día actual del viaje").performClick()
-        listOf("Reservas", "Alojamiento", "Costes", "Preparación", "Equipaje").forEach { label ->
+        listOf("Preparación", "Equipaje").forEach { label ->
             rule.onNodeWithTag("trip-settings-$label").performScrollTo().performClick()
         }
         rule.onNodeWithTag("trip-settings-Mostrar acceso al itinerario completo").performScrollTo().performClick()
@@ -980,8 +980,30 @@ class TripsDashboardUiTest {
         rule.onNodeWithTag("trip-itinerary-summary").assertIsDisplayed()
         rule.onNodeWithText("El itinerario se puede consultar aunque todavía no haya fechas asignadas.").assertExists()
         rule.onNodeWithTag("trip-information-summary").performClick()
-        rule.onNodeWithText("No hay más información guardada para este viaje.").assertExists()
+        rule.onNodeWithText("Aún no hay información para este viaje.").assertExists()
         rule.onNodeWithText("Participantes").assertDoesNotExist()
+    }
+
+    @Test
+    fun freeTextInformationCanBeCreatedEditedAndRemovedFromItsTripScreen() {
+        launch(listOf(trip("info-trip", "Dublín", null, null)))
+        rule.onNodeWithText("Dublín").performClick()
+        rule.onNodeWithTag("trip-information-summary").performScrollTo().performClick()
+        rule.onNodeWithTag("trip-information-add").performClick()
+        rule.onNodeWithTag("trip-information-name").performTextInput("Localizador")
+        rule.onNodeWithTag("trip-information-value").performTextInput("ABC123\nPuerta 12")
+        rule.onNodeWithTag("trip-information-save").performClick()
+        rule.onNodeWithText("Localizador").assertIsDisplayed()
+        rule.onNodeWithText("ABC123\nPuerta 12").assertIsDisplayed()
+
+        rule.onNodeWithContentDescription("Editar Localizador").performClick()
+        rule.onNodeWithTag("trip-information-name").performTextReplacement("Código de reserva")
+        rule.onNodeWithTag("trip-information-save").performClick()
+        rule.onNodeWithText("Código de reserva").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Eliminar información").performClick()
+        rule.onNodeWithText("Eliminar información").assertIsDisplayed()
+        rule.onNodeWithText("Eliminar").performClick()
+        rule.onNodeWithText("Aún no hay información para este viaje.").assertIsDisplayed()
     }
 
     @Test
@@ -1158,6 +1180,7 @@ class TripsDashboardUiTest {
         private val decisionsByTrip = ConcurrentHashMap<String, MutableStateFlow<List<TripCatalogDecisionItem>>>()
         private val activitiesByTrip = ConcurrentHashMap<String, MutableStateFlow<List<TripActivityItem>>>()
         private val luggageByTrip = ConcurrentHashMap<String, MutableStateFlow<List<TripLuggageItem>>>()
+        private val informationByTrip = ConcurrentHashMap<String, MutableStateFlow<List<com.majyd.casa.data.model.TripInformationItem>>>()
 
         override fun observeTrips(): Flow<List<TripItem>> = trips
         override fun observePreparation(tripId: String): Flow<List<TripPreparationItem>> {
@@ -1175,6 +1198,31 @@ class TripsDashboardUiTest {
                 .onStart { decisionSubscriptionCounts.computeIfAbsent(tripId) { AtomicInteger() }.incrementAndGet() }
         }
         override fun observeServices(tripId: String): Flow<List<com.majyd.casa.data.model.TripServiceItem>> = MutableStateFlow(emptyList())
+        override fun observeInformation(tripId: String): Flow<List<com.majyd.casa.data.model.TripInformationItem>> = informationByTrip.getOrPut(tripId) { MutableStateFlow(emptyList()) }
+        override suspend fun saveInformation(existing: com.majyd.casa.data.model.TripInformationItem?, tripId: String, name: String, information: String): com.majyd.casa.data.model.TripInformationSaveResult {
+            if (name.isBlank() || information.isBlank()) return com.majyd.casa.data.model.TripInformationSaveResult.INVALID
+            val state = informationByTrip.getOrPut(tripId) { MutableStateFlow(emptyList()) }
+            val current = existing?.let { expected -> state.value.firstOrNull { it.id == expected.id } }
+            if (existing != null && (current == null || current.version != existing.version)) return com.majyd.casa.data.model.TripInformationSaveResult.STALE
+            val updated = com.majyd.casa.data.model.TripInformationItem(
+                current?.id ?: UUID.randomUUID().toString(), tripId, name, information,
+                current?.position ?: (state.value.maxOfOrNull { it.position }?.plus(1) ?: 0), (current?.version ?: 0L) + 1L,
+            )
+            state.value = state.value.filterNot { it.id == updated.id } + updated
+            return com.majyd.casa.data.model.TripInformationSaveResult.SAVED
+        }
+        override suspend fun deleteInformation(item: com.majyd.casa.data.model.TripInformationItem): com.majyd.casa.data.model.TripInformationSaveResult {
+            val state = informationByTrip[item.tripId] ?: return com.majyd.casa.data.model.TripInformationSaveResult.STALE
+            val current = state.value.firstOrNull { it.id == item.id && it.version == item.version } ?: return com.majyd.casa.data.model.TripInformationSaveResult.STALE
+            state.value = state.value - current
+            return com.majyd.casa.data.model.TripInformationSaveResult.SAVED
+        }
+        override suspend fun reorderInformation(tripId: String, orderedItems: List<com.majyd.casa.data.model.TripInformationItem>): Boolean {
+            val state = informationByTrip[tripId] ?: return false
+            if (state.value.map { it.id }.toSet() != orderedItems.map { it.id }.toSet()) return false
+            state.value = orderedItems.mapIndexed { index, item -> item.copy(position = index, version = item.version + 1L) }
+            return true
+        }
         override fun observeServiceDocuments(serviceId: String): Flow<List<com.majyd.casa.data.model.TripServiceDocumentItem>> = MutableStateFlow(emptyList())
         override suspend fun addServiceDocument(serviceId: String, uri: android.net.Uri, displayName: String, mimeType: String): com.majyd.casa.data.model.TripServiceDocumentItem? = null
         override suspend fun deleteServiceDocument(id: String): Boolean = false

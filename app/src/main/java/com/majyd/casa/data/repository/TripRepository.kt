@@ -14,6 +14,8 @@ import com.majyd.casa.data.model.TripServiceDocumentItem
 import com.majyd.casa.data.model.TripActivitySaveResult
 import com.majyd.casa.data.model.TripAdditionalExpenseItem
 import com.majyd.casa.data.model.TripAdditionalExpenseSaveResult
+import com.majyd.casa.data.model.TripInformationItem
+import com.majyd.casa.data.model.TripInformationSaveResult
 import kotlinx.coroutines.flow.Flow
 
 interface TripRepository {
@@ -28,6 +30,10 @@ interface TripRepository {
     fun observeActivities(tripId: String): Flow<List<TripActivityItem>>
     fun observeCatalogDecisions(tripId: String): Flow<List<TripCatalogDecisionItem>>
     fun observeServices(tripId: String): Flow<List<TripServiceItem>>
+    fun observeInformation(tripId: String): Flow<List<TripInformationItem>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    suspend fun saveInformation(existing: TripInformationItem?, tripId: String, name: String, information: String): TripInformationSaveResult = TripInformationSaveResult.INVALID
+    suspend fun deleteInformation(item: TripInformationItem): TripInformationSaveResult = TripInformationSaveResult.INVALID
+    suspend fun reorderInformation(tripId: String, orderedItems: List<TripInformationItem>): Boolean = false
     fun observeAdditionalExpenses(tripId: String): Flow<List<TripAdditionalExpenseItem>> = kotlinx.coroutines.flow.flowOf(emptyList())
     fun observeServiceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>>
     suspend fun addServiceDocument(serviceId: String, uri: Uri, displayName: String, mimeType: String): TripServiceDocumentItem?

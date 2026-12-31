@@ -73,7 +73,6 @@ internal fun TripCostsScreen(
     viewModel: TripsViewModel,
     modifier: Modifier = Modifier,
     onBack: () -> Unit,
-    onOpenService: (String) -> Unit,
 ) {
     var loadRevision by remember(trip.id) { mutableStateOf(0) }
     val servicesFlow = remember(trip.id, loadRevision) { viewModel.services(trip.id) }
@@ -139,7 +138,7 @@ internal fun TripCostsScreen(
             items(serviceRows, key = { it.key }) { row ->
                 when (row) {
                     is TripServiceCostRow.Group -> Text(row.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    is TripServiceCostRow.Service -> TripContractedServiceCard(row.item, movements, onOpenService,
+                    is TripServiceCostRow.Service -> TripContractedServiceCard(row.item, movements,
                         onPay = { movementEditor = TravelMovementDraft(tripId = trip.id, serviceId = row.item.id, originalCurrency = row.item.currencyCode, concept = row.item.title) },
                         onReconcile = { service ->
                             val reconciled = TripCostCalculations.regularizedHistoricalPayment(service, movements)
@@ -271,7 +270,7 @@ private fun TripCostSummaryCard(summary: TripCurrencyCostSummary) {
 }
 
 @Composable
-private fun TripContractedServiceCard(service: TripServiceItem, movements: List<EconomyMovement>, onOpenService: (String) -> Unit, onPay: () -> Unit, onReconcile: (TripServiceItem) -> Unit, onLinkPayment: () -> Unit) {
+private fun TripContractedServiceCard(service: TripServiceItem, movements: List<EconomyMovement>, onPay: () -> Unit, onReconcile: (TripServiceItem) -> Unit, onLinkPayment: () -> Unit) {
     val allServiceMovements = movements.filter { it.tripServiceId == service.id }
     val serviceMovements = allServiceMovements.filter { (it.tripOriginalCurrencyCode ?: "EUR") == service.currencyCode }
     val linkedPaid = TripCostCalculations.netServicePayments(service, movements)
@@ -283,7 +282,7 @@ private fun TripContractedServiceCard(service: TripServiceItem, movements: List<
             (service.totalAmountMinor - linkedPaid - legacyUnreconciled).coerceAtLeast(0L)
         else -> null
     }
-    Card(onClick = { onOpenService(service.id) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(service.title, fontWeight = FontWeight.SemiBold)
             CostLine("Coste", service.totalAmountMinor?.let { formatTripMoney(it, service.currencyCode) } ?: "Desconocido")

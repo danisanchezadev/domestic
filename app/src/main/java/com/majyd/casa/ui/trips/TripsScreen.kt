@@ -188,8 +188,6 @@ fun TripsScreen(
     var itineraryDayToOpen by rememberSaveable { mutableStateOf<Int?>(null) }
     var itineraryNavigationRequestId by rememberSaveable { mutableStateOf(0) }
     var itineraryActivityToOpen by rememberSaveable { mutableStateOf<String?>(null) }
-    var informationServiceToOpen by rememberSaveable { mutableStateOf<String?>(null) }
-    var informationReturnSection by rememberSaveable { mutableStateOf("detail") }
     var activitySeed by remember { mutableStateOf<ActivityEditorSeed?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var showAllPlanning by rememberSaveable { mutableStateOf(false) }
@@ -371,27 +369,9 @@ fun TripsScreen(
                     onEditDates = { editingTripId = current.id; editingExpectedVersion = current.version; latestTripForEdit = null; conflictDraft = null; activeCoverDraftIds = emptyList(); creatingTrip = false; editFormRevision++ },
                 )
                 "catalog" -> CatalogScreen(current, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding), { section = "preparation" })
-                "information" -> TripInformationScreen(
-                    current, household.people, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding),
-                    onBack = { section = informationReturnSection; informationReturnSection = "detail" },
-                    initialServiceId = informationServiceToOpen,
-                    onInitialServiceConsumed = { informationServiceToOpen = null },
-                    onAddActivity = { seed ->
-                        activitySeed = seed
-                        itineraryActivityToOpen = null
-                        itineraryDayToOpen = itineraryDayIndexFor(current, seed.dateEpochDay?.let { date ->
-                            current.startDate?.let { (date - it).toInt() }
-                        }, todayEpochDay)
-                        itineraryNavigationRequestId++
-                        section = "itinerary"
-                    },
-                    onOpenActivity = { activity ->
-                        activitySeed = null
-                        itineraryActivityToOpen = activity.id
-                        itineraryDayToOpen = itineraryDayIndexFor(current, activity.dayIndex, todayEpochDay)
-                        itineraryNavigationRequestId++
-                        section = "itinerary"
-                    },
+                "information" -> TripTextInformationScreen(
+                    current, preferences.colorTheme, viewModel, Modifier.fillMaxSize().padding(padding),
+                    onBack = { section = "detail" },
                 )
                 "activeSettings" -> TripInProgressSettingsScreen(
                     preferences = preferences,
@@ -405,7 +385,6 @@ fun TripsScreen(
                     viewModel = viewModel,
                     modifier = Modifier.fillMaxSize().padding(padding),
                     onBack = { section = "detail" },
-                    onOpenService = { serviceId -> informationServiceToOpen = serviceId; informationReturnSection = "costs"; section = "information" },
                 )
                 else -> TripDetailScreen(
                     trip = current,
@@ -424,7 +403,7 @@ fun TripsScreen(
                         itineraryNavigationRequestId++
                         section = "itinerary"
                     },
-                    onInformation = { informationReturnSection = "detail"; section = "information" },
+                    onInformation = { section = "information" },
                     onCosts = { section = "costs" },
                     presentation = preferences.tripInProgressPresentation,
                     onPresentationSettings = { section = "activeSettings" },
@@ -434,11 +413,6 @@ fun TripsScreen(
                         itineraryDayToOpen = itineraryDayIndexFor(current, activity.dayIndex, todayEpochDay)
                         itineraryNavigationRequestId++
                         section = "itinerary"
-                    },
-                    onInformationService = { serviceId ->
-                        informationServiceToOpen = serviceId
-                        informationReturnSection = "detail"
-                        section = "information"
                     },
                 )
             } }

@@ -41,6 +41,57 @@ class TripSyncApplierTest {
     fun tearDown() = database.close()
 
     @Test
+    fun informationWaitsForTripAndConvergesAcrossUpdatesAndDeletion() = runTest {
+        val initial = TripSyncPayload(
+            kind = "information", id = "info-1", householdId = HOUSEHOLD, tripId = "trip-1",
+            informationName = "Localizador", informationText = "ABC123", informationPosition = 0,
+            deleted = false, createdAt = 1, updatedAt = 2, version = 1, updatedByDevice = "remote",
+        )
+        assertTrue(applier.apply(operation("info-create", "trip_information", initial, 1)))
+        assertEquals("ABC123", database.tripDao().getInformation("info-1")?.information)
+
+        val changed = initial.copy(informationText = "XYZ789", updatedAt = 3, version = 2)
+        assertTrue(applier.apply(operation("info-update", "trip_information", changed, 2)))
+        assertTrue(applier.apply(operation("info-old-replay", "trip_information", initial, 1)))
+        assertEquals("XYZ789", database.tripDao().getInformation("info-1")?.information)
+
+        val deleted = changed.copy(deleted = true, updatedAt = 4, version = 3)
+        assertTrue(applier.apply(operation("info-delete", "trip_information", deleted, 3)))
+        assertTrue(applier.apply(operation("info-late-update", "trip_information", changed, 2)))
+        assertTrue(database.tripDao().getInformation("info-1")?.deleted == true)
+        assertTrue(database.tripDao().getActiveInformation("trip-1").isEmpty())
+    }
+
+    @Test
+    fun informationFromAnotherHouseholdAndInvalidTextAreRejected() = runTest {
+        val wrongHome = TripSyncPayload(
+            kind = "information", id = "info-cross-home", householdId = "other-home", tripId = "trip-1",
+            informationName = "Nombre", informationText = "Texto", deleted = false,
+            createdAt = 1, updatedAt = 1, version = 1, updatedByDevice = "remote",
+        )
+        assertFalse(applier.apply(operation("info-cross-home", "trip_information", wrongHome, 1)))
+        val invalid = wrongHome.copy(id = "info-invalid", householdId = HOUSEHOLD, informationText = " ")
+        assertFalse(applier.apply(operation("info-invalid", "trip_information", invalid, 1)))
+        assertNull(database.tripDao().getInformation("info-cross-home"))
+        assertNull(database.tripDao().getInformation("info-invalid"))
+    }
+
+    @Test
+    fun informationReceivedBeforeItsTripCanBeAppliedLater() = runTest {
+        val payload = TripSyncPayload(
+            kind = "information", id = "info-delayed", householdId = HOUSEHOLD, tripId = "trip-later",
+            informationName = "Terminal", informationText = "Puerta 12", informationPosition = 3,
+            deleted = false, createdAt = 1, updatedAt = 2, version = 1, updatedByDevice = "remote",
+        )
+        val operation = operation("info-delayed", "trip_information", payload, 1)
+        assertFalse(applier.apply(operation))
+        assertNull(database.tripDao().getInformation("info-delayed"))
+        assertTrue(applier.apply(operation("trip-later-create", "trip", tripPayload("trip-later", 1, 20_000, 20_002), 1)))
+        assertTrue(applier.apply(operation))
+        assertEquals(3, database.tripDao().getInformation("info-delayed")?.position)
+    }
+
+    @Test
     fun appliesAllTripEntitiesAndRejectsOlderState() = runTest {
         assertTrue(applier.apply(operation("prep-1", "trip_preparation", preparationPayload(2, "Nuevo"), 2)))
         assertTrue(applier.apply(operation("luggage-1", "trip_luggage", luggagePayload(1, true), 1)))

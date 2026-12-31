@@ -11,6 +11,7 @@ import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
 import com.majyd.casa.data.local.entities.TripAttachmentEntity
 import com.majyd.casa.data.local.entities.TripAdditionalExpenseEntity
+import com.majyd.casa.data.local.entities.TripInformationEntity
 import com.majyd.casa.data.model.TripCatalogStates
 import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripDateRules
@@ -44,6 +45,7 @@ class TripSyncApplier @Inject constructor(
                 "catalog_decision" -> "trip_catalog_decision"
                 "service" -> "trip_service"
                 "additional_expense" -> "trip_additional_expense"
+                "information" -> "trip_information"
                 else -> return@withTransaction false
             }
             if (operation.entityType != expectedType) return@withTransaction false
@@ -114,6 +116,7 @@ class TripSyncApplier @Inject constructor(
                 "catalog_decision" -> applyCatalogDecision(dao, operation, payload)
                 "service" -> applyService(dao, operation, payload)
                 "additional_expense" -> applyAdditionalExpense(dao, operation, payload)
+                "information" -> applyInformation(dao, operation, payload)
                 else -> return@withTransaction false
             }
             if (accepted) record(operation)
@@ -140,6 +143,36 @@ class TripSyncApplier @Inject constructor(
                 dateEpochDay = payload.additionalExpenseDateEpochDay ?: local?.dateEpochDay ?: 0L,
                 notes = payload.notes, deleted = payload.deleted, createdAt = payload.createdAt,
                 updatedAt = payload.updatedAt, version = payload.version,
+                updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId },
+            ))
+        }
+        return true
+    }
+
+    private suspend fun applyInformation(
+        dao: com.majyd.casa.data.local.dao.TripDao,
+        operation: SyncOperation,
+        payload: TripSyncPayload,
+    ): Boolean {
+        val trip = dao.getTripForHousehold(payload.tripId, payload.householdId) ?: return false
+        if (trip.deleted && !payload.deleted) return false
+        if (!payload.deleted && (payload.informationName.isBlank() || payload.informationText.isBlank() || payload.informationPosition < 0)) return false
+        val local = dao.getInformation(payload.id)
+        if (local != null && local.tripId != payload.tripId) return false
+        if (local == null || conflictResolver.incomingWins(
+                local.version, local.updatedAt, local.updatedByDevice,
+                payload.version, payload.updatedAt, payload.updatedByDevice.ifBlank { operation.deviceId },
+            )) {
+            dao.upsertInformation(TripInformationEntity(
+                id = payload.id,
+                tripId = payload.tripId,
+                name = payload.informationName,
+                information = payload.informationText,
+                position = payload.informationPosition,
+                deleted = payload.deleted,
+                createdAt = payload.createdAt,
+                updatedAt = payload.updatedAt,
+                version = payload.version,
                 updatedByDevice = payload.updatedByDevice.ifBlank { operation.deviceId },
             ))
         }

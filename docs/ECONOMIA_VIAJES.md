@@ -37,3 +37,7 @@ Room v60 conserva las migraciones publicadas y los campos legacy de presupuesto 
 Los movimientos económicos sobreviven al borrado lógico del viaje o servicio y conservan snapshots. La sincronización de Viajes y Economía conserva identidad, hogar, versionado, tombstones e idempotencia. Para la experiencia completa ambos dispositivos deben usar una versión compatible.
 
 La protección de Economía mediante clave de acceso queda pendiente de una intervención posterior; no implementar autenticación, PIN, biometría ni bloqueo de sesión sin esa especificación. Una configuración general de moneda es solo una posibilidad futura.
+
+## Información libre de los viajes
+
+El apartado «Información» es independiente: contiene solo entradas ordenables de nombre y texto libre. No interpreta importes, no tiene vínculos con servicios o gastos y no debe crear ni modificar movimientos económicos. No convertir datos antiguos de servicios a este formato. Las entidades legacy se mantienen únicamente mientras sus dependencias técnicas sigan siendo necesarias; no recuperar el antiguo gestor de información como interfaz alternativa.

@@ -20,6 +20,17 @@ data class TripItem(
     val version: Long = 0L,
 )
 
+data class TripInformationItem(
+    val id: String,
+    val tripId: String,
+    val name: String,
+    val information: String,
+    val position: Int,
+    val version: Long = 0L,
+)
+
+enum class TripInformationSaveResult { SAVED, INVALID, STALE }
+
 object TripCoverCropRules {
     const val MIN_SCALE = 1f
     const val MAX_SCALE = 4f
@@ -464,7 +475,7 @@ data class TripInProgressPresentationSettings(
     }
 
     companion object {
-        val DEFAULT_QUICK_ACCESS = setOf("reservations", "accommodation", "preparation", "luggage")
+        val DEFAULT_QUICK_ACCESS = setOf("preparation", "luggage")
     }
 }
 

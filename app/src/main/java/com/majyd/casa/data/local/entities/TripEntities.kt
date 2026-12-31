@@ -92,6 +92,20 @@ data class TripActivityEntity(
     val locationLongitude: Double? = null,
 )
 
+@Entity(tableName = "trip_information", indices = [Index("tripId"), Index("deleted"), Index(value = ["tripId", "position"])])
+data class TripInformationEntity(
+    @PrimaryKey val id: String,
+    val tripId: String,
+    val name: String,
+    val information: String,
+    val position: Int,
+    val deleted: Boolean,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val version: Long,
+    val updatedByDevice: String,
+)
+
 @Entity(tableName = "trip_services", indices = [Index("tripId"), Index("deleted")])
 data class TripServiceEntity(
     @PrimaryKey val id: String,

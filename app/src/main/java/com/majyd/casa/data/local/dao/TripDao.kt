@@ -13,6 +13,7 @@ import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
 import com.majyd.casa.data.local.entities.TripAttachmentEntity
 import com.majyd.casa.data.local.entities.TripAdditionalExpenseEntity
+import com.majyd.casa.data.local.entities.TripInformationEntity
 import kotlinx.coroutines.flow.Flow
 
 data class TripServiceWithDocumentCount(
@@ -33,6 +34,16 @@ interface TripDao {
     suspend fun getTripForHousehold(id: String, householdId: String): TripEntity?
     @Query("SELECT * FROM trips WHERE householdId = :householdId AND id = :id AND deleted = 0 LIMIT 1")
     suspend fun getActiveTripForHousehold(id: String, householdId: String): TripEntity?
+
+    @Query("SELECT * FROM trip_information WHERE tripId = :tripId AND deleted = 0 ORDER BY position ASC, updatedAt ASC, id ASC")
+    fun observeInformation(tripId: String): Flow<List<TripInformationEntity>>
+    @Query("SELECT * FROM trip_information WHERE tripId = :tripId AND deleted = 0 ORDER BY position ASC, updatedAt ASC, id ASC")
+    suspend fun getActiveInformation(tripId: String): List<TripInformationEntity>
+    @Query("SELECT * FROM trip_information WHERE id = :id LIMIT 1")
+    suspend fun getInformation(id: String): TripInformationEntity?
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM trip_information WHERE tripId = :tripId AND deleted = 0")
+    suspend fun nextInformationPosition(tripId: String): Int
+    @Upsert suspend fun upsertInformation(item: TripInformationEntity)
 
     @Upsert suspend fun upsertTrip(trip: TripEntity)
 

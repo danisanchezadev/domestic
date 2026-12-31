@@ -35,9 +35,12 @@ class TripInProgressPresentationSettingsTest {
             .withQuickAccess("reservations", false)
             .copy(showQuickAccessPanel = false)
             .copy(showQuickAccessPanel = true)
-        assertFalse("reservations" in customized.quickAccess)
-        assertTrue("accommodation" in customized.quickAccess)
+        assertEquals(TripInProgressPresentationSettings.DEFAULT_QUICK_ACCESS, customized.quickAccess)
         assertTrue(customized.showQuickAccessPanel)
+        assertEquals(
+            TripInProgressPresentationSettings.DEFAULT_QUICK_ACCESS,
+            customized.copy(quickAccess = setOf("reservations", "accommodation", "preparation", "luggage")).normalized().quickAccess,
+        )
     }
 
     @Test fun togglesAreIndependentAndUnknownKeysDoNotChangeSettings() {
