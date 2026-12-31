@@ -87,7 +87,7 @@ Antes de implementar, identificar sistemas y componentes aplicables, comportamie
 
 - Domestic registra y consulta la economía familiar; no planifica presupuestos ni impone disciplina financiera.
 - Existe una única bolsa común de ahorro acumulado. No crear presupuestos, fondos, límites de gasto ni objetivos de ahorro asociados a viajes, reformas, vehículos u otros proyectos, aunque el campo parezca opcional o reciba otro nombre.
-- Viajes puede mostrar costes contratados, cantidades pagadas y pendientes, y gastos registrados, manteniendo las monedas separadas cuando no existe conversión. No juzgar ni comparar el gasto con una cantidad objetivo.
+- «Gastos del viaje» registra únicamente gastos efectivos conforme a la sección «Viajes y gastos efectivos»; no presenta compromisos, pagos pendientes ni presupuestos.
 - Contratar un servicio no afecta por sí solo al ahorro. Los movimientos financieros reales y su vínculo con Viajes se implementarán únicamente con una especificación aprobada; nunca convertir automáticamente pagos históricos en movimientos ni duplicar un gasto.
 - No interpretar el silencio de una especificación como autorización para añadir presupuestos o asignaciones previas.
 
@@ -111,3 +111,9 @@ Antes de implementar, identificar sistemas y componentes aplicables, comportamie
 - Información no consulta ni modifica Economía, Gastos del viaje, ahorro, balance mensual o servicios contratados.
 - No añadir plantillas ni convertir registros históricos de servicios en entradas. Los datos técnicos legacy que sigan sosteniendo pagos, documentos, itinerarios o sincronización se conservan sin exponerlos como el antiguo apartado Información; su retirada requiere una revisión de dependencias propia.
 - Los accesos rápidos de reservas y alojamiento están retirados. No reintroducirlos como rutas alternativas a información de servicios.
+
+### Alcance definitivo de Viajes
+
+- VIA15 está cancelada definitivamente. Domestic no incorpora un diario de viajes, álbum de recuerdos ni funciones retrospectivas adicionales. No reintroducirlos con otro nombre sin autorización expresa.
+- Los viajes finalizados se conservan en Realizados con su ficha y apartados operativos existentes. No generar álbumes, cronologías, mapas de lugares visitados, estadísticas retrospectivas, aniversarios ni notificaciones de viajes anteriores.
+- Conservar carátulas, fotografías operativas de actividades, notas del itinerario, Información, preparación, equipaje, gastos y documentos cuando tengan una finalidad operativa o sean necesarios para integridad y compatibilidad.
