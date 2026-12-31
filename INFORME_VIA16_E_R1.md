@@ -49,4 +49,4 @@
 
 ## Publicación
 
-`git diff --check` terminó correctamente. Commit y push se efectuarán una vez revisado el diff final; el SHA publicado se añadirá aquí tras verificar `origin/main`.
+`git diff --check` terminó correctamente. La implementación se publicó en `cffb7d9740e1e5ce6ef82b484e1d90b8a2e67dba`; la referencia fue verificada en `origin/main`. Esta anotación documental se publica en un commit posterior.
