@@ -90,3 +90,14 @@ Antes de implementar, identificar sistemas y componentes aplicables, comportamie
 - Viajes puede mostrar costes contratados, cantidades pagadas y pendientes, y gastos registrados, manteniendo las monedas separadas cuando no existe conversión. No juzgar ni comparar el gasto con una cantidad objetivo.
 - Contratar un servicio no afecta por sí solo al ahorro. Los movimientos financieros reales y su vínculo con Viajes se implementarán únicamente con una especificación aprobada; nunca convertir automáticamente pagos históricos en movimientos ni duplicar un gasto.
 - No interpretar el silencio de una especificación como autorización para añadir presupuestos o asignaciones previas.
+
+### Viajes y gastos efectivos
+
+- Los gastos, pagos, devoluciones y nuevos compromisos económicos de Viajes se registran exclusivamente en euros. No añadir selectores de moneda, equivalencias, tipos de cambio ni gestión multidivisa para datos nuevos.
+- En cada operación nueva vinculada, el importe usado en Economía y el importe EUR presentado por Viajes deben coincidir exactamente en céntimos; no aceptar importes divergentes ni asociar pagos nuevos en EUR a compromisos legacy en moneda extranjera.
+- Conservar los importes históricos en moneda distinta del euro sin conversión ni suma con los importes EUR. Identificarlos como históricos y permitir corrección explícita cuando sea segura.
+- «Gastos del viaje» es un apartado principal de la ficha de cada viaje. Economía mantiene la fuente de verdad de movimientos efectivos; cada pago, gasto o devolución debe tener una sola identidad financiera y continuar vinculado al viaje.
+- La navegación principal debe ser jerárquica y predecible. No añadir accesos cruzados redundantes; las acciones contextuales que operan sobre el elemento abierto sí pueden permanecer.
+- No crear registros financieros independientes nuevos en tablas históricas de Viajes. Los registros legacy se consultan y corrigen; su regularización requiere una acción explícita e idempotente.
+- La protección de Economía mediante clave de acceso queda pendiente de una especificación futura. No implementar PIN, contraseña, biometría ni bloqueo de sesión anticipadamente.
+- Una configuración general de moneda en Economía es una posibilidad futura, no un requisito aprobado.

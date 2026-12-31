@@ -85,6 +85,7 @@ import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripPreparationItem
 import com.majyd.casa.data.model.TripPreparationRules
 import com.majyd.casa.data.model.TripServiceItem
+import com.majyd.casa.data.model.TripCostCalculations
 import com.majyd.casa.data.model.TripServiceType
 import com.majyd.casa.data.model.TripInProgressPresentationSettings
 import com.majyd.casa.data.model.TripServiceDocumentItem
@@ -209,6 +210,16 @@ internal fun TripDetailScreen(
                 onInformation = onInformation,
                 onCosts = onCosts,
             )
+        }
+        item(key = "trip-costs-summary") {
+            SummaryCard(
+                DomesticIcons.Economy,
+                "Gastos del viaje",
+                onCosts,
+                Modifier.testTag("trip-costs-summary"),
+            ) {
+                Text("Pagos, devoluciones y servicios contratados", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
 
         if (status == TripStatus.PLANNING || status == TripStatus.UPCOMING) {
@@ -335,7 +346,6 @@ private fun TripDetailHeader(
                         DropdownMenuItem(text = { Text("Equipaje") }, onClick = { menuOpen = false; onLuggage() }, leadingIcon = { DomesticIcon(DomesticIcons.Trips, null) })
                         DropdownMenuItem(text = { Text("Itinerario") }, onClick = { menuOpen = false; onItinerary() }, leadingIcon = { DomesticIcon(DomesticIcons.Calendar, null) })
                         DropdownMenuItem(text = { Text("Información") }, onClick = { menuOpen = false; onInformation() }, leadingIcon = { DomesticIcon(DomesticIcons.Information, null) })
-                        DropdownMenuItem(text = { Text("Costes del viaje") }, onClick = { menuOpen = false; onCosts() }, leadingIcon = { DomesticIcon(DomesticIcons.Economy, null) })
                     }
                   }
                 }
@@ -725,7 +735,6 @@ internal fun QuickAccessPanel(actions: List<String>, onAction: (String) -> Unit)
                     val (label, icon) = when (action) {
                         "reservations" -> "Reservas" to DomesticIcons.Plans
                         "accommodation" -> "Alojamiento" to DomesticIcons.Home
-                        "costs" -> "Costes" to DomesticIcons.Economy
                         "preparation" -> "Preparación" to DomesticIcons.Tasks
                         else -> "Equipaje" to DomesticIcons.Trips
                     }
@@ -966,7 +975,7 @@ internal fun TripInformationScreen(
                         val unknownTotals = items.count { it.totalAmountMinor == null }
                         Text("Coste conocido: ${formatMinorUnits(total, currency)} $currency${if (unknownTotals > 0) " (parcial)" else ""}")
                         Text("Pagado efectivamente: ${formatMinorUnits(paid, currency)} $currency · Pendiente: ${formatMinorUnits(pending, currency)} $currency", style = MaterialTheme.typography.bodySmall)
-                        if (unknownTotals > 0) Text("Hay servicios con coste desconocido; consulta Costes del viaje para ver el detalle.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (unknownTotals > 0) Text("Hay servicios con coste desconocido; consulta Gastos del viaje para ver el detalle.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         items.groupBy { it.type.group }.toSortedMap().forEach { (category, categoryItems) ->
                             val categoryTotal = categoryItems.sumOf { it.totalAmountMinor ?: 0L }
                             val categoryUnknown = categoryItems.any { it.totalAmountMinor == null }
@@ -992,7 +1001,7 @@ internal fun TripInformationScreen(
         val message = buildString {
             append("Se eliminará ${candidate.title}. Las actividades y preparativos asociados no se eliminarán.")
             if (declaredPaid != null) {
-                append(" El importe pagado declarado (${formatMinorUnits(declaredPaid, candidate.currencyCode)} ${candidate.currencyCode}) dejará de aparecer en los costes del viaje. Esto no registra una devolución ni crea un movimiento en Economía.")
+                append(" El importe pagado declarado (${formatMinorUnits(declaredPaid, candidate.currencyCode)} ${candidate.currencyCode}) dejará de aparecer en los gastos del viaje. Esto no registra una devolución ni crea un movimiento en Economía.")
             }
         }
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Eliminar servicio") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { viewModel.deleteService(candidate.id); deleting = null }) { Text("Eliminar") } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } })
@@ -1014,8 +1023,8 @@ private fun TripServiceEditor(trip: TripItem, people: List<Person>, theme: Color
     var startMinute by remember(existing?.id) { mutableStateOf(existing?.startMinutes?.let { (it % 60).toString().padStart(2, '0') }.orEmpty()) }
     var endHour by remember(existing?.id) { mutableStateOf(existing?.endMinutes?.let { (it / 60).toString().padStart(2, '0') }.orEmpty()) }
     var endMinute by remember(existing?.id) { mutableStateOf(existing?.endMinutes?.let { (it % 60).toString().padStart(2, '0') }.orEmpty()) }
-    var currencyCode by remember(existing?.id) { mutableStateOf(existing?.currencyCode ?: "EUR") }
     var total by remember(existing?.id) { mutableStateOf(existing?.totalAmountMinor?.let { formatMinorUnits(it, existing.currencyCode) }.orEmpty()) }
+    var correctingLegacyCurrency by remember(existing?.id) { mutableStateOf(false) }
     var cancelled by remember(existing?.id) { mutableStateOf(existing?.cancelled ?: false) }
     var notes by remember(existing?.id) { mutableStateOf(existing?.notes.orEmpty()) }
     var cancellationInfo by remember(existing?.id) { mutableStateOf(existing?.cancellationInfo.orEmpty()) }
@@ -1129,8 +1138,16 @@ private fun TripServiceEditor(trip: TripItem, people: List<Person>, theme: Color
                 Text("Servicio cancelado (conserva los pagos reales)")
             }
             Text("Costes y pagos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            ServiceField("Moneda ISO 4217", currencyCode) { currencyCode = it.uppercase().take(3) }
-            ServiceField("Coste total", total, KeyboardType.Decimal) { total = it }
+            if (existing != null && existing.currencyCode != "EUR" && !correctingLegacyCurrency) {
+                Text("Coste histórico conservado: ${existing.totalAmountMinor?.let { "${formatMinorUnits(it, existing.currencyCode)} ${existing.currencyCode}" } ?: "desconocido"}. No se convertirá automáticamente.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if ((existing.paidAmountMinor ?: 0L) > 0L) {
+                    Text("No se puede cambiar este servicio a EUR sin reinterpretar su pago histórico; se conserva sin conversión.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    OutlinedButton(onClick = { correctingLegacyCurrency = true; total = "" }) { Text("Corregir coste en EUR") }
+                }
+            } else {
+                ServiceField("Coste total (EUR)", total, KeyboardType.Decimal) { total = it }
+            }
             if ((existing?.paidAmountMinor ?: 0L) > 0L) {
                 Text("Pago histórico declarado: ${formatMinorUnits(existing!!.paidAmountMinor!!, existing.currencyCode)} ${existing.currencyCode}. Los pagos nuevos se registran en Economía.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1187,12 +1204,13 @@ private fun TripServiceEditor(trip: TripItem, people: List<Person>, theme: Color
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) { Text("Cancelar") }
             Button(onClick = {
+                val currencyCode = if (existing != null && existing.currencyCode != "EUR" && !correctingLegacyCurrency) existing.currencyCode else "EUR"
                 val currency = runCatching { Currency.getInstance(currencyCode) }.getOrNull()
                 val fractionDigits = currency?.defaultFractionDigits?.takeIf { it >= 0 }
                 fun minor(value: String): Long? = value.trim().takeIf { it.isNotEmpty() }?.replace(',', '.')?.let { raw ->
                     fractionDigits?.let { scale -> runCatching { BigDecimal(raw).setScale(scale, RoundingMode.UNNECESSARY).movePointRight(scale).longValueExact() }.getOrNull() }
                 }
-                val totalMinor = minor(total)
+                val totalMinor = if (existing != null && existing.currencyCode != "EUR" && !correctingLegacyCurrency) existing.totalAmountMinor else minor(total)
                 val paidMinor = existing?.paidAmountMinor ?: 0L
                 val startHasPartial = startHour.isBlank() != startMinute.isBlank()
                 val endHasPartial = endHour.isBlank() != endMinute.isBlank()
@@ -1203,6 +1221,7 @@ private fun TripServiceEditor(trip: TripItem, people: List<Person>, theme: Color
                 formError = when {
                     type == TripServiceType.GENERAL_INFO -> null
                     currency == null -> "Introduce un código de moneda ISO 4217 válido."
+                    existing != null && existing.currencyCode != "EUR" && correctingLegacyCurrency && total.isBlank() -> "Introduce el coste que quieres registrar en euros."
                     total.isNotBlank() && totalMinor == null -> "El importe no respeta los decimales admitidos por la moneda."
                     (startDate != null && endDate != null && endDate!! < startDate!!) -> "La fecha final no puede ser anterior a la inicial."
                     startHasPartial || endHasPartial -> "Completa las horas y los minutos, o deja ambos campos vacíos."
@@ -1443,18 +1462,24 @@ private fun TripServiceDetails(
         service.totalAmountMinor?.let { ServiceDetail("Coste contratado", "${formatMinorUnits(it, service.currencyCode)} ${service.currencyCode}") }
         val allServicePayments = travelMovements.filter { it.tripServiceId == service.id }
         val servicePayments = allServicePayments.filter { (it.tripOriginalCurrencyCode ?: "EUR") == service.currencyCode }
-        val actualPaid = servicePayments.filter { it.refundOfMovementId == null }.sumOf { it.tripOriginalAmountMinor ?: 0L } -
-            servicePayments.filter { it.refundOfMovementId != null }.sumOf { it.tripOriginalAmountMinor ?: 0L }
+        val actualPaid = TripCostCalculations.netServicePayments(service, travelMovements)
         ServiceDetail("Pagos efectivos en Economía", "${formatMinorUnits(actualPaid, service.currencyCode)} ${service.currencyCode}")
-        if (allServicePayments.size != servicePayments.size) ServiceDetail("Pagos en otra moneda", "Consulta Costes del viaje para verlos por separado")
-        val legacyUnreconciled = ((service.paidAmountMinor ?: 0L) - service.legacyPaidReconciledMinor).coerceAtLeast(0L)
+        if (allServicePayments.size != servicePayments.size) ServiceDetail("Pagos históricos en otra moneda", "Se conservan separados; no se convierten ni se suman como euros")
+        val reconciledLegacy = TripCostCalculations.regularizedHistoricalPayment(service, travelMovements)
+        val legacyUnreconciled = ((service.paidAmountMinor ?: 0L) - reconciledLegacy).coerceAtLeast(0L)
         if (legacyUnreconciled > 0) ServiceDetail("Pago histórico declarado", "${formatMinorUnits(legacyUnreconciled, service.currencyCode)} ${service.currencyCode} · sin movimiento económico")
         if (service.totalAmountMinor != null) {
-            val remaining = if (service.cancelled) 0L else (service.totalAmountMinor - actualPaid).coerceAtLeast(0L)
-            ServiceDetail("Pendiente", if (service.paidAmountMinor == null && !service.cancelled) "Desconocido (pago histórico sin verificar)" else "${formatMinorUnits(remaining, service.currencyCode)} ${service.currencyCode}")
+            val knownPaid = actualPaid + legacyUnreconciled
+            val remaining = if (service.cancelled) 0L else (service.totalAmountMinor - knownPaid).coerceAtLeast(0L)
+            val pendingLabel = if (service.paidAmountMinor == null && actualPaid < service.totalAmountMinor && !service.cancelled) "Desconocido (pago histórico sin verificar)" else "${formatMinorUnits(remaining, service.currencyCode)} ${service.currencyCode}"
+            ServiceDetail("Pendiente", pendingLabel)
         }
         if (service.type != TripServiceType.GENERAL_INFO && !service.cancelled) {
-            Button(onClick = onRegisterPayment, modifier = Modifier.fillMaxWidth()) { Text("Registrar pago en Economía") }
+            if (service.currencyCode == "EUR") {
+                Button(onClick = onRegisterPayment, modifier = Modifier.fillMaxWidth()) { Text("Registrar pago en euros") }
+            } else {
+                Text("Este servicio conserva un importe histórico en ${service.currencyCode}. No se registran pagos nuevos en otra moneda; corrige explícitamente el coste a EUR si no hay pagos históricos que deban preservarse.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (service.cancelled) ServiceDetail("Estado", "Cancelado; los pagos ya registrados se conservan")
         service.paymentDueDate?.let { ServiceDetail("Fecha límite de pago", LocalDate.ofEpochDay(it).format(DateTimeFormatter.ofPattern("d 'de' MMMM yyyy", java.util.Locale("es", "ES")))) }

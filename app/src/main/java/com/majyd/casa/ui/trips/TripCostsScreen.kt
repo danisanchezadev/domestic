@@ -22,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -93,6 +94,7 @@ internal fun TripCostsScreen(
     val services = (serviceState as? TripsObservation.Loaded)?.value
     val expenses = (expenseState as? TripsObservation.Loaded)?.value
     val movements = (movementState as? TripsObservation.Loaded)?.value
+    val activeMovements = movements.orEmpty().filterNot { it.deleted }
     val categories = (categoryState as? TripsObservation.Loaded)?.value
     val unlinkedMovements = (unlinkedState as? TripsObservation.Loaded)?.value
     val summaries = remember(services, expenses, movements) { TripCostCalculations.summarize(services.orEmpty(), expenses.orEmpty(), movements.orEmpty()) }
@@ -140,14 +142,15 @@ internal fun TripCostsScreen(
                     is TripServiceCostRow.Service -> TripContractedServiceCard(row.item, movements, onOpenService,
                         onPay = { movementEditor = TravelMovementDraft(tripId = trip.id, serviceId = row.item.id, originalCurrency = row.item.currencyCode, concept = row.item.title) },
                         onReconcile = { service ->
-                            val amount = ((service.paidAmountMinor ?: 0L) - service.legacyPaidReconciledMinor).coerceAtLeast(0L)
-                            movementEditor = TravelMovementDraft(tripId = trip.id, serviceId = service.id, originalAmount = formatInputAmount(amount, service.currencyCode), originalCurrency = service.currencyCode, concept = service.title, reconcileLegacyPaidMinor = amount, legacyPaidReconciledBefore = service.legacyPaidReconciledMinor)
+                            val reconciled = TripCostCalculations.regularizedHistoricalPayment(service, movements)
+                            val amount = ((service.paidAmountMinor ?: 0L) - reconciled).coerceAtLeast(0L)
+                            movementEditor = TravelMovementDraft(tripId = trip.id, serviceId = service.id, originalAmount = formatInputAmount(amount, "EUR"), originalCurrency = "EUR", concept = service.title, reconcileLegacyPaidMinor = amount, legacyPaidReconciledBefore = reconciled)
                         },
                         onLinkPayment = { pendingLink = TravelMovementDraft(tripId = trip.id, serviceId = row.item.id, originalCurrency = row.item.currencyCode, concept = row.item.title) },
                     )
                 }
             }
-            val linkedLegacyIds = movements.mapNotNull { it.legacyTripExpenseId }.toSet()
+            val linkedLegacyIds = activeMovements.mapNotNull { it.legacyTripExpenseId }.toSet()
             if (expenses.isNotEmpty()) {
                 val historical = expenses.filterNot { it.id in linkedLegacyIds }
                 if (historical.isNotEmpty()) {
@@ -159,9 +162,9 @@ internal fun TripCostsScreen(
                     }
                 }
             }
-            if (movements.isNotEmpty()) {
+            if (activeMovements.isNotEmpty()) {
                 item { Text("Movimientos del viaje", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-                items(movements, key = { "movement-${it.id}" }) { movement ->
+                items(activeMovements, key = { "movement-${it.id}" }) { movement ->
                     TravelMovementRow(movement, categories, onEdit = { movementEditor = TravelMovementDraft.from(movement) }, onDelete = { pendingDelete = movement })
                 }
             }
@@ -225,7 +228,7 @@ private fun TripCostsHeader(trip: TripItem, header: Int, viewModel: TripsViewMod
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
                 Text(trip.displayName(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Costes del viaje", style = MaterialTheme.typography.labelLarge)
+                Text("Gastos del viaje", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -237,7 +240,7 @@ private fun TripCostSummaryCard(summary: TripCurrencyCostSummary) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Coste total registrado · ${summary.currencyCode}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(formatTripMoney(summary.costTotalKnownMinor, summary.currencyCode), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            if (summary.costTotalIncomplete) Text("Importe parcial: faltan costes de servicios.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (summary.costTotalIncomplete) Text("El total conocido es parcial; hay información histórica o económica pendiente.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Resumen", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             CostLine("Coste contratado conocido", formatTripMoney(summary.contractedKnownMinor, summary.currencyCode))
             CostLine("Total pagado", formatTripMoney(summary.totalPaidKnownMinor, summary.currencyCode) + if (summary.totalPaidIncomplete) " (parcial)" else "")
@@ -253,6 +256,16 @@ private fun TripCostSummaryCard(summary: TripCurrencyCostSummary) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (summary.unresolvedRefunds > 0) Text(
+                "Hay ${summary.unresolvedRefunds} devolución(es) con una inconsistencia respecto a su gasto original. Economía conserva los movimientos; revisa allí la asociación o corrige el importe.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (summary.pendingRefundOriginals > 0) Text(
+                "Hay ${summary.pendingRefundOriginals} devolución(es) cuyo gasto original aún no se ha recibido; no se incluyen como devolución efectiva.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
@@ -261,13 +274,13 @@ private fun TripCostSummaryCard(summary: TripCurrencyCostSummary) {
 private fun TripContractedServiceCard(service: TripServiceItem, movements: List<EconomyMovement>, onOpenService: (String) -> Unit, onPay: () -> Unit, onReconcile: (TripServiceItem) -> Unit, onLinkPayment: () -> Unit) {
     val allServiceMovements = movements.filter { it.tripServiceId == service.id }
     val serviceMovements = allServiceMovements.filter { (it.tripOriginalCurrencyCode ?: "EUR") == service.currencyCode }
-    val linkedPaid = serviceMovements.filter { it.refundOfMovementId == null }.sumOf { it.tripOriginalAmountMinor ?: 0L } -
-        serviceMovements.filter { it.refundOfMovementId != null }.sumOf { it.tripOriginalAmountMinor ?: 0L }
-    val legacyUnreconciled = ((service.paidAmountMinor ?: 0L) - service.legacyPaidReconciledMinor).coerceAtLeast(0L)
+    val linkedPaid = TripCostCalculations.netServicePayments(service, movements)
+    val legacyReconciled = TripCostCalculations.regularizedHistoricalPayment(service, movements)
+    val legacyUnreconciled = ((service.paidAmountMinor ?: 0L) - legacyReconciled).coerceAtLeast(0L)
     val pending = when {
         service.cancelled -> 0L
-        service.totalAmountMinor != null && service.paidAmountMinor != null ->
-            (service.totalAmountMinor - maxOf(linkedPaid, service.paidAmountMinor)).coerceAtLeast(0L)
+        service.totalAmountMinor != null && (service.paidAmountMinor != null || linkedPaid >= service.totalAmountMinor) ->
+            (service.totalAmountMinor - linkedPaid - legacyUnreconciled).coerceAtLeast(0L)
         else -> null
     }
     Card(onClick = { onOpenService(service.id) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
@@ -278,12 +291,17 @@ private fun TripContractedServiceCard(service: TripServiceItem, movements: List<
             if (allServiceMovements.size != serviceMovements.size) Text("Hay pagos vinculados en otra moneda; se muestran por separado en el resumen.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (legacyUnreconciled > 0) CostLine("Pago histórico declarado (sin movimiento)", formatTripMoney(legacyUnreconciled, service.currencyCode))
             CostLine(if (service.cancelled) "Pendiente tras cancelación" else "Pendiente", pending?.let { formatTripMoney(it, service.currencyCode) } ?: "Desconocido")
-            if (!service.cancelled) TextButton(onClick = onPay) { Text("Registrar pago") }
-            if (legacyUnreconciled > 0) {
+            if (!service.cancelled && service.currencyCode == "EUR") TextButton(onClick = onPay) { Text("Registrar pago (EUR)") }
+            else if (!service.cancelled) Text(
+                "Servicio histórico en ${service.currencyCode}: no se puede asociar un pago nuevo en euros sin corregir primero el coste del servicio.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (legacyUnreconciled > 0 && service.currencyCode == "EUR") {
                 TextButton(onClick = { onReconcile(service) }) { Text("Registrar pago histórico en Economía") }
                 TextButton(onClick = onLinkPayment) { Text("Vincular pago existente de Economía") }
             }
-            else Text("Servicio cancelado", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (service.cancelled) Text("Servicio cancelado; los pagos y devoluciones siguen en los gastos del viaje.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -357,9 +375,15 @@ internal fun TravelMovementEditor(
     onDismiss: () -> Unit,
 ) {
     var concept by remember(draft.movement?.id, draft.legacy?.id) { mutableStateOf(draft.concept) }
-    var originalAmount by remember(draft.movement?.id, draft.legacy?.id) { mutableStateOf(draft.originalAmount) }
-    var currency by remember(draft.movement?.id, draft.legacy?.id) { mutableStateOf(draft.originalCurrency) }
-    var eurAmount by remember(draft.movement?.id, draft.legacy?.id) { mutableStateOf(draft.eurAmount.ifBlank { if (draft.originalCurrency == "EUR") draft.originalAmount else "" }) }
+    var eurAmount by remember(draft.movement?.id, draft.legacy?.id) {
+        mutableStateOf(draft.eurAmount.ifBlank {
+            when {
+                draft.movement != null -> BigDecimal.valueOf(draft.movement.amountCents, 2).toPlainString()
+                draft.legacy?.currencyCode == "EUR" -> formatInputAmount(draft.legacy.amountMinor, "EUR")
+                else -> ""
+            }
+        })
+    }
     var categoryId by remember(draft.movement?.id, draft.legacy?.id) { mutableStateOf(draft.categoryId.ifBlank { categories.firstOrNull { it.type == EconomyMovementType.EXPENSE }?.id.orEmpty() }) }
     var date by remember(draft.movement?.id, draft.legacy?.id) { mutableStateOf(draft.dateEpochDay) }
     var categoryExpanded by remember { mutableStateOf(false) }
@@ -372,14 +396,10 @@ internal fun TravelMovementEditor(
         text = {
             Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(concept, { concept = it; invalid = false }, label = { Text("Concepto") }, singleLine = true)
-                OutlinedTextField(originalAmount, { originalAmount = it; invalid = false; if (currency == "EUR") eurAmount = it }, label = { Text("Importe en $currency") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                OutlinedTextField(currency, { value ->
-                    val normalized = value.uppercase(Locale.ROOT).take(3)
-                    if (normalized != currency) eurAmount = if (normalized == "EUR") originalAmount else ""
-                    currency = normalized
-                    invalid = false
-                }, label = { Text("Moneda (ISO 4217)") }, singleLine = true)
-                OutlinedTextField(eurAmount, { eurAmount = it; invalid = false }, label = { Text("Equivalente efectivo en EUR *") }, supportingText = { Text("Obligatorio antes de guardar. Economía registra este importe exacto.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                if (draft.legacy != null && draft.legacy.currencyCode != "EUR") {
+                    Text("Este registro histórico está expresado en ${draft.legacy.currencyCode}. No se convertirá automáticamente; introduce el importe corregido en euros.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedTextField(eurAmount, { eurAmount = it; invalid = false }, label = { Text("Importe (EUR)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
                 Box {
                     OutlinedButton(onClick = { categoryExpanded = true }) { Text(expenseCategories.firstOrNull { it.id == categoryId }?.name ?: "Seleccionar categoría") }
                     DropdownMenu(expanded = categoryExpanded, onDismissRequest = { categoryExpanded = false }) {
@@ -389,20 +409,19 @@ internal fun TravelMovementEditor(
                 OutlinedButton(onClick = { datePicker = true }) { Text("Fecha: ${LocalDate.ofEpochDay(date).format(DateTimeFormatter.ofPattern("d 'de' MMMM yyyy", Locale("es", "ES")))}") }
                 if (draft.reconcileLegacyPaidMinor != null) Text("Se creará un movimiento nuevo y reducirá el ahorro. Si ese pago ya figura en Economía, cancela y usa ‘Vincular pago existente’ para evitar duplicarlo.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (draft.legacy != null) Text("Se regularizará este registro histórico con un único movimiento. Si ya existe en Economía, usa ‘Vincular movimiento existente’.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (invalid) Text("Indica concepto, importe original, categoría y un equivalente EUR válido mayor que cero.", color = MaterialTheme.colorScheme.error)
+                if (invalid) Text("Indica concepto, importe en euros, categoría y fecha válidos.", color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val sourceMinor = parseTripMoney(originalAmount, currency)
                 val eurCents = parseTripMoney(eurAmount, "EUR")
-                if (concept.isBlank() || sourceMinor == null || sourceMinor <= 0L || eurCents == null || eurCents <= 0L || categoryId.isBlank() || !validCurrency(currency)) {
+                if (concept.isBlank() || eurCents == null || eurCents <= 0L || categoryId.isBlank()) {
                     invalid = true
                 } else {
                     viewModel.saveTravelMovement(
                         draft.movement?.id ?: draft.reconcileLegacyPaidMinor?.let { amount -> draft.serviceId?.let { serviceId -> "legacy-service-paid-$serviceId-${draft.legacyPaidReconciledBefore + amount}" } },
                         trip.id, draft.serviceId, eurCents, categoryId, date,
-                        concept, sourceMinor, currency, draft.legacyTripExpenseId, draft.reconcileLegacyPaidMinor,
+                        concept, eurCents, "EUR", draft.legacyTripExpenseId, draft.reconcileLegacyPaidMinor,
                     ) { onDismiss() }
                 }
             }) { Text("Guardar en Economía") }
@@ -421,12 +440,10 @@ private fun LinkExistingTravelMovementDialog(
     onDismiss: () -> Unit,
 ) {
     var selected by remember(draft) { mutableStateOf<EconomyMovement?>(null) }
-    var originalAmount by remember(draft) { mutableStateOf(draft.originalAmount) }
-    var currency by remember(draft) { mutableStateOf(draft.originalCurrency) }
     var date by remember(draft) { mutableStateOf(LocalDate.now()) }
     var menu by remember { mutableStateOf(false) }
-    var picker by remember { mutableStateOf(false) }
     var invalid by remember { mutableStateOf(false) }
+    var confirmReclassification by remember(draft) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (draft.serviceId != null) "Vincular pago histórico" else "Vincular gasto existente") },
@@ -442,57 +459,51 @@ private fun LinkExistingTravelMovementDialog(
                             text = { Text("${movement.concept.ifBlank { "Gasto" }} · ${formatTripMoney(movement.amountCents, "EUR")}") },
                             onClick = {
                                 selected = movement
-                                movement.tripOriginalCurrencyCode?.let { currency = it }
-                                movement.tripOriginalAmountMinor?.let { originalAmount = formatInputAmount(it, currency) }
                                 date = LocalDate.ofEpochDay(movement.effectiveDateEpochDay ?: movement.dateEpochDay)
+                                confirmReclassification = movement.origin != EconomyMovementOrigin.ORDINARY
                                 menu = false
                             },
                         ) }
                     }
                 }
-                OutlinedTextField(originalAmount, { originalAmount = it; invalid = false }, label = { Text("Importe original en $currency") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                OutlinedTextField(currency, { value ->
-                    val normalized = value.uppercase(Locale.ROOT).take(3)
-                    if (normalized != currency) originalAmount = if (normalized == "EUR") selected?.let { formatInputAmount(it.amountCents, "EUR") }.orEmpty() else ""
-                    currency = normalized
-                    invalid = false
-                }, label = { Text("Moneda original ISO 4217") }, singleLine = true)
                 if (selected?.origin != EconomyMovementOrigin.EXTRAORDINARY) {
-                    Text("El movimiento pasará a gasto extraordinario y dejará de afectar al balance mensual ordinario.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { picker = true }) { Text("Fecha efectiva: ${date.format(DateTimeFormatter.ofPattern("d 'de' MMMM yyyy", Locale("es", "ES")))}") }
+                    Text("Al confirmar, dejará de contar en el balance mensual ordinario y pasará a gasto extraordinario, afectando al ahorro acumulado.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(confirmReclassification, { confirmReclassification = it })
+                        Text("Confirmo el cambio de clasificación")
+                    }
+                    Text("Fecha efectiva conservada: ${date.format(DateTimeFormatter.ofPattern("d 'de' MMMM yyyy", Locale("es", "ES")))}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (draft.serviceId != null) Text("Se vincula un movimiento EUR existente; no se crea otro gasto. El importe original indicado regulariza el pago declarado.")
-                if (invalid) Text("Selecciona un movimiento e indica un importe y moneda válidos.", color = MaterialTheme.colorScheme.error)
+                if (draft.serviceId != null) Text("Se vinculará el importe ya registrado, sin crear otro gasto. Solo se puede asociar el pago declarado en euros.")
+                if (invalid) Text("Selecciona un movimiento válido y confirma la reclasificación si es ordinario.", color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val source = parseTripMoney(originalAmount, currency)
                 val movement = selected
-                if (movement == null || source == null || source <= 0L || !validCurrency(currency)) invalid = true
+                if (movement == null || (movement.origin == EconomyMovementOrigin.ORDINARY && !confirmReclassification)) invalid = true
                 else viewModel.linkExistingTravelMovement(
                     movementId = movement.id,
                     tripId = tripId,
                     serviceId = draft.serviceId,
                     effectiveDateEpochDay = if (movement.origin == EconomyMovementOrigin.EXTRAORDINARY) null else date.toEpochDay(),
-                    originalAmountMinor = source,
-                    originalCurrencyCode = currency,
+                    originalAmountMinor = movement.amountCents,
+                    originalCurrencyCode = "EUR",
                     legacyTripExpenseId = draft.legacy?.id,
-                    reconcileLegacyPaidMinor = source.takeIf { draft.serviceId != null },
+                    reconcileLegacyPaidMinor = movement.amountCents.takeIf { draft.serviceId != null },
+                    confirmOrdinaryReclassification = confirmReclassification,
                     onSaved = onDismiss,
                 )
             }, enabled = selected != null) { Text("Vincular") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
-    if (picker) DomesticDatePickerDialog(initialDateEpochDay = date.toEpochDay(), onDateSelected = { date = LocalDate.ofEpochDay(it) }, onDismiss = { picker = false })
 }
 
 @Composable
 private fun ExpenseEditorDialog(trip: TripItem, item: TripAdditionalExpenseItem, viewModel: TripsViewModel, onDismiss: () -> Unit) {
     var concept by remember(item?.id) { mutableStateOf(item?.concept.orEmpty()) }
     var amount by remember(item?.id) { mutableStateOf(item?.let { formatInputAmount(it.amountMinor, it.currencyCode) }.orEmpty()) }
-    var currency by remember(item?.id) { mutableStateOf(item?.currencyCode ?: "EUR") }
     var date by remember(item?.id) { mutableStateOf(item?.dateEpochDay ?: LocalDate.now().toEpochDay()) }
     var notes by remember(item?.id) { mutableStateOf(item?.notes.orEmpty()) }
     var datePicker by remember { mutableStateOf(false) }
@@ -502,16 +513,16 @@ private fun ExpenseEditorDialog(trip: TripItem, item: TripAdditionalExpenseItem,
         title = { Text("Editar gasto adicional") },
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(concept, { concept = it; invalid = false }, label = { Text("Concepto") }, singleLine = true)
-            OutlinedTextField(amount, { amount = it; invalid = false }, label = { Text("Importe") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-            OutlinedTextField(currency, { currency = it.uppercase(Locale.ROOT).take(3) }, label = { Text("Moneda (ISO 4217)") }, singleLine = true)
+            OutlinedTextField(amount, { amount = it; invalid = false }, label = { Text("Importe histórico (${item.currencyCode})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+            if (item.currencyCode != "EUR") Text("Se conserva la moneda histórica sin conversión. Para incorporarlo a Economía, usa la regularización e indica el importe equivalente en euros.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { datePicker = true }) { Text("Fecha: ${LocalDate.ofEpochDay(date).format(DateTimeFormatter.ofPattern("d 'de' MMMM yyyy", Locale("es", "ES")))}") }
             OutlinedTextField(notes, { notes = it }, label = { Text("Notas (opcional)") }, minLines = 2)
             if (invalid) Text("Revisa el concepto, importe y moneda.", color = MaterialTheme.colorScheme.error)
         } },
         confirmButton = { TextButton(onClick = {
-            val minor = parseTripMoney(amount, currency)
-            if (concept.isBlank() || minor == null || !validCurrency(currency)) invalid = true
-            else viewModel.saveAdditionalExpense(item, trip.id, concept, minor, currency, date, notes) { onDismiss() }
+            val minor = parseTripMoney(amount, item.currencyCode)
+            if (concept.isBlank() || minor == null) invalid = true
+            else viewModel.saveAdditionalExpense(item, trip.id, concept, minor, item.currencyCode, date, notes) { onDismiss() }
         }) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
@@ -525,8 +536,6 @@ private fun CostLine(label: String, value: String) {
         Text(value, fontWeight = FontWeight.SemiBold)
     }
 }
-
-private fun validCurrency(code: String): Boolean = runCatching { Currency.getInstance(code) }.isSuccess
 
 private fun parseTripMoney(input: String, currencyCode: String): Long? = runCatching {
     val scale = Currency.getInstance(currencyCode).defaultFractionDigits.coerceAtLeast(0)

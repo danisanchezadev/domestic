@@ -269,10 +269,12 @@ class RoomTripRepository @Inject constructor(
         val current = existing?.id?.let { dao.getService(it) }
         if (existing != null && (current == null || current.deleted || current.tripId != draft.tripId || current.version != existing.version)) return@withTransaction TripServiceSaveResult.STALE
         if (current != null && current.tripId != draft.tripId) return@withTransaction TripServiceSaveResult.INVALID
+        if (current == null && currency != "EUR") return@withTransaction TripServiceSaveResult.INVALID
+        if (current != null && current.currencyCode != "EUR" && currency != current.currencyCode && currency != "EUR") return@withTransaction TripServiceSaveResult.INVALID
+        if (current != null && current.currencyCode == "EUR" && currency != "EUR") return@withTransaction TripServiceSaveResult.INVALID
         if (current != null && current.currencyCode != currency) {
             val hasActivePayments = database.economyDao().countActiveMovementsForTripService(device.householdId, draft.tripId, current.id) > 0
-            val hasUnreconciledHistoricalPayment = (current.paidAmountMinor ?: 0L) > current.legacyPaidReconciledMinor
-            if (hasActivePayments || hasUnreconciledHistoricalPayment) return@withTransaction TripServiceSaveResult.INVALID
+            if (hasActivePayments || (current.paidAmountMinor ?: 0L) > 0L) return@withTransaction TripServiceSaveResult.INVALID
         }
         val participants = decode(trip.participantIdsJson)
         if (draft.participantIds.any { it !in participants }) return@withTransaction TripServiceSaveResult.INVALID

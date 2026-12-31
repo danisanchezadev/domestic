@@ -19,6 +19,7 @@ import com.majyd.casa.sync.RoomSyncOperationRepository
 import com.majyd.casa.sync.SyncChangeNotifier
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -104,6 +105,14 @@ class RoomEconomyRefundCorrectionTest {
         )
         assertNotNull("La corrección final debe completar la resolución", finalCorrection)
         assertEquals(100_000L, database.economyDao().sumActiveRefunds(HOUSEHOLD_ID, original.id))
+        assertNull(repository.saveMovement(
+            ORIGINAL_ID, EconomyMovementType.EXPENSE, 99_000L, CATEGORY_ID,
+            purchaseDate.toEpochDay(), EconomyMovementOrigin.EXTRAORDINARY, null, "Viaje",
+        ))
+        assertNull(repository.saveMovement(
+            ORIGINAL_ID, EconomyMovementType.EXPENSE, 100_000L, CATEGORY_ID,
+            purchaseDate.plusDays(4).toEpochDay(), EconomyMovementOrigin.EXTRAORDINARY, null, "Viaje",
+        ))
     }
 
     @Test
@@ -117,27 +126,46 @@ class RoomEconomyRefundCorrectionTest {
         )
 
         val invalid = repository.saveTravelMovement(
-            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 0L, categoryId = CATEGORY_ID,
-            dateEpochDay = today, concept = "Comida", originalAmountMinor = 4_000L, originalCurrencyCode = "GBP",
+            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 4_720L, categoryId = CATEGORY_ID,
+            dateEpochDay = today, concept = "Comida", originalAmountMinor = 4_720L, originalCurrencyCode = "GBP",
             legacyTripExpenseId = LEGACY_EXPENSE_ID,
         )
-        assertNull("Sin equivalente EUR no se guarda un gasto", invalid)
+        assertNull("Un gasto nuevo no admite moneda extranjera", invalid)
 
         val first = requireNotNull(repository.saveTravelMovement(
             id = null, tripId = TRIP_ID, serviceId = null, amountCents = 4_720L, categoryId = CATEGORY_ID,
-            dateEpochDay = today, concept = "Comida", originalAmountMinor = 4_000L, originalCurrencyCode = "GBP",
+            dateEpochDay = today, concept = "Comida", originalAmountMinor = 4_720L, originalCurrencyCode = "EUR",
             legacyTripExpenseId = LEGACY_EXPENSE_ID,
         ))
         val repeated = requireNotNull(repository.saveTravelMovement(
-            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 5_000L, categoryId = CATEGORY_ID,
-            dateEpochDay = today, concept = "Comida", originalAmountMinor = 4_000L, originalCurrencyCode = "GBP",
+            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 4_720L, categoryId = CATEGORY_ID,
+            dateEpochDay = today, concept = "Comida", originalAmountMinor = 4_720L, originalCurrencyCode = "EUR",
             legacyTripExpenseId = LEGACY_EXPENSE_ID,
         ))
         assertEquals(first.id, repeated.id)
         assertEquals(4_720L, repeated.amountCents)
-        assertEquals(4_000L, repeated.tripOriginalAmountMinor)
-        assertEquals("GBP", repeated.tripOriginalCurrencyCode)
+        assertEquals(4_720L, repeated.tripOriginalAmountMinor)
+        assertEquals("EUR", repeated.tripOriginalCurrencyCode)
         assertEquals(1, database.economyDao().getAllMovements().count { it.legacyTripExpenseId == LEGACY_EXPENSE_ID })
+        assertNull(repository.saveTravelMovement(
+            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 5_000L, categoryId = CATEGORY_ID,
+            dateEpochDay = today, concept = "Importe incoherente", originalAmountMinor = 4_720L, originalCurrencyCode = "EUR",
+        ))
+
+        assertNull(repository.saveMovement(
+            id = null, type = EconomyMovementType.EXPENSE, amountCents = 1_000L, categoryId = CATEGORY_ID,
+            dateEpochDay = today + 1, origin = EconomyMovementOrigin.EXTRAORDINARY, refundOfMovementId = first.id,
+            concept = "Devolución", travelOriginalAmountMinor = 1_000L, travelOriginalCurrencyCode = "GBP",
+        ))
+        val refund = requireNotNull(repository.saveMovement(
+            id = null, type = EconomyMovementType.EXPENSE, amountCents = 1_000L, categoryId = CATEGORY_ID,
+            dateEpochDay = today + 1, origin = EconomyMovementOrigin.EXTRAORDINARY, refundOfMovementId = first.id,
+            concept = "Devolución", travelOriginalAmountMinor = 1_000L, travelOriginalCurrencyCode = "EUR",
+        ))
+        database.economyDao().upsertMovement(requireNotNull(database.economyDao().getMovement(first.id)).copy(deleted = true))
+        val travelGraph = database.economyDao().observeTravelMovements(TRIP_ID).first()
+        assertEquals(true, travelGraph.any { it.id == first.id && it.deleted })
+        assertEquals(true, travelGraph.any { it.id == refund.id && !it.deleted })
 
         database.tripDao().upsertService(
             TripServiceEntity(
@@ -148,6 +176,20 @@ class RoomEconomyRefundCorrectionTest {
                 deleted = false, createdAt = 1, updatedAt = 1, version = 1, updatedByDevice = identity.deviceId,
             ),
         )
+        database.tripDao().upsertService(
+            TripServiceEntity(
+                id = "legacy-gbp-service", tripId = TRIP_ID, serviceType = "HOTEL", title = "Hotel GBP", provider = "",
+                confirmationCode = "", startDate = null, endDate = null, startMinutes = null, endMinutes = null,
+                location = "", contactPhone = "", contactEmail = "", notes = "", participantsJson = "[]",
+                currencyCode = "GBP", totalAmountMinor = 20_000L, paidAmountMinor = 0L, paymentDueDate = null,
+                cancellationInfo = "", linksJson = "[]", relatedActivityIdsJson = "[]", relatedPreparationIdsJson = "[]",
+                deleted = false, createdAt = 1, updatedAt = 1, version = 1, updatedByDevice = identity.deviceId,
+            ),
+        )
+        assertNull(repository.saveTravelMovement(
+            id = null, tripId = TRIP_ID, serviceId = "legacy-gbp-service", amountCents = 2_000L, categoryId = CATEGORY_ID,
+            dateEpochDay = today, concept = "Pago mal asociado", originalAmountMinor = 2_000L, originalCurrencyCode = "EUR",
+        ))
         val servicePaymentId = "legacy-service-paid-$SERVICE_ID-2000"
         val servicePayment = requireNotNull(repository.saveTravelMovement(
             id = servicePaymentId, tripId = TRIP_ID, serviceId = SERVICE_ID, amountCents = 2_000L, categoryId = CATEGORY_ID,
@@ -159,10 +201,38 @@ class RoomEconomyRefundCorrectionTest {
             dateEpochDay = today, concept = "Anticipo hotel", originalAmountMinor = 2_000L, originalCurrencyCode = "EUR",
             reconcileLegacyPaidMinor = 2_000L,
         )
-        assertEquals(2_000L, database.tripDao().getService(SERVICE_ID)?.legacyPaidReconciledMinor)
+        assertEquals(0L, database.tripDao().getService(SERVICE_ID)?.legacyPaidReconciledMinor)
+        assertEquals(2_000L, database.economyDao().sumActiveLegacyServicePayments(HOUSEHOLD_ID, TRIP_ID, SERVICE_ID))
         assertEquals(2_000L, database.economyDao().getMovement(servicePayment.id)?.legacyServicePaidMinor)
         assertNotNull(repository.deleteMovement(servicePayment.id))
+        assertEquals(0L, database.economyDao().sumActiveLegacyServicePayments(HOUSEHOLD_ID, TRIP_ID, SERVICE_ID))
         assertEquals(0L, database.tripDao().getService(SERVICE_ID)?.legacyPaidReconciledMinor)
+    }
+
+    @Test
+    fun linkingOrdinaryMovementRequiresConfirmationAndPreservesIdentityAndDate() = runBlocking {
+        val day = LocalDate.of(2027, 11, 12).toEpochDay()
+        database.tripDao().upsertTrip(
+            TripEntity(TRIP_ID, HOUSEHOLD_ID, "Viaje de prueba", "Dublín", day, day + 3, "[]", null, "", false, 1, 1, 1, identity.deviceId),
+        )
+        val ordinary = requireNotNull(repository.saveMovement(
+            id = null,
+            type = EconomyMovementType.EXPENSE,
+            amountCents = 4_500L,
+            categoryId = CATEGORY_ID,
+            dateEpochDay = day,
+            origin = EconomyMovementOrigin.ORDINARY,
+            concept = "Comida",
+        ))
+        assertNull(repository.linkExistingTravelMovement(
+            ordinary.id, TRIP_ID, null, day, 4_500L, "EUR",
+        ))
+        val linked = requireNotNull(repository.linkExistingTravelMovement(
+            ordinary.id, TRIP_ID, null, day, 4_500L, "EUR", confirmOrdinaryReclassification = true,
+        ))
+        assertEquals(ordinary.id, linked.id)
+        assertEquals(day, linked.effectiveDateEpochDay)
+        assertEquals(EconomyMovementOrigin.EXTRAORDINARY, linked.origin)
     }
 
     private fun refundEntity(id: String, originalId: String, amount: Long, accountingDay: Long, effectiveDay: Long) =

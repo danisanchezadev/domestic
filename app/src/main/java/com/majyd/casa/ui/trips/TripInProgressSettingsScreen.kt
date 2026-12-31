@@ -113,7 +113,6 @@ private fun NavigationSettingsGroup(settings: TripInProgressPresentationSettings
             if (settings.showQuickAccessPanel) {
                 QuickAccessOption("Reservas", "reservations", settings, onUpdate)
                 QuickAccessOption("Alojamiento", "accommodation", settings, onUpdate)
-                QuickAccessOption("Costes", "costs", settings, onUpdate)
                 QuickAccessOption("Preparación", "preparation", settings, onUpdate)
                 QuickAccessOption("Equipaje", "luggage", settings, onUpdate)
             }

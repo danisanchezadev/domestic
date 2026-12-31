@@ -104,9 +104,9 @@ class TripsViewModel @Inject constructor(
     fun linkExistingTravelMovement(
         movementId: String, tripId: String, serviceId: String?, effectiveDateEpochDay: Long?,
         originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String? = null,
-        reconcileLegacyPaidMinor: Long? = null, onSaved: () -> Unit = {},
+        reconcileLegacyPaidMinor: Long? = null, confirmOrdinaryReclassification: Boolean = false, onSaved: () -> Unit = {},
     ) = costOperation {
-        if (economyRepository.linkExistingTravelMovement(movementId, tripId, serviceId, effectiveDateEpochDay, originalAmountMinor, originalCurrencyCode, legacyTripExpenseId, reconcileLegacyPaidMinor) == null) {
+        if (economyRepository.linkExistingTravelMovement(movementId, tripId, serviceId, effectiveDateEpochDay, originalAmountMinor, originalCurrencyCode, legacyTripExpenseId, reconcileLegacyPaidMinor, confirmOrdinaryReclassification) == null) {
             fail("No se pudo vincular el movimiento. Comprueba su hogar, fecha, servicio y que no esté asociado a otro viaje.")
         }
         onSaved()

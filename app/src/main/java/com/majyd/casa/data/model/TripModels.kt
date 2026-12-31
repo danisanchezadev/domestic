@@ -193,43 +193,116 @@ data class TripCurrencyCostSummary(
     val costTotalKnownMinor: Long,
     val unlinkedHistoricalExpenses: Int = 0,
     val unreconciledHistoricalServicePayments: Int = 0,
+    val unresolvedRefunds: Int = 0,
+    val pendingRefundOriginals: Int = 0,
 ) {
-    val costTotalIncomplete: Boolean get() = unknownContractedServices > 0 || unlinkedHistoricalExpenses > 0 || unreconciledHistoricalServicePayments > 0
+    val costTotalIncomplete: Boolean get() = unknownContractedServices > 0 || unlinkedHistoricalExpenses > 0 || unreconciledHistoricalServicePayments > 0 || unresolvedRefunds > 0 || pendingRefundOriginals > 0
     val totalPaidKnownMinor: Long get() = servicesPaidKnownMinor + additionalExpensesMinor
-    val totalPaidIncomplete: Boolean get() = unknownPaidServices > 0 || unreconciledHistoricalServicePayments > 0
+    val totalPaidIncomplete: Boolean get() = unknownPaidServices > 0 || unreconciledHistoricalServicePayments > 0 || unresolvedRefunds > 0 || pendingRefundOriginals > 0
 }
 
 object TripCostCalculations {
+    private fun sourceCurrencyContributions(movements: Iterable<EconomyMovement>): Map<String, Long> {
+        val all = movements.toList()
+        val active = all.filter { !it.deleted && it.origin == EconomyMovementOrigin.EXTRAORDINARY }
+        val byId = all.associateBy { it.id }
+        val result = linkedMapOf<String, Long>()
+        active.filter { it.refundOfMovementId == null && it.type == EconomyMovementType.EXPENSE }.forEach { original ->
+            result[original.id] = (original.tripOriginalAmountMinor ?: original.amountCents).coerceAtLeast(0L)
+        }
+        active.filter { it.refundOfMovementId != null }.groupBy { it.refundOfMovementId }.forEach refundGroup@{ (originalId, refunds) ->
+            val original = byId[originalId] ?: return@refundGroup
+            if (original.deleted || original.type != EconomyMovementType.EXPENSE || original.refundOfMovementId != null) return@refundGroup
+            val sourceCurrency = original.tripOriginalCurrencyCode ?: "EUR"
+            val originalDay = original.effectiveDateEpochDayOrAccountingDate()
+            var remaining = (original.tripOriginalAmountMinor ?: original.amountCents).coerceAtLeast(0L)
+            refunds.sortedWith(compareBy<EconomyMovement> { it.effectiveDateEpochDayOrAccountingDate() }.thenBy { it.id }).forEach refund@{ refund ->
+                val refundCurrency = refund.tripOriginalCurrencyCode ?: sourceCurrency
+                if (refundCurrency != sourceCurrency || refund.effectiveDateEpochDayOrAccountingDate() < originalDay) return@refund
+                val amount = (refund.tripOriginalAmountMinor ?: refund.amountCents).coerceAtLeast(0L)
+                val applied = minOf(amount, remaining)
+                remaining -= applied
+                result[refund.id] = -applied
+            }
+        }
+        return result
+    }
+
+    fun netServicePayments(service: TripServiceItem, travelMovements: Iterable<EconomyMovement>): Long {
+        val all = travelMovements.toList()
+        val byId = all.associateBy { it.id }
+        val sourceContributions = sourceCurrencyContributions(all)
+        val applicable = all.filter { movement ->
+            !movement.deleted && movement.origin == EconomyMovementOrigin.EXTRAORDINARY &&
+                (movement.tripOriginalCurrencyCode
+                    ?: movement.refundOfMovementId?.let { byId[it]?.tripOriginalCurrencyCode }
+                    ?: "EUR") == service.currencyCode
+        }
+        val originalServiceIds = applicable.filter { it.refundOfMovementId == null }.associate { it.id to it.tripServiceId }
+        return applicable.filter { (it.tripServiceId ?: it.refundOfMovementId?.let(originalServiceIds::get)) == service.id }
+            .sumOf { sourceContributions[it.id] ?: 0L }
+    }
+
+    fun regularizedHistoricalPayment(service: TripServiceItem, travelMovements: Iterable<EconomyMovement>): Long =
+        travelMovements.asSequence()
+            .filter { !it.deleted && it.refundOfMovementId == null && it.tripServiceId == service.id }
+            .sumOf { it.legacyServicePaidMinor.coerceAtLeast(0L) }
+
     fun summarize(
         services: Iterable<TripServiceItem>,
         additionalExpenses: Iterable<TripAdditionalExpenseItem>,
         travelMovements: Iterable<EconomyMovement> = emptyList(),
     ): Map<String, TripCurrencyCostSummary> {
         val allServices = services.filter { it.type != TripServiceType.GENERAL_INFO }.toList()
-        val movements = travelMovements.filter { !it.deleted && it.origin == EconomyMovementOrigin.EXTRAORDINARY }
+        val allTravelMovements = travelMovements.filter { it.origin == EconomyMovementOrigin.EXTRAORDINARY }
+        val movements = allTravelMovements.filterNot { it.deleted }
         val legacyExpenses = additionalExpenses.filter { expense -> movements.none { it.legacyTripExpenseId == expense.id } }
-        val currencies = allServices.map { it.currencyCode } + movements.map { it.tripOriginalCurrencyCode ?: "EUR" } + legacyExpenses.map { it.currencyCode }
+        val movementsById = allTravelMovements.associateBy { it.id }
+        val sourceContributions = sourceCurrencyContributions(allTravelMovements)
+        fun movementCurrency(movement: EconomyMovement): String = movement.tripOriginalCurrencyCode
+            ?: movement.refundOfMovementId?.let { movementsById[it]?.tripOriginalCurrencyCode }
+            ?: "EUR"
+        val currencies = allServices.map { it.currencyCode } + movements.map(::movementCurrency) + legacyExpenses.map { it.currencyCode }
         return currencies.toSet().associateWith { currency ->
-            val currencyServices = allServices.filter { !it.cancelled && it.currencyCode == currency }
+            val allCurrencyServices = allServices.filter { it.currencyCode == currency }
+            val currencyServices = allCurrencyServices.filterNot { it.cancelled }
             val activeContracts = currencyServices.sumOf { it.totalAmountMinor ?: 0L }
-            val linkedForCurrency = movements.filter { (it.tripOriginalCurrencyCode ?: "EUR") == currency }
+            val linkedForCurrency = movements.filter { movementCurrency(it) == currency }
+            val contributions = com.majyd.casa.data.model.EconomyCalculations.extraordinaryContributions(
+                linkedForCurrency,
+                java.time.YearMonth.of(1, 1),
+                java.time.LocalDate.of(9999, 12, 31),
+            )
+            val netAmount: (EconomyMovement) -> Long = { sourceContributions[it.id] ?: 0L }
             val servicePayments = linkedForCurrency.filter { movement ->
-                movement.tripServiceId?.let { serviceId -> allServices.firstOrNull { it.id == serviceId }?.currencyCode == currency } == true
+                val ownerId = movement.tripServiceId ?: movement.refundOfMovementId?.let { originalId ->
+                    linkedForCurrency.firstOrNull { it.id == originalId }?.tripServiceId
+                }
+                ownerId?.let { serviceId -> allServices.firstOrNull { it.id == serviceId }?.currencyCode == currency } == true
             }
-            val signedOriginalAmount: (EconomyMovement) -> Long = { movement ->
-                val value = movement.tripOriginalAmountMinor ?: movement.amountCents
-                if (movement.refundOfMovementId == null) value else -value
+            fun ownerServiceId(movement: EconomyMovement): String? = movement.tripServiceId ?: movement.refundOfMovementId?.let { originalId ->
+                linkedForCurrency.firstOrNull { it.id == originalId }?.tripServiceId
             }
-            val paidByService = servicePayments.groupBy { it.tripServiceId }.mapValues { (_, rows) -> rows.sumOf(signedOriginalAmount) }
-            val paid = servicePayments.sumOf(signedOriginalAmount)
+            val paidByService = servicePayments.groupBy(::ownerServiceId).mapKeys { it.key.orEmpty() }.mapValues { (_, rows) -> rows.sumOf(netAmount) }
+            val reconciledByService = servicePayments.asSequence()
+                .filter { it.refundOfMovementId == null }
+                .groupBy { it.tripServiceId }
+                .mapValues { (_, rows) -> rows.sumOf { it.legacyServicePaidMinor.coerceAtLeast(0L) } }
+            val paidMovements = servicePayments.filter { movement ->
+                allServices.firstOrNull { it.id == ownerServiceId(movement) }?.cancelled != true
+            }.sumOf(netAmount)
             val uncontractedMovementExpenses = linkedForCurrency.filter { movement ->
-                movement.tripServiceId == null || allServices.firstOrNull { it.id == movement.tripServiceId }?.let { service ->
+                val ownerId = ownerServiceId(movement)
+                ownerId == null || allServices.firstOrNull { it.id == ownerId }?.let { service ->
                     service.cancelled || service.currencyCode != currency
                 } != false
-            }.sumOf(signedOriginalAmount)
+            }.sumOf(netAmount)
             val knownPending = currencyServices.sumOf { service ->
                 service.totalAmountMinor?.let {
-                    val knownPaid = maxOf(paidByService[service.id] ?: 0L, service.paidAmountMinor ?: 0L)
+                    val declared = service.paidAmountMinor ?: 0L
+                    val regularized = (reconciledByService[service.id] ?: 0L).coerceAtMost(declared)
+                    val unregularizedHistorical = (declared - regularized).coerceAtLeast(0L)
+                    val knownPaid = (paidByService[service.id] ?: 0L) + unregularizedHistorical
                     (it - knownPaid).coerceAtLeast(0L)
                 } ?: 0L
             }
@@ -239,20 +312,32 @@ object TripCostCalculations {
             }
             val movementAdditional = uncontractedMovementExpenses
             val unlinkedHistorical = legacyExpenses.count { it.currencyCode == currency }
-            val unreconciledHistoricalServices = currencyServices.count { (it.paidAmountMinor ?: 0L) > it.legacyPaidReconciledMinor }
+            val unreconciledHistoricalServices = allCurrencyServices.count { service -> (service.paidAmountMinor ?: 0L) > (reconciledByService[service.id] ?: 0L) }
+            val unreconciledHistoricalPaid = allCurrencyServices.sumOf { service ->
+                ((service.paidAmountMinor ?: 0L) - (reconciledByService[service.id] ?: 0L)).coerceAtLeast(0L)
+            }
             val unknownContracted = currencyServices.count { it.totalAmountMinor == null }
+            val unknownPending = currencyServices.count { service ->
+                service.totalAmountMinor == null || (service.paidAmountMinor == null && (paidByService[service.id] ?: 0L) < (service.totalAmountMinor ?: Long.MAX_VALUE))
+            }
+            val diagnosticMovements = allTravelMovements.filter { movementCurrency(it) == currency }
+            val refundDiagnostics = EconomyCalculations.refundDiagnostics(diagnosticMovements, contributions)
+            val invalidRefunds = refundDiagnostics.filter { it.issue != EconomyRefundIssue.PENDING_ORIGINAL }
+            val pendingRefundOriginals = refundDiagnostics.count { it.issue == EconomyRefundIssue.PENDING_ORIGINAL }
             TripCurrencyCostSummary(
                 currencyCode = currency,
                 contractedKnownMinor = activeContracts,
                 unknownContractedServices = unknownContracted,
-                servicesPaidKnownMinor = paid,
-                unknownPaidServices = currencyServices.count { it.paidAmountMinor == null },
+                servicesPaidKnownMinor = paidMovements + unreconciledHistoricalPaid,
+                unknownPaidServices = allCurrencyServices.count { service -> service.paidAmountMinor == null && (paidByService[service.id] ?: 0L) == 0L },
                 pendingKnownMinor = knownPending,
-                unknownPendingServices = currencyServices.count { it.totalAmountMinor == null || it.paidAmountMinor == null },
+                unknownPendingServices = unknownPending,
                 additionalExpensesMinor = movementAdditional,
                 costTotalKnownMinor = contractedCost + movementAdditional,
                 unlinkedHistoricalExpenses = unlinkedHistorical,
                 unreconciledHistoricalServicePayments = unreconciledHistoricalServices,
+                unresolvedRefunds = invalidRefunds.sumOf { it.refundIds.size },
+                pendingRefundOriginals = pendingRefundOriginals,
             )
         }
     }
@@ -379,7 +464,7 @@ data class TripInProgressPresentationSettings(
     }
 
     companion object {
-        val DEFAULT_QUICK_ACCESS = setOf("reservations", "accommodation", "costs", "preparation", "luggage")
+        val DEFAULT_QUICK_ACCESS = setOf("reservations", "accommodation", "preparation", "luggage")
     }
 }
 

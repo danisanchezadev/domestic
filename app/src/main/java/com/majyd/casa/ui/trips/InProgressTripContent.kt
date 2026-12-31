@@ -130,7 +130,6 @@ private fun availableTripQuickAccess(
     val values = services.orEmpty()
     if ("reservations" in settings.quickAccess && values.isNotEmpty()) available.add("reservations")
     if ("accommodation" in settings.quickAccess && values.any { service -> isRelevantStay(service, today) }) available.add("accommodation")
-    if ("costs" in settings.quickAccess) available.add("costs")
     if ("preparation" in settings.quickAccess) available.add("preparation")
     if ("luggage" in settings.quickAccess) available.add("luggage")
     return available

@@ -27,7 +27,7 @@ class TripInProgressPresentationSettingsTest {
         val updated = defaults.withQuickAccess("luggage", false).withQuickAccess("future-feature", true)
         assertFalse("luggage" in updated.quickAccess)
         assertEquals(defaults.quickAccess - "luggage", updated.normalized().quickAccess)
-        assertEquals(setOf("costs"), updated.copy(quickAccess = setOf("costs", "unknown")).normalized().quickAccess)
+        assertEquals(emptySet<String>(), updated.copy(quickAccess = setOf("costs", "unknown")).normalized().quickAccess)
     }
 
     @Test fun quickAccessSelectionsSurviveHidingAndRestoringThePanel() {

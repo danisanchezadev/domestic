@@ -1,5 +1,7 @@
 # VIA16-E — Integración de Viajes con Economía
 
+> **Estado histórico, sustituido por VIA16-E-R1.** La especificación vigente exige euros para nuevas operaciones y retira la entrada de divisa/equivalencia descrita en este informe. Las comprobaciones y limitaciones aquí registradas corresponden a la intervención original; el resultado actual se documenta en `INFORME_VIA16_E_R1.md`.
+
 ## Alcance y estado
 
 Integración de los pagos y gastos efectivos de Viajes con movimientos extraordinarios de Economía. No incluye presupuestos, fondos por proyecto, conversiones automáticas ni VIA16-F.

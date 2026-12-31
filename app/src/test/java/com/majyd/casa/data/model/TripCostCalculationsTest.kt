@@ -43,7 +43,7 @@ class TripCostCalculationsTest {
         ).getValue("EUR")
 
         assertEquals(25_000L, result.contractedKnownMinor)
-        assertEquals(0L, result.servicesPaidKnownMinor)
+        assertEquals(10_000L, result.servicesPaidKnownMinor)
         assertEquals(25_000L, result.pendingKnownMinor)
         assertEquals(25_000L, result.costTotalKnownMinor)
         assertEquals(1, result.unknownContractedServices)
@@ -63,6 +63,7 @@ class TripCostCalculationsTest {
         assertEquals(setOf("EUR", "GBP"), result.keys)
         assertEquals(10_000L, result.getValue("EUR").costTotalKnownMinor)
         assertEquals(3_000L, result.getValue("GBP").costTotalKnownMinor)
+        assertEquals(3_000L, result.getValue("GBP").servicesPaidKnownMinor)
     }
 
     @Test
@@ -108,10 +109,114 @@ class TripCostCalculationsTest {
             additionalExpenses = emptyList(),
         ).getValue("EUR")
 
-        assertEquals(0L, result.servicesPaidKnownMinor)
+        assertEquals(20_000L, result.servicesPaidKnownMinor)
         assertEquals(70_000L, result.pendingKnownMinor)
         assertTrue(result.totalPaidIncomplete)
         assertEquals(1, result.unreconciledHistoricalServicePayments)
+    }
+
+    @Test
+    fun newPaymentAddsToUnreconciledHistoricalPaymentAndRegularizationDoesNotDuplicateIt() {
+        val service = service("hotel", TripServiceType.HOTEL, 90_000, 20_000)
+        val newPayment = servicePayment("new-payment", "hotel", 30_000)
+        val beforeRegularization = TripCostCalculations.summarize(listOf(service), emptyList(), listOf(newPayment)).getValue("EUR")
+        assertEquals(50_000L, beforeRegularization.servicesPaidKnownMinor)
+        assertEquals(40_000L, beforeRegularization.pendingKnownMinor)
+
+        val historicPayment = servicePayment("historical-payment", "hotel", 20_000).copy(legacyServicePaidMinor = 20_000)
+        val afterRegularization = TripCostCalculations.summarize(listOf(service), emptyList(), listOf(newPayment, historicPayment)).getValue("EUR")
+        assertEquals(50_000L, afterRegularization.servicesPaidKnownMinor)
+        assertEquals(40_000L, afterRegularization.pendingKnownMinor)
+        assertEquals(0, afterRegularization.unreconciledHistoricalServicePayments)
+    }
+
+    @Test
+    fun canceledServicePaymentsAndRefundsCountOnceAsNetTripCost() {
+        val canceled = service("hotel", TripServiceType.HOTEL, 90_000, 20_000).copy(cancelled = true)
+        val payment = servicePayment("hotel-payment", "hotel", 20_000).copy(
+            tripId = "trip",
+            legacyServicePaidMinor = 20_000,
+        )
+        val refund = EconomyMovement(
+            id = "refund", type = EconomyMovementType.EXPENSE, amountCents = 15_000,
+            categoryId = "cat", dateEpochDay = 20_002L, origin = EconomyMovementOrigin.EXTRAORDINARY,
+            refundOfMovementId = payment.id, effectiveDateEpochDay = 20_002L,
+            tripOriginalAmountMinor = 15_000, tripOriginalCurrencyCode = "EUR",
+        )
+        val result = TripCostCalculations.summarize(listOf(canceled), emptyList(), listOf(payment, refund)).getValue("EUR")
+        assertEquals(0L, result.pendingKnownMinor)
+        assertEquals(5_000L, result.additionalExpensesMinor)
+        assertEquals(5_000L, result.costTotalKnownMinor)
+        assertEquals(5_000L, result.totalPaidKnownMinor)
+    }
+
+    @Test
+    fun canceledServiceKeepsUnregularizedHistoricalPaymentVisibleAsIncomplete() {
+        val service = service("hotel", TripServiceType.HOTEL, 90_000, 20_000).copy(cancelled = true)
+        val result = TripCostCalculations.summarize(listOf(service), emptyList()).getValue("EUR")
+        assertEquals(0L, result.pendingKnownMinor)
+        assertEquals(20_000L, result.totalPaidKnownMinor)
+        assertEquals(1, result.unreconciledHistoricalServicePayments)
+        assertTrue(result.totalPaidIncomplete)
+        assertTrue(result.costTotalIncomplete)
+    }
+
+    @Test
+    fun linkedPaymentsCanResolveUnknownLegacyPaidValueWhenTheyCoverTheContract() {
+        val service = service("hotel", TripServiceType.HOTEL, 30_000, null)
+        val result = TripCostCalculations.summarize(listOf(service), emptyList(), listOf(servicePayment("full", "hotel", 30_000))).getValue("EUR")
+        assertEquals(0, result.unknownPendingServices)
+        assertEquals(0L, result.pendingKnownMinor)
+    }
+
+    @Test
+    fun refundArrivingBeforeItsOriginalIsPendingThenRecalculatedWhenOriginalArrives() {
+        val refund = EconomyMovement(
+            id = "refund", type = EconomyMovementType.EXPENSE, amountCents = 3_000,
+            categoryId = "cat", dateEpochDay = 20_001L, origin = EconomyMovementOrigin.EXTRAORDINARY,
+            refundOfMovementId = "original", effectiveDateEpochDay = 20_001L, tripId = "trip",
+        )
+        val pending = TripCostCalculations.summarize(emptyList(), emptyList(), listOf(refund)).getValue("EUR")
+        assertEquals(1, pending.pendingRefundOriginals)
+        assertEquals(0, pending.unresolvedRefunds)
+        assertTrue(pending.totalPaidIncomplete)
+
+        val original = expenseMovement("original", 10_000)
+        val resolved = TripCostCalculations.summarize(emptyList(), emptyList(), listOf(refund, original)).getValue("EUR")
+        assertEquals(0, resolved.pendingRefundOriginals)
+        assertEquals(0, resolved.unresolvedRefunds)
+        assertEquals(7_000L, resolved.costTotalKnownMinor)
+        assertFalse(resolved.totalPaidIncomplete)
+    }
+
+    @Test
+    fun excessiveRefundIsCappedAndReportedAsAnInconsistency() {
+        val original = expenseMovement("original", 10_000)
+        val refund = EconomyMovement(
+            id = "refund", type = EconomyMovementType.EXPENSE, amountCents = 12_000,
+            categoryId = "cat", dateEpochDay = 20_001L, origin = EconomyMovementOrigin.EXTRAORDINARY,
+            refundOfMovementId = "original", effectiveDateEpochDay = 20_001L, tripId = "trip",
+        )
+        val result = TripCostCalculations.summarize(emptyList(), emptyList(), listOf(original, refund)).getValue("EUR")
+        assertEquals(1, result.unresolvedRefunds)
+        assertEquals(0, result.pendingRefundOriginals)
+        assertEquals(0L, result.costTotalKnownMinor)
+        assertTrue(result.costTotalIncomplete)
+        assertTrue(result.totalPaidIncomplete)
+    }
+
+    @Test
+    fun refundWhoseOriginalWasDeletedIsAnInconsistencyNotAPendingArrival() {
+        val deletedOriginal = expenseMovement("original", 10_000).copy(deleted = true)
+        val refund = EconomyMovement(
+            id = "refund", type = EconomyMovementType.EXPENSE, amountCents = 2_000,
+            categoryId = "cat", dateEpochDay = 20_001L, origin = EconomyMovementOrigin.EXTRAORDINARY,
+            refundOfMovementId = "original", effectiveDateEpochDay = 20_001L, tripId = "trip",
+        )
+        val result = TripCostCalculations.summarize(emptyList(), emptyList(), listOf(deletedOriginal, refund)).getValue("EUR")
+        assertEquals(1, result.unresolvedRefunds)
+        assertEquals(0, result.pendingRefundOriginals)
+        assertEquals(0L, result.costTotalKnownMinor)
     }
 
     private fun service(id: String, type: TripServiceType, total: Long?, paid: Long?, currency: String = "EUR") =

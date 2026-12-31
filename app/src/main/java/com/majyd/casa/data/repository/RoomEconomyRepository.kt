@@ -104,13 +104,15 @@ class RoomEconomyRepository @Inject constructor(
         val device = deviceManager.ensureDevice()
         val current = id?.let { economyDao.getMovement(it) }
         if (id != null && current == null) return@withTransaction null
+        if (current?.deleted == true) return@withTransaction null
         if (current?.tripId != null && (type != EconomyMovementType.EXPENSE || origin != EconomyMovementOrigin.EXTRAORDINARY)) return@withTransaction null
         if (origin == EconomyMovementOrigin.EXTRAORDINARY && type != EconomyMovementType.EXPENSE) return@withTransaction null
         if (refundOfMovementId != null) {
             if (origin != EconomyMovementOrigin.EXTRAORDINARY || type != EconomyMovementType.EXPENSE || refundOfMovementId == id) return@withTransaction null
             val original = economyDao.getMovement(refundOfMovementId) ?: return@withTransaction null
             if (original.tripId != null && (travelOriginalAmountMinor == null || travelOriginalAmountMinor <= 0L ||
-                    travelOriginalCurrencyCode?.trim()?.uppercase()?.let(::isValidCurrency) != true)) return@withTransaction null
+                    travelOriginalCurrencyCode?.trim()?.uppercase() != (original.tripOriginalCurrencyCode ?: "EUR") ||
+                    ((original.tripOriginalCurrencyCode ?: "EUR") == "EUR" && travelOriginalAmountMinor != amountCents))) return@withTransaction null
             val otherRefunds = economyDao.sumActiveRefunds(device.householdId, refundOfMovementId) -
                 if (current?.refundOfMovementId == refundOfMovementId && !current.deleted) current.amountCents else 0L
             if (original.householdId != device.householdId ||
@@ -130,19 +132,16 @@ class RoomEconomyRepository @Inject constructor(
                 }
             }
         }
+        if (current?.tripId != null && (travelOriginalAmountMinor != amountCents || travelOriginalCurrencyCode?.trim()?.uppercase() != "EUR")) return@withTransaction null
         if (category.type != type.name || (category.deleted && (current == null || current.categoryId != categoryId))) return@withTransaction null
         val now = System.currentTimeMillis()
         val previousLegacyReconciled = current?.legacyServicePaidMinor ?: 0L
         val nextLegacyReconciled = if (previousLegacyReconciled > 0L) travelOriginalAmountMinor ?: previousLegacyReconciled else 0L
         if (nextLegacyReconciled != previousLegacyReconciled) {
             val service = current?.tripServiceId?.let { database.tripDao().getService(it) } ?: return@withTransaction null
-            val trip = database.tripDao().getTripForHousehold(service.tripId, device.householdId) ?: return@withTransaction null
-            if (travelOriginalCurrencyCode?.trim()?.uppercase() != service.currencyCode) return@withTransaction null
-            val aggregate = service.legacyPaidReconciledMinor + nextLegacyReconciled - previousLegacyReconciled
+            if (database.tripDao().getTripForHousehold(service.tripId, device.householdId) == null || travelOriginalCurrencyCode?.trim()?.uppercase() != "EUR") return@withTransaction null
+            val aggregate = economyDao.sumActiveLegacyServicePayments(device.householdId, service.tripId, service.id) + nextLegacyReconciled - previousLegacyReconciled
             if (aggregate < 0L || aggregate > (service.paidAmountMinor ?: 0L)) return@withTransaction null
-            val updatedService = service.copy(legacyPaidReconciledMinor = aggregate, updatedAt = now, version = service.version + 1L, updatedByDevice = device.deviceId)
-            database.tripDao().upsertService(updatedService)
-            enqueueTripServiceMovementMetadata(updatedService, trip.householdId, "UPDATE")
         }
         val entity = EconomyMovementEntity(
             id = current?.id ?: UUID.randomUUID().toString(),
@@ -184,10 +183,10 @@ class RoomEconomyRepository @Inject constructor(
         val device = deviceManager.ensureDevice()
         val trip = database.tripDao().getActiveTripForHousehold(tripId, device.householdId) ?: return@withTransaction null
         val service = serviceId?.let { database.tripDao().getService(it) }
-        if (serviceId != null && (service == null || service.deleted || (service.cancelled && id == null && reconcileLegacyPaidMinor == null) || service.tripId != tripId)) return@withTransaction null
+        if (serviceId != null && (service == null || service.deleted || (service.cancelled && id == null && reconcileLegacyPaidMinor == null) || service.tripId != tripId || service.currencyCode != "EUR")) return@withTransaction null
         val category = economyDao.getCategory(categoryId) ?: return@withTransaction null
         val currency = originalCurrencyCode.trim().uppercase()
-        if (category.type != EconomyMovementType.EXPENSE.name || category.deleted || amountCents <= 0L || originalAmountMinor <= 0L || !isValidCurrency(currency) ||
+        if (category.type != EconomyMovementType.EXPENSE.name || category.deleted || amountCents <= 0L || originalAmountMinor != amountCents || currency != "EUR" ||
             !com.majyd.casa.data.model.TripDateRules.isValidEpochDay(dateEpochDay) || concept.isBlank()) return@withTransaction null
         val existingLegacyMovement = if (legacyTripExpenseId != null) {
             val legacy = database.tripDao().getAdditionalExpense(legacyTripExpenseId) ?: return@withTransaction null
@@ -195,18 +194,40 @@ class RoomEconomyRepository @Inject constructor(
             economyDao.getMovementForLegacyTripExpense(device.householdId, legacyTripExpenseId)
         } else null
         if (existingLegacyMovement != null && !existingLegacyMovement.deleted && id != existingLegacyMovement.id) return@withTransaction movementModel(existingLegacyMovement)
-        val current = (id ?: existingLegacyMovement?.id)?.let { economyDao.getMovement(it) }
+        if (existingLegacyMovement?.deleted == true && id == null && reconcileLegacyPaidMinor == null) {
+            val releasedTombstone = existingLegacyMovement.copy(
+                legacyTripExpenseId = null,
+                updatedAt = System.currentTimeMillis(),
+                version = existingLegacyMovement.version + 1L,
+                updatedByDevice = device.deviceId,
+            )
+            economyDao.upsertMovement(releasedTombstone)
+            enqueueMovement(releasedTombstone, "UPDATE")
+        }
+        val current = (id ?: existingLegacyMovement?.takeUnless { it.deleted }?.id)?.let { economyDao.getMovement(it) }
         if (id != null && current == null && reconcileLegacyPaidMinor == null) return@withTransaction null
         if (current != null && (current.householdId != device.householdId || current.refundOfMovementId != null || current.tripId != tripId || current.tripServiceId != serviceId)) return@withTransaction null
+        if (current?.deleted == true && reconcileLegacyPaidMinor == null) return@withTransaction null
         val previousReconciled = current?.legacyServicePaidMinor?.takeUnless { current.deleted } ?: 0L
         if (reconcileLegacyPaidMinor != null) {
             if (service == null || currency != service.currencyCode || reconcileLegacyPaidMinor <= 0L || reconcileLegacyPaidMinor != originalAmountMinor) return@withTransaction null
-            val aggregate = service.legacyPaidReconciledMinor + reconcileLegacyPaidMinor - previousReconciled
+            val aggregate = economyDao.sumActiveLegacyServicePayments(device.householdId, service.tripId, service.id) + reconcileLegacyPaidMinor - previousReconciled
             if (aggregate < 0L || aggregate > (service.paidAmountMinor ?: 0L)) return@withTransaction null
+        }
+        if (current != null && current.refundOfMovementId == null) {
+            val refundCount = economyDao.countActiveRefunds(device.householdId, current.id)
+            if (refundCount > 0) {
+                val earliestRefund = economyDao.earliestActiveRefundDay(device.householdId, current.id) ?: Long.MAX_VALUE
+                val refunded = economyDao.sumActiveRefunds(device.householdId, current.id)
+                if (!EconomyCalculations.canEditExtraordinaryExpenseWithRefunds(
+                        EconomyMovementOrigin.EXTRAORDINARY, EconomyMovementType.EXPENSE,
+                        amountCents, dateEpochDay, refunded, earliestRefund,
+                    )) return@withTransaction null
+            }
         }
         val now = System.currentTimeMillis()
         val entity = EconomyMovementEntity(
-            id = current?.id ?: id ?: legacyTripExpenseId ?: UUID.randomUUID().toString(), householdId = device.householdId,
+            id = current?.id ?: id ?: legacyTripExpenseId?.takeUnless { existingLegacyMovement?.deleted == true } ?: UUID.randomUUID().toString(), householdId = device.householdId,
             type = EconomyMovementType.EXPENSE.name, amountCents = amountCents, categoryId = categoryId,
             dateEpochDay = java.time.YearMonth.from(java.time.LocalDate.ofEpochDay(dateEpochDay)).atDay(1).toEpochDay(),
             deleted = false, createdAt = current?.createdAt ?: now, updatedAt = now, version = (current?.version ?: 0L) + 1L,
@@ -217,14 +238,6 @@ class RoomEconomyRepository @Inject constructor(
             legacyTripExpenseId = legacyTripExpenseId,
             legacyServicePaidMinor = reconcileLegacyPaidMinor ?: current?.legacyServicePaidMinor ?: 0L,
         )
-        if (reconcileLegacyPaidMinor != null) {
-            val updatedService = checkNotNull(service).copy(
-                legacyPaidReconciledMinor = service.legacyPaidReconciledMinor + reconcileLegacyPaidMinor - previousReconciled,
-                updatedAt = now, version = service.version + 1L, updatedByDevice = device.deviceId,
-            )
-            database.tripDao().upsertService(updatedService)
-            enqueueTripServiceMovementMetadata(updatedService, trip.householdId, "UPDATE")
-        }
         economyDao.upsertMovement(entity)
         enqueueMovement(entity, if (current == null) "CREATE" else "UPDATE")
         movementModel(entity)
@@ -233,7 +246,7 @@ class RoomEconomyRepository @Inject constructor(
     override suspend fun linkExistingTravelMovement(
         movementId: String, tripId: String, serviceId: String?, effectiveDateEpochDay: Long?,
         originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String?,
-        reconcileLegacyPaidMinor: Long?,
+        reconcileLegacyPaidMinor: Long?, confirmOrdinaryReclassification: Boolean,
     ): EconomyMovement? = database.withTransaction {
         val device = deviceManager.ensureDevice()
         val trip = database.tripDao().getActiveTripForHousehold(tripId, device.householdId) ?: return@withTransaction null
@@ -243,7 +256,7 @@ class RoomEconomyRepository @Inject constructor(
         if (current.deleted || current.householdId != device.householdId || current.type != EconomyMovementType.EXPENSE.name || current.refundOfMovementId != null) return@withTransaction null
         if (current.tripId != null && (current.tripId != tripId || current.tripServiceId != serviceId || current.legacyTripExpenseId != legacyTripExpenseId)) return@withTransaction null
         val currency = originalCurrencyCode.trim().uppercase()
-        if (originalAmountMinor <= 0L || !isValidCurrency(currency)) return@withTransaction null
+        if (originalAmountMinor != current.amountCents || currency != "EUR" || service?.currencyCode?.let { it != "EUR" } == true) return@withTransaction null
         if (legacyTripExpenseId != null) {
             val legacy = database.tripDao().getAdditionalExpense(legacyTripExpenseId) ?: return@withTransaction null
             if (legacy.deleted || legacy.tripId != tripId) return@withTransaction null
@@ -259,19 +272,23 @@ class RoomEconomyRepository @Inject constructor(
             EconomyMovementOrigin.EXTRAORDINARY.name -> current.effectiveDateEpochDay ?: return@withTransaction null
             else -> effectiveDateEpochDay ?: return@withTransaction null
         }
-        if (current.origin != EconomyMovementOrigin.EXTRAORDINARY.name && java.time.YearMonth.from(java.time.LocalDate.ofEpochDay(effectiveDay)).atDay(1).toEpochDay() != current.dateEpochDay) return@withTransaction null
+        if (current.origin != EconomyMovementOrigin.EXTRAORDINARY.name && effectiveDay != current.dateEpochDay) return@withTransaction null
+        if (current.origin == EconomyMovementOrigin.ORDINARY.name && !confirmOrdinaryReclassification) return@withTransaction null
+        val refundCount = economyDao.countActiveRefunds(device.householdId, current.id)
+        if (refundCount > 0) {
+            val earliestRefund = economyDao.earliestActiveRefundDay(device.householdId, current.id) ?: Long.MAX_VALUE
+            val refunded = economyDao.sumActiveRefunds(device.householdId, current.id)
+            if (!EconomyCalculations.canEditExtraordinaryExpenseWithRefunds(
+                    EconomyMovementOrigin.EXTRAORDINARY, EconomyMovementType.EXPENSE,
+                    current.amountCents, effectiveDay, refunded, earliestRefund,
+                )) return@withTransaction null
+        }
         if (reconcileLegacyPaidMinor != null) {
             val serviceItem = service ?: return@withTransaction null
             val previousReconciled = if (current.tripServiceId == serviceId) current.legacyServicePaidMinor else 0L
-            val aggregate = serviceItem.legacyPaidReconciledMinor + reconcileLegacyPaidMinor - previousReconciled
+            val aggregate = economyDao.sumActiveLegacyServicePayments(device.householdId, tripId, serviceItem.id) + reconcileLegacyPaidMinor - previousReconciled
             if (currency != serviceItem.currencyCode || reconcileLegacyPaidMinor <= 0L ||
                 aggregate < 0L || aggregate > (serviceItem.paidAmountMinor ?: 0L)) return@withTransaction null
-            val updatedService = serviceItem.copy(
-                legacyPaidReconciledMinor = aggregate,
-                updatedAt = System.currentTimeMillis(), version = serviceItem.version + 1L, updatedByDevice = device.deviceId,
-            )
-            database.tripDao().upsertService(updatedService)
-            enqueueTripServiceMovementMetadata(updatedService, trip.householdId, "UPDATE")
         }
         val updated = current.copy(
             origin = EconomyMovementOrigin.EXTRAORDINARY.name,
@@ -295,18 +312,6 @@ class RoomEconomyRepository @Inject constructor(
         if (!current.deleted && !EconomyCalculations.canDeleteMovement(movementModel(current), economyDao.countActiveRefunds(device.householdId, current.id))) return@withTransaction null
         val now = System.currentTimeMillis()
         val updated = current.copy(deleted = true, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
-        if (!current.deleted && current.legacyServicePaidMinor > 0L && current.tripServiceId != null) {
-            database.tripDao().getService(current.tripServiceId)?.let { service ->
-                if (!service.deleted && service.tripId == current.tripId) {
-                    val updatedService = service.copy(
-                        legacyPaidReconciledMinor = (service.legacyPaidReconciledMinor - current.legacyServicePaidMinor).coerceAtLeast(0L),
-                        updatedAt = now, version = service.version + 1L, updatedByDevice = device.deviceId,
-                    )
-                    database.tripDao().upsertService(updatedService)
-                    enqueueTripServiceMovementMetadata(updatedService, device.householdId, "UPDATE")
-                }
-            }
-        }
         economyDao.upsertMovement(updated)
         enqueueMovement(updated, "DELETE")
         movementModel(updated)

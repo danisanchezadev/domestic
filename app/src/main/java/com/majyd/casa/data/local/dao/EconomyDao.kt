@@ -62,7 +62,19 @@ interface EconomyDao {
         ORDER BY dateEpochDay ASC, createdAt ASC""")
     fun observeExtraordinaryMovementGraph(): Flow<List<EconomyMovementEntity>>
 
-    @Query("SELECT * FROM economy_movements WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1) AND deleted = 0 AND origin = 'EXTRAORDINARY' AND tripId = :tripId ORDER BY COALESCE(effectiveDateEpochDay, dateEpochDay) DESC, createdAt DESC, id DESC")
+    @Query("""SELECT * FROM economy_movements
+        WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1)
+        AND ((deleted = 0 AND origin = 'EXTRAORDINARY' AND tripId = :tripId) OR refundOfMovementId IN (
+            SELECT id FROM economy_movements WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1)
+            AND tripId = :tripId AND refundOfMovementId IS NULL
+        ) OR (deleted = 1 AND id IN (
+            SELECT id FROM economy_movements WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1)
+            AND tripId = :tripId AND refundOfMovementId IS NULL AND id IN (
+                SELECT refundOfMovementId FROM economy_movements WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1)
+                AND deleted = 0 AND origin = 'EXTRAORDINARY' AND refundOfMovementId IS NOT NULL
+            )
+        )))
+        ORDER BY COALESCE(effectiveDateEpochDay, dateEpochDay) DESC, createdAt DESC, id DESC""")
     fun observeTravelMovements(tripId: String): Flow<List<EconomyMovementEntity>>
 
     @Query("SELECT * FROM economy_movements WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1) AND deleted = 0 AND type = 'EXPENSE' AND refundOfMovementId IS NULL AND tripId IS NULL ORDER BY dateEpochDay DESC, createdAt DESC")
@@ -70,6 +82,9 @@ interface EconomyDao {
 
     @Query("SELECT COUNT(*) FROM economy_movements WHERE householdId = :householdId AND tripServiceId = :serviceId AND tripId = :tripId AND deleted = 0")
     suspend fun countActiveMovementsForTripService(householdId: String, tripId: String, serviceId: String): Int
+
+    @Query("SELECT COALESCE(SUM(legacyServicePaidMinor), 0) FROM economy_movements WHERE householdId = :householdId AND tripId = :tripId AND tripServiceId = :serviceId AND deleted = 0 AND refundOfMovementId IS NULL")
+    suspend fun sumActiveLegacyServicePayments(householdId: String, tripId: String, serviceId: String): Long
 
     @Query("""SELECT * FROM economy_movements
         WHERE householdId = (SELECT householdId FROM device_identity LIMIT 1)

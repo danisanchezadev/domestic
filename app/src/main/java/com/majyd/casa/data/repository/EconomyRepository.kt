@@ -45,6 +45,7 @@ interface EconomyRepository {
         movementId: String, tripId: String, serviceId: String?, effectiveDateEpochDay: Long?,
         originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String? = null,
         reconcileLegacyPaidMinor: Long? = null,
+        confirmOrdinaryReclassification: Boolean = false,
     ): EconomyMovement?
     suspend fun deleteMovement(id: String): EconomyMovement?
     suspend fun saveCategory(id: String?, type: EconomyMovementType, name: String): EconomyCategory?

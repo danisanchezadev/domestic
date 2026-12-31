@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.TripEntity
 import com.majyd.casa.data.local.entities.TripAdditionalExpenseEntity
+import com.majyd.casa.data.local.entities.TripServiceEntity
 import com.majyd.casa.data.files.TripAttachmentStore
 import com.majyd.casa.data.model.DeviceIdentity
 import com.majyd.casa.data.model.TripCatalog
@@ -301,6 +302,24 @@ class RoomTripPreparationIntegrityTest {
         database.tripDao().upsertService(saved.copy(title = "Hotel actualizado", version = saved.version + 1))
         assertEquals(TripServiceSaveResult.STALE, repository.saveService(editable, editable.copy(title = "Edición antigua")))
         assertEquals("Hotel actualizado", database.tripDao().getService(saved.id)?.title)
+    }
+
+    @Test
+    fun legacyForeignServiceCannotBeReclassifiedWhenItHasDeclaredHistoricalPayments() = runBlocking {
+        database.tripDao().upsertService(
+            TripServiceEntity(
+                id = "legacy-paid-service", tripId = TRIP_ID, serviceType = "HOTEL", title = "Hotel histórico",
+                provider = "", confirmationCode = "", startDate = null, endDate = null, startMinutes = null,
+                endMinutes = null, location = "", contactPhone = "", contactEmail = "", notes = "", participantsJson = "[]",
+                currencyCode = "GBP", totalAmountMinor = 9_000L, paidAmountMinor = 2_000L, paymentDueDate = null,
+                cancellationInfo = "", linksJson = "[]", relatedActivityIdsJson = "[]", relatedPreparationIdsJson = "[]",
+                deleted = false, createdAt = 1L, updatedAt = 1L, version = 1L, updatedByDevice = "device-local",
+            ),
+        )
+        val service = repository.observeServices(TRIP_ID).first().single()
+        assertEquals(TripServiceSaveResult.INVALID, repository.saveService(service, service.copy(currencyCode = "EUR", totalAmountMinor = 12_000L)))
+        assertEquals("GBP", database.tripDao().getService(service.id)?.currencyCode)
+        assertEquals(2_000L, database.tripDao().getService(service.id)?.paidAmountMinor)
     }
 
     @Test

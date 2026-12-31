@@ -1293,7 +1293,7 @@ class TripsDashboardUiTest {
         override suspend fun ensureDefaults() = Unit
         override suspend fun saveMovement(id: String?, type: EconomyMovementType, amountCents: Long, categoryId: String, dateEpochDay: Long, origin: EconomyMovementOrigin, refundOfMovementId: String?, concept: String, travelOriginalAmountMinor: Long?, travelOriginalCurrencyCode: String?) = null
         override suspend fun saveTravelMovement(id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String, dateEpochDay: Long, concept: String, originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String?, reconcileLegacyPaidMinor: Long?) = null
-        override suspend fun linkExistingTravelMovement(movementId: String, tripId: String, serviceId: String?, effectiveDateEpochDay: Long?, originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String?, reconcileLegacyPaidMinor: Long?) = null
+        override suspend fun linkExistingTravelMovement(movementId: String, tripId: String, serviceId: String?, effectiveDateEpochDay: Long?, originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String?, reconcileLegacyPaidMinor: Long?, confirmOrdinaryReclassification: Boolean) = null
         override suspend fun deleteMovement(id: String) = null
         override suspend fun saveCategory(id: String?, type: EconomyMovementType, name: String) = null
         override suspend fun archiveCategory(id: String) = Unit

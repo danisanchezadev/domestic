@@ -798,7 +798,7 @@ internal fun EconomyRefundDialog(
     val isTravelRefund = original.tripId != null
     val sourceCurrency = original.tripOriginalCurrencyCode ?: "EUR"
     var sourceAmount by remember(editing) {
-        mutableStateOf(editing?.tripOriginalAmountMinor?.let { formatTripSourceAmount(it, sourceCurrency) } ?: "")
+        mutableStateOf(editing?.tripOriginalAmountMinor?.let { formatTripSourceAmount(it, sourceCurrency) } ?: if (sourceCurrency == "EUR") amount else "")
     }
     var showDatePicker by remember { mutableStateOf(false) }
     AlertDialog(
@@ -815,7 +815,8 @@ internal fun EconomyRefundDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                 )
-                if (isTravelRefund) {
+                if (isTravelRefund && sourceCurrency != "EUR") {
+                    Text("Este gasto es un registro histórico en $sourceCurrency. El importe que se devuelve en Economía se introduce en euros; el dato histórico se conserva por separado.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         sourceAmount,
                         { sourceAmount = it },
