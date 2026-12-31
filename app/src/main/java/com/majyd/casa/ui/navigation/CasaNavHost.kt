@@ -22,6 +22,7 @@ import com.majyd.casa.ui.dishes.DishesScreen
 import com.majyd.casa.ui.contacts.ContactsScreen
 import com.majyd.casa.ui.economy.EconomyScreen
 import com.majyd.casa.ui.trips.TripsScreen
+import com.majyd.casa.ui.plans.PlansScreen
 
 @Composable
 fun CasaNavHost(
@@ -80,6 +81,9 @@ fun CasaNavHost(
         composable(AppDestination.Trips.route) {
             TripsScreen(preferences = preferences, onBack = { navController.popBackStack() })
         }
+        composable(AppDestination.Plans.route) {
+            PlansScreen(preferences = preferences, onBack = { navController.popBackStack() })
+        }
         composable(AppDestination.Sync.route) {
             SyncScreen(
                 preferences = preferences,
@@ -108,6 +112,7 @@ fun CasaNavHost(
             AppDestination.Contacts,
             AppDestination.Economy,
             AppDestination.Trips,
+            AppDestination.Plans,
             AppDestination.Sync,
             AppDestination.Settings,
             AppDestination.Search,

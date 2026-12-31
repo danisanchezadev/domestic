@@ -58,6 +58,9 @@ import com.majyd.casa.data.local.entities.TripServiceDocumentEntity
 import com.majyd.casa.data.local.entities.TripAttachmentEntity
 import com.majyd.casa.data.local.entities.TripAdditionalExpenseEntity
 import com.majyd.casa.data.local.entities.TripInformationEntity
+import com.majyd.casa.data.local.entities.PlanEntity
+import com.majyd.casa.data.local.entities.PlanActivityEntity
+import com.majyd.casa.data.local.entities.PlanPreparationEntity
 import com.majyd.casa.data.local.dao.TripDao
 import com.majyd.casa.data.local.dao.TripRepairPendingDao
 
@@ -107,8 +110,11 @@ import com.majyd.casa.data.local.dao.TripRepairPendingDao
         TripAttachmentEntity::class,
         TripAdditionalExpenseEntity::class,
         TripInformationEntity::class,
+        PlanEntity::class,
+        PlanActivityEntity::class,
+        PlanPreparationEntity::class,
     ],
-    version = 61,
+    version = 62,
     exportSchema = true,
 )
 abstract class CasaDatabase : RoomDatabase() {
@@ -136,4 +142,5 @@ abstract class CasaDatabase : RoomDatabase() {
     abstract fun economyDao(): EconomyDao
     abstract fun tripDao(): TripDao
     abstract fun tripRepairPendingDao(): TripRepairPendingDao
+    abstract fun planDao(): com.majyd.casa.data.local.dao.PlanDao
 }

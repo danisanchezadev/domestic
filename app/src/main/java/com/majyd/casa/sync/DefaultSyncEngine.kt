@@ -17,6 +17,7 @@ class DefaultSyncEngine @Inject constructor(
     private val menuHistorySyncApplier: MenuHistorySyncApplier,
     private val economySyncApplier: EconomySyncApplier,
     private val tripSyncApplier: TripSyncApplier,
+    private val planSyncApplier: PlanSyncApplier,
 ) : SyncEngine {
     override suspend fun apply(operation: SyncOperation): Boolean {
         return when (operation.entityType) {
@@ -32,6 +33,7 @@ class DefaultSyncEngine @Inject constructor(
             "menu_history_item" -> menuHistorySyncApplier.apply(operation)
             "economy_category", "economy_movement", "economy_target", "economy_settings" -> economySyncApplier.apply(operation)
             "trip", "trip_preparation", "trip_luggage", "trip_activity", "trip_catalog_decision", "trip_service", "trip_additional_expense", "trip_information" -> tripSyncApplier.apply(operation)
+            "plan", "plan_activity", "plan_preparation" -> planSyncApplier.apply(operation)
             else -> false
         }
     }

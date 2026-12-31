@@ -143,6 +143,10 @@ object AppProvidesModule {
     fun provideTripDao(database: CasaDatabase) = database.tripDao()
 
     @Provides
+    @Singleton
+    fun providePlanDao(database: CasaDatabase) = database.planDao()
+
+    @Provides
     fun provideMenuTemplateDao(database: CasaDatabase) = database.menuTemplateDao()
 
     @Provides
@@ -264,6 +268,10 @@ abstract class AppBindModule {
     @Binds
     @Singleton
     abstract fun bindTripRepository(impl: com.majyd.casa.data.repository.RoomTripRepository): com.majyd.casa.data.repository.TripRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPlanRepository(impl: com.majyd.casa.data.repository.RoomPlanRepository): com.majyd.casa.data.repository.PlanRepository
 
     @Binds
     @Singleton

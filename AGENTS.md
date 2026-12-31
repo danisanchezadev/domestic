@@ -125,3 +125,11 @@ Antes de implementar, identificar sistemas y componentes aplicables, comportamie
 - VIA15 está cancelada definitivamente. Domestic no incorpora un diario de viajes, álbum de recuerdos ni funciones retrospectivas adicionales. No reintroducirlos con otro nombre sin autorización expresa.
 - Los viajes finalizados se conservan en Realizados con su ficha y apartados operativos existentes. No generar álbumes, cronologías, mapas de lugares visitados, estadísticas retrospectivas, aniversarios ni notificaciones de viajes anteriores.
 - Conservar carátulas, fotografías operativas de actividades, notas del itinerario, Información, preparación, equipaje, gastos y documentos cuando tengan una finalidad operativa o sean necesarios para integridad y compatibilidad.
+
+### Planes
+
+- Planes es un dominio independiente de Viajes y representa actividades familiares de un solo día. No almacenar un plan como un viaje ni reutilizar sus entidades para aparentar equivalencia.
+- Los estados Hoy, Próximos y Realizados derivan de la fecha local; no requieren estado persistido ni trabajos periódicos.
+- La ficha integra una lista opcional de preparación manual y un itinerario de actividades. No añadir equipaje, reservas estructuradas, costes, presupuestos, recordatorios, diarios ni funciones retrospectivas.
+- Agenda, cuando se active para un plan, debe presentar una proyección del plan original, nunca una copia editable que se convierta en segunda fuente de verdad.
+- Las carátulas deben reutilizar el almacenamiento seguro existente y mantener referencias independientes de las carátulas de Viajes. No declarar sincronización de archivos que no esté implementada y verificada.
