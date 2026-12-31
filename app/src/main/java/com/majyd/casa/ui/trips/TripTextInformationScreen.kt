@@ -1,6 +1,7 @@
 package com.majyd.casa.ui.trips
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,7 +41,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -50,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.majyd.casa.R
 import com.majyd.casa.data.model.ColorTheme
-import com.majyd.casa.data.model.TripDashboardRules
 import com.majyd.casa.data.model.TripInformationItem
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.ui.icons.DomesticIcon
@@ -75,14 +78,19 @@ internal fun TripTextInformationScreen(
     var observedEntries by remember(trip.id) { mutableStateOf(emptyList<TripInformationItem>()) }
     var isLoaded by remember(trip.id) { mutableStateOf(false) }
     var draggingId by remember(trip.id) { mutableStateOf<String?>(null) }
+    var pendingOrderIds by remember(trip.id) { mutableStateOf<List<String>?>(null) }
     var editing by remember(trip.id) { mutableStateOf<TripInformationItem?>(null) }
     var adding by remember(trip.id) { mutableStateOf(false) }
     var deleteCandidate by remember(trip.id) { mutableStateOf<TripInformationItem?>(null) }
-    LaunchedEffect(source, draggingId) {
-        if (draggingId == null) {
-            observedEntries = source
+    LaunchedEffect(source, draggingId, pendingOrderIds) {
+        observedEntries = source
+        isLoaded = true
+        val persistedOrder = pendingOrderIds
+        if (persistedOrder == null && draggingId == null) {
             entries = source
-            isLoaded = true
+        } else if (persistedOrder != null && source.map { it.id } == persistedOrder) {
+            entries = source
+            pendingOrderIds = null
         }
     }
 
@@ -128,18 +136,35 @@ internal fun TripTextInformationScreen(
     val scope = rememberCoroutineScope()
     val latestEntries by rememberUpdatedState(entries)
     val latestObserved by rememberUpdatedState(observedEntries)
+    val latestPendingOrder by rememberUpdatedState(pendingOrderIds)
     val density = LocalDensity.current
     val edge = with(density) { 52.dp.toPx() }
+    var listRootY by remember { mutableFloatStateOf(0f) }
+    val handleRootY = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
+    val themedCanvas = MaterialTheme.colorScheme.primary.copy(
+        alpha = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) 0.10f else 0.14f,
+    )
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().testTag("trip-information-screen"),
+        modifier = modifier.fillMaxSize().background(themedCanvas).testTag("trip-information-screen")
+            .onGloballyPositioned { listRootY = it.positionInRoot().y },
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "trip-information-header") {
             Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(22.dp))) {
-                Image(painterResource(header), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (trip.coverAttachmentId != null) {
+                    LocalTripCoverImage(
+                        trip.coverAttachmentId,
+                        viewModel,
+                        trip.coverCropScale,
+                        trip.coverCropOffsetX,
+                        trip.coverCropOffsetY,
+                        Modifier.fillMaxSize(),
+                        fallbackRes = header,
+                    )
+                } else Image(painterResource(header), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Row(
                     Modifier.fillMaxWidth().padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -148,7 +173,6 @@ internal fun TripTextInformationScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Información", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text(trip.destination.ifBlank { trip.name }, fontWeight = FontWeight.SemiBold)
-                        Text(TripDashboardRules.dateLabel(trip), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -165,19 +189,30 @@ internal fun TripTextInformationScreen(
                 Text("Aún no hay información para este viaje.", Modifier.fillMaxWidth().padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        error?.let { message ->
+            item(key = "trip-information-error") {
+                Text(message, Modifier.fillMaxWidth().testTag("trip-information-error"), color = MaterialTheme.colorScheme.error)
+            }
+        }
         itemsIndexed(entries, key = { _, item -> item.id }) { _, item ->
             InformationRow(
                 item = item,
                 dragging = draggingId == item.id,
                 onEdit = { editing = item },
-                dragHandle = Modifier.pointerInput(item.id) {
+                dragHandle = Modifier
+                    .testTag("trip-information-drag-${item.id}")
+                    .onGloballyPositioned { handleRootY[item.id] = it.positionInRoot().y }
+                    .pointerInput(item.id, latestPendingOrder) {
                     var pointerY = 0f
+                    var startOrderIds = emptyList<String>()
                     detectDragGesturesAfterLongPress(
                         onDragStart = { start ->
-                            val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == item.id }
-                            pointerY = (info?.offset ?: 0) + start.y
-                            draggingId = item.id
-                            viewModel.clearOperationError()
+                            if (latestPendingOrder == null) {
+                                pointerY = (handleRootY[item.id] ?: listRootY) - listRootY + start.y
+                                startOrderIds = latestEntries.map { it.id }
+                                draggingId = item.id
+                                viewModel.clearOperationError()
+                            }
                         },
                         onDrag = { change, amount ->
                             change.consume()
@@ -199,8 +234,14 @@ internal fun TripTextInformationScreen(
                         onDragEnd = {
                             val reordered = latestEntries
                             draggingId = null
-                            if (reordered.map { it.id } != latestObserved.map { it.id }) {
-                                viewModel.reorderInformation(trip.id, reordered) { entries = latestObserved }
+                            if (reordered.map { it.id } != startOrderIds) {
+                                pendingOrderIds = reordered.map { it.id }
+                                viewModel.reorderInformation(trip.id, reordered) { persisted ->
+                                    if (!persisted) {
+                                        pendingOrderIds = null
+                                        entries = latestObserved
+                                    }
+                                }
                             }
                         },
                         onDragCancel = { draggingId = null; entries = latestObserved },
@@ -220,7 +261,7 @@ private fun InformationRow(item: TripInformationItem, dragging: Boolean, onEdit:
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(dragHandle.size(48.dp), contentAlignment = Alignment.Center) {
-                DomesticIcon(DomesticIcons.More, "Mantén pulsado y arrastra para reordenar")
+                DomesticIcon(DomesticIcons.DragHandle, "Mantén pulsado y arrastra ${item.name} para reordenar")
             }
             Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
                 Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

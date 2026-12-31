@@ -22,3 +22,12 @@ Las imágenes y notas anteriores conservan su finalidad operativa; no se convier
 La versión Room vigente conserva las entidades de Viajes operativas. No hay una entidad, tabla, payload, ruta ni preferencia específica de Recuerdos que retirar. Las tablas y referencias de adjuntos sirven a carátulas, fotografías de actividades y documentos, y no deben eliminarse por nombre o por estado del viaje.
 
 No existe una referencia activa a VIA15 en la hoja de ruta del repositorio. Los informes históricos se conservan sin reescribirlos; una mención histórica de recuerdos o VIA15 no constituye una funcionalidad pendiente.
+
+## Presentación y navegación consolidadas
+
+- Home es la referencia visual de Domestic: Viajes usa los roles temáticos activos en fondos y superficies, manteniendo su propia estructura funcional.
+- Las fechas de las tarjetas de viajes usan `dd/MM/yyyy`; la creación se inicia desde el icono + de la cabecera. Las secciones sin viajes no aparecen. Si no hay viajes, se muestra la cabecera y un único estado vacío.
+- La ficha no muestra ni configura accesos rápidos. La tarjeta Hoy sigue abriendo el itinerario del día actual; no se duplica con «Itinerario completo».
+- Información muestra la carátula del viaje cuando está disponible, conserva el destino sin fechas superpuestas y permite ordenar manualmente las entradas. El orden se persiste al finalizar el gesto, se conserva ante emisiones antiguas y los fallos de guardado se muestran en pantalla.
+
+La aprobación visual del propietario de VIA13-R3 y VIA16-E-R2 sigue siendo provisional y está pendiente de su comprobación personal; esta nota no declara esas revisiones como realizadas.

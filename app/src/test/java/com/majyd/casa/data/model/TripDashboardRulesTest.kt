@@ -41,6 +41,14 @@ class TripDashboardRulesTest {
             listOf(TripDashboardSection.HEADER, TripDashboardSection.NEW_TRIP, TripDashboardSection.PLANNING, TripDashboardSection.COMPLETED),
             TripDashboardRules.visibleSections(hasActiveTrips = false),
         )
+        assertEquals(
+            listOf(TripDashboardSection.HEADER, TripDashboardSection.NEW_TRIP, TripDashboardSection.COMPLETED),
+            TripDashboardRules.visibleSections(hasActiveTrips = false, hasPlanningTrips = false, hasCompletedTrips = true),
+        )
+        assertEquals(
+            listOf(TripDashboardSection.HEADER, TripDashboardSection.NEW_TRIP),
+            TripDashboardRules.visibleSections(hasActiveTrips = false, hasPlanningTrips = false, hasCompletedTrips = false),
+        )
     }
 
     @Test fun calculatesInclusiveDurationDayAndCountdown() {
@@ -68,6 +76,15 @@ class TripDashboardRulesTest {
         assertEquals("Ida: 15 de mayo de 2027", TripDashboardRules.dateLabel(trip("start", may15, null)))
         assertEquals("Vuelta: 15 de mayo de 2027", TripDashboardRules.dateLabel(trip("end", null, may15)))
         assertEquals("Fechas pendientes", TripDashboardRules.dateLabel(trip("none", null, null)))
+    }
+
+    @Test fun cardDatesUseCompactFormatWithoutChangingFullDateFormattingElsewhere() {
+        val start = LocalDate.of(2026, 12, 26).toEpochDay()
+        val end = LocalDate.of(2027, 1, 3).toEpochDay()
+        assertEquals("26/12/2026 - 03/01/2027", TripDashboardRules.cardDateLabel(trip("range", start, end)))
+        assertEquals("Ida: 26/12/2026", TripDashboardRules.cardDateLabel(trip("start", start, null)))
+        assertEquals("Vuelta: 03/01/2027", TripDashboardRules.cardDateLabel(trip("end", null, end)))
+        assertEquals("Fechas pendientes", TripDashboardRules.cardDateLabel(trip("none", null, null)))
     }
 
     @Test fun preparationProgressCountsActiveHistoricalTasksAndExcludesWithdrawnSelections() {

@@ -465,10 +465,21 @@ private fun TripList(
         TripDashboardSettings.COMPLETED_LIMITS, TripDashboardSettings.DEFAULT_COMPLETED_LIMIT,
     )
     LazyColumn(modifier.padding(horizontal = 16.dp).testTag("via08-trip-list"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TripDashboardRules.visibleSections(inProgress.isNotEmpty()).forEach { section ->
+        if (trips.isEmpty()) {
+            item(key = "trip-empty") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TripHeader(preferences.colorTheme, "Viajes", onBack, onSettings, onCreate)
+                    Text("Todavía no hay viajes.", Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else TripDashboardRules.visibleSections(
+            hasActiveTrips = inProgress.isNotEmpty(),
+            hasPlanningTrips = planning.isNotEmpty(),
+            hasCompletedTrips = completed.isNotEmpty(),
+        ).forEach { section ->
             when (section) {
                 TripDashboardSection.HEADER -> item(key = "travel-header") {
-                    TripHeader(preferences.colorTheme, "Viajes", onBack, onSettings)
+                    TripHeader(preferences.colorTheme, "Viajes", onBack, onSettings, onCreate)
                 }
                 TripDashboardSection.IN_PROGRESS -> {
                     item(key = "active-title") { TripSectionTitle(DomesticIcons.Map, "En curso", inProgress.size) }
@@ -476,10 +487,9 @@ private fun TripList(
                         TripSummaryCard(trip, TripStatus.IN_PROGRESS, now, settings.inProgressInfo, settings.showInProgressCover, viewModel, onOpen, onOpenItinerary, onEdit, onDelete)
                     }
                 }
-                TripDashboardSection.NEW_TRIP -> item(key = "create-trip") { NewTripCard(onCreate) }
+                TripDashboardSection.NEW_TRIP -> Unit
                 TripDashboardSection.PLANNING -> {
                     item(key = "planning-title") { TripSectionTitle(DomesticIcons.Trips, "En preparación", planning.size) }
-                    if (planning.isEmpty()) item(key = "planning-empty") { Text("No hay viajes en preparación.", Modifier.padding(horizontal = 8.dp)) }
                     items(planningVisible, key = { "planning-${it.id}" }) { trip ->
                         TripSummaryCard(
                             trip,
@@ -495,7 +505,6 @@ private fun TripList(
                 }
                 TripDashboardSection.COMPLETED -> {
                     item(key = "completed-title") { TripSectionTitle(DomesticIcons.Restore, "Realizados", completed.size) }
-                    if (completed.isEmpty()) item(key = "completed-empty") { Text("No hay viajes realizados.", Modifier.padding(horizontal = 8.dp)) }
                     items(completedVisible, key = { "completed-${it.id}" }) { trip ->
                         TripSummaryCard(trip, TripStatus.COMPLETED, now, settings.completedInfo, settings.showCompletedCover, viewModel, onOpen, onOpenItinerary, onEdit, onDelete, compact = true)
                     }
@@ -512,7 +521,7 @@ private fun TripList(
 }
 
 @Composable
-private fun TripHeader(theme: ColorTheme, title: String, onBack: () -> Unit, onSettings: (() -> Unit)? = null) {
+private fun TripHeader(theme: ColorTheme, title: String, onBack: () -> Unit, onSettings: (() -> Unit)? = null, onCreate: (() -> Unit)? = null) {
     val image = when (theme) {
         ColorTheme.GREEN -> com.majyd.casa.R.drawable.travel_header_green
         ColorTheme.PURPLE -> com.majyd.casa.R.drawable.travel_header_purple
@@ -525,22 +534,16 @@ private fun TripHeader(theme: ColorTheme, title: String, onBack: () -> Unit, onS
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
             if (onSettings != null) IconButton(onClick = onSettings) { DomesticIcon(DomesticIcons.Settings, "Ajustes de viajes", tint = MaterialTheme.colorScheme.onSurface) }
         }
-    }
-}
-
-@Composable
-private fun NewTripCard(onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Nuevo viaje" }, shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = .20f))) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = .8f), modifier = Modifier.size(46.dp)) {
-                Box(contentAlignment = Alignment.Center) { DomesticIcon(DomesticIcons.Add, null, tint = MaterialTheme.colorScheme.primary) }
+        onCreate?.let { create ->
+            Surface(
+                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
+            ) {
+                IconButton(onClick = create, modifier = Modifier.size(48.dp).semantics { contentDescription = "Nuevo viaje" }) {
+                    DomesticIcon(DomesticIcons.Add, null, tint = MaterialTheme.colorScheme.primary)
+                }
             }
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text("Nuevo viaje", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Text("Planificar un destino", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            DomesticIcon(DomesticIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -646,7 +649,7 @@ private fun TripSummaryCard(
                     }
                 }
             }
-            if ("dates" in visibleInfo) Text(trip.dateLabel(), style = MaterialTheme.typography.bodyMedium)
+            if ("dates" in visibleInfo) Text(TripDashboardRules.cardDateLabel(trip), style = MaterialTheme.typography.bodyMedium)
             if ("participants" in visibleInfo) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DomesticIcon(DomesticIcons.People, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)

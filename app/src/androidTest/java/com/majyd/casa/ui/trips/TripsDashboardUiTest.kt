@@ -72,8 +72,9 @@ class TripsDashboardUiTest {
         val fixture = launch(emptyList())
         rule.onNodeWithContentDescription("Nuevo viaje").assertIsDisplayed()
         rule.onNodeWithText("En curso").assertDoesNotExist()
-        rule.onNodeWithText("No hay viajes en preparación.").assertExists()
-        rule.onNodeWithText("No hay viajes realizados.").assertExists()
+        rule.onNodeWithText("En preparación").assertDoesNotExist()
+        rule.onNodeWithText("Realizados").assertDoesNotExist()
+        rule.onNodeWithText("Todavía no hay viajes.").assertIsDisplayed()
 
         for (theme in ColorTheme.entries) {
             for (dark in listOf(false, true)) {
@@ -310,7 +311,6 @@ class TripsDashboardUiTest {
             planned,
         )
         rule.waitForIdle()
-        rule.onNodeWithTag("via08-trip-list").performScrollToNode(hasText("Nuevo viaje"))
         rule.onNodeWithText("En curso").assertDoesNotExist()
         rule.onNodeWithText("Viaje finalizado").assertExists()
         rule.onNodeWithText("No hay viajes realizados.").assertDoesNotExist()
@@ -918,11 +918,9 @@ class TripsDashboardUiTest {
         rule.onNodeWithTag("trip-settings-Mostrar barra de progreso de días").performClick()
         rule.onNodeWithTag("trip-settings-Mostrar días restantes").performClick()
         rule.onNodeWithTag("trip-settings-Mostrar día actual del viaje").performClick()
-        listOf("Preparación", "Equipaje").forEach { label ->
-            rule.onNodeWithTag("trip-settings-$label").performScrollTo().performClick()
-        }
-        rule.onNodeWithTag("trip-settings-Mostrar acceso al itinerario completo").performScrollTo().performClick()
-        rule.onNodeWithTag("trip-settings-Mostrar panel de accesos rápidos").performScrollTo().performClick()
+        rule.onNodeWithText("Navegación").assertDoesNotExist()
+        rule.onNodeWithTag("trip-settings-Preparación").assertDoesNotExist()
+        rule.onNodeWithTag("trip-settings-Equipaje").assertDoesNotExist()
         rule.onNodeWithContentDescription("Volver").performClick()
 
         rule.onNodeWithContentDescription("Progreso temporal del viaje: día 1 de 2").assertExists()
@@ -932,7 +930,8 @@ class TripsDashboardUiTest {
         rule.onNodeWithTag("trip-quick-access-panel").assertDoesNotExist()
 
         rule.onNodeWithContentDescription("Configuración de viajes en curso").performClick()
-        rule.onNodeWithTag("trip-settings-Mostrar panel de accesos rápidos").performClick()
+        rule.onNodeWithText("Mostrar acceso al itinerario completo").assertDoesNotExist()
+        rule.onNodeWithText("Mostrar panel de accesos rápidos").assertDoesNotExist()
         rule.onNodeWithContentDescription("Volver").performClick()
         rule.onNodeWithTag("trip-quick-access-panel").assertDoesNotExist()
 
@@ -954,7 +953,7 @@ class TripsDashboardUiTest {
         rule.onNodeWithContentDescription("Volver").performClick()
         rule.onNodeWithContentDescription("Progreso temporal del viaje: día 1 de 2").assertDoesNotExist()
         rule.onNodeWithText("Día 1 de 2").assertExists()
-        rule.onNodeWithTag("trip-full-itinerary-access").assertExists()
+        rule.onNodeWithTag("trip-full-itinerary-access").assertDoesNotExist()
     }
 
     @Test
@@ -1033,6 +1032,61 @@ class TripsDashboardUiTest {
         rule.onNodeWithText("Eliminar información").assertIsDisplayed()
         rule.onNodeWithText("Eliminar").performClick()
         rule.onNodeWithText("Aún no hay información para este viaje.").assertIsDisplayed()
+    }
+
+    @Test
+    fun informationDragReordersEntriesAndKeepsOrderAfterLeavingAndReturning() {
+        val activeTrip = trip("information-drag", "Dublín", null, null)
+        val fixture = launch(listOf(activeTrip))
+        val names = listOf("Hotel", "Compañía aérea", "Localizador", "Precio del hotel", "Check-in")
+        kotlinx.coroutines.runBlocking {
+            names.forEach { name ->
+                assertEquals(
+                    com.majyd.casa.data.model.TripInformationSaveResult.SAVED,
+                    fixture.repository.saveInformation(null, activeTrip.id, name, "Dato de prueba"),
+                )
+            }
+        }
+
+        rule.onNodeWithText("Dublín").performClick()
+        rule.onNodeWithTag("trip-information-summary").performScrollTo().performClick()
+        rule.waitUntil(5_000) { fixture.repository.informationSnapshot(activeTrip.id).size == names.size }
+
+        val checkInHandle = rule.onNodeWithContentDescription("Mantén pulsado y arrastra Check-in para reordenar").performScrollTo()
+        checkInHandle.performTouchInput {
+            down(center)
+            advanceEventTime(700)
+            repeat(10) {
+                moveBy(Offset(0f, -height * 0.6f))
+                advanceEventTime(32)
+            }
+            up()
+        }
+        rule.waitUntil(5_000) {
+            fixture.repository.informationSnapshot(activeTrip.id).map { it.name }.firstOrNull() == "Check-in"
+        }
+
+        val airlineHandle = rule.onNodeWithContentDescription("Mantén pulsado y arrastra Compañía aérea para reordenar").performScrollTo()
+        airlineHandle.performTouchInput {
+            down(center)
+            advanceEventTime(700)
+            repeat(3) {
+                moveBy(Offset(0f, height * 0.55f))
+                advanceEventTime(32)
+            }
+            up()
+        }
+        rule.waitUntil(5_000) {
+            val ordered = fixture.repository.informationSnapshot(activeTrip.id).map { it.name }
+            ordered.indexOf("Compañía aérea") > ordered.indexOf("Localizador")
+        }
+
+        rule.onNodeWithContentDescription("Volver a la ficha del viaje").performClick()
+        rule.onNodeWithTag("trip-information-summary").performScrollTo().performClick()
+        rule.waitUntil(5_000) {
+            fixture.repository.informationSnapshot(activeTrip.id).map { it.name }.firstOrNull() == "Check-in"
+        }
+        assertEquals("Check-in", fixture.repository.informationSnapshot(activeTrip.id).first().name)
     }
 
     @Test
@@ -1258,6 +1312,7 @@ class TripsDashboardUiTest {
 
         fun preparationSubscriptions(id: String) = preparationSubscriptionCounts[id]?.get() ?: 0
         fun decisionSubscriptions(id: String) = decisionSubscriptionCounts[id]?.get() ?: 0
+        fun informationSnapshot(id: String) = informationByTrip[id]?.value.orEmpty().sortedBy { it.position }
 
         fun preparation(id: String) = preparationByTrip.getOrPut(id) { MutableStateFlow(emptyList()) }
         fun activities(id: String) = activitiesByTrip.getOrPut(id) { MutableStateFlow(emptyList()) }

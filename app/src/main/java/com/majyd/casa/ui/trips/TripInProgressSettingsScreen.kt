@@ -67,7 +67,6 @@ internal fun TripInProgressSettingsScreen(
         }
         InformationSettingsGroup(settings, onUpdate)
         ActivitySettingsGroup(settings, onUpdate)
-        NavigationSettingsGroup(settings, onUpdate)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             TextButton(onClick = { onUpdate("reset") }) {
                 Text("Restablecer configuración")
@@ -104,21 +103,6 @@ private fun ActivitySettingsGroup(settings: TripInProgressPresentationSettings, 
 }
 
 @Composable
-private fun NavigationSettingsGroup(settings: TripInProgressPresentationSettings, onUpdate: (String) -> Unit) {
-    Card(shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Text("Navegación", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 5.dp))
-            SettingToggle("Mostrar acceso al itinerario completo", settings.showFullItineraryAccess) { onUpdate("showFullItineraryAccess") }
-            SettingToggle("Mostrar panel de accesos rápidos", settings.showQuickAccessPanel) { onUpdate("showQuickAccessPanel") }
-            if (settings.showQuickAccessPanel) {
-                QuickAccessOption("Preparación", "preparation", settings, onUpdate)
-                QuickAccessOption("Equipaje", "luggage", settings, onUpdate)
-            }
-        }
-    }
-}
-
-@Composable
 private fun SettingToggle(label: String, checked: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth(),
@@ -134,17 +118,5 @@ private fun SettingToggle(label: String, checked: Boolean, onClick: () -> Unit) 
                 onValueChange = { onClick() },
             ),
         )
-    }
-}
-
-@Composable
-private fun QuickAccessOption(
-    label: String,
-    key: String,
-    settings: TripInProgressPresentationSettings,
-    onUpdate: (String) -> Unit,
-) {
-    SettingToggle(label, key in settings.quickAccess) {
-        onUpdate("quick:$key")
     }
 }

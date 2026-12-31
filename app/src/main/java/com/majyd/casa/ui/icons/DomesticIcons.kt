@@ -51,6 +51,7 @@ enum class DomesticIcons(@DrawableRes internal val resource: Int) {
     Location(R.drawable.ic_ph_map_pin_duotone),
     ChevronLeft(R.drawable.ic_ph_caret_left_regular),
     More(R.drawable.ic_ph_dots_three_vertical_regular),
+    DragHandle(R.drawable.ic_ph_dots_six_vertical_regular),
     Expand(R.drawable.ic_ph_caret_down_regular),
     Collapse(R.drawable.ic_ph_caret_up_regular),
 }

@@ -112,6 +112,14 @@ Antes de implementar, identificar sistemas y componentes aplicables, comportamie
 - No añadir plantillas ni convertir registros históricos de servicios en entradas. Los datos técnicos legacy que sigan sosteniendo pagos, documentos, itinerarios o sincronización se conservan sin exponerlos como el antiguo apartado Información; su retirada requiere una revisión de dependencias propia.
 - Los accesos rápidos de reservas y alojamiento están retirados. No reintroducirlos como rutas alternativas a información de servicios.
 
+### Continuidad visual y navegación de Viajes
+
+- Home es la referencia visual consolidada de Domestic. Las pantallas nuevas o modificadas de Viajes deben conservar su lenguaje de color temático, fondos, superficies, espaciado y jerarquía, sin copiar su distribución funcional ni modificar Home.
+- Las tarjetas del listado de Viajes presentan fechas como `dd/MM/yyyy`. La acción Nuevo viaje vive en el icono + de la cabecera; no duplicarla con otra tarjeta o botón independiente.
+- Ocultar por completo las secciones de Viajes sin elementos. El estado general sin viajes conserva la cabecera y una única indicación vacía. No confundir carga o error con ausencia de datos.
+- La ficha de viaje no tiene panel ni preferencias de accesos rápidos. Hoy abre el día actual del itinerario y no necesita un segundo botón «Itinerario completo».
+- Información usa la carátula personalizada cuando está disponible y permite reordenar manualmente las entradas; el orden persiste y se sincroniza. No sobrescribir una edición optimista con una emisión obsoleta ni informar éxito antes de confirmar la persistencia.
+
 ### Alcance definitivo de Viajes
 
 - VIA15 está cancelada definitivamente. Domestic no incorpora un diario de viajes, álbum de recuerdos ni funciones retrospectivas adicionales. No reintroducirlos con otro nombre sin autorización expresa.

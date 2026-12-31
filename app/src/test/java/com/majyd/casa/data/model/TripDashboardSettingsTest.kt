@@ -4,6 +4,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class TripDashboardSettingsTest {
@@ -13,6 +14,11 @@ class TripDashboardSettingsTest {
         val old = json.decodeFromString<AppPreferences>("""{"homeName":"Casa"}""")
         assertEquals(TripDashboardSettings(), old.tripDashboard)
         assertEquals(TripInProgressPresentationSettings(), old.tripInProgressPresentation)
+
+        val legacyPresentation = json.decodeFromString<AppPreferences>(
+            """{"tripInProgressPresentation":{"showCurrentDay":false,"showFullItineraryAccess":false,"showQuickAccessPanel":false,"quickAccess":["luggage"]}}""",
+        ).tripInProgressPresentation
+        assertFalse(legacyPresentation.showCurrentDay)
 
         val configured = old.copy(
             tripDashboard = TripDashboardSettings(
@@ -25,7 +31,6 @@ class TripDashboardSettingsTest {
             tripInProgressPresentation = TripInProgressPresentationSettings(
                 showTemporalProgress = true,
                 showCompletionCheckboxes = false,
-                quickAccess = setOf("costs", "luggage"),
             ),
         )
         assertEquals(configured, json.decodeFromString<AppPreferences>(json.encodeToString(configured)))

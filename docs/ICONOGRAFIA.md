@@ -47,6 +47,7 @@ En app/src/main/java/com/majyd/casa/ui/icons, el enum DomesticIcons limita los r
 | Link | link | regular | ic_ph_link_regular.xml | Vincular |
 | Copy | copy | regular | ic_ph_copy_regular.xml | Copiar identificador |
 | MoveUp | arrow-up | regular | ic_ph_arrow_up_regular.xml | Subir tarjeta |
+| DragHandle | dots-six-vertical | regular | ic_ph_dots_six_vertical_regular.xml | Mantener pulsado y arrastrar una entrada de Información |
 | MoveDown | arrow-down | regular | ic_ph_arrow_down_regular.xml | Bajar tarjeta |
 | Remove | minus | regular | ic_ph_minus_regular.xml | Reducir cantidad |
 | Map | map-trifold | duotone | ic_ph_map_trifold_duotone.xml | Mapa e itinerario |

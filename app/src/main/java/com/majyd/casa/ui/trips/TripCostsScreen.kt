@@ -1,6 +1,7 @@
 package com.majyd.casa.ui.trips
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -110,7 +112,10 @@ internal fun TripCostsScreen(
         ColorTheme.PURPLE -> R.drawable.travel_header_purple
         ColorTheme.ULTRAMAR -> R.drawable.travel_header_ultramar
     }
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val themedCanvas = MaterialTheme.colorScheme.primary.copy(
+        alpha = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) 0.10f else 0.14f,
+    )
+    Box(modifier.fillMaxSize().background(themedCanvas), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().widthIn(max = 840.dp).fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
@@ -139,18 +144,24 @@ internal fun TripCostsScreen(
                 }
             }
             item {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("trip-costs-total"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
                 ) {
-                    Text("Total", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        if (movements == null) "—" else formatTripEuroCents(totalCents),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.End,
-                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).testTag("trip-costs-total"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Total", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (movements == null) "—" else formatTripEuroCents(totalCents),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.End,
+                        )
+                    }
                 }
             }
             when (val state = movementState) {

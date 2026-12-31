@@ -442,22 +442,8 @@ data class TripInProgressPresentationSettings(
     val showCompletionCheckboxes: Boolean = true,
     val showActivityCompletionCount: Boolean = false,
     val showTimelineLocations: Boolean = true,
-    val showFullItineraryAccess: Boolean = true,
-    val showQuickAccessPanel: Boolean = true,
-    val quickAccess: Set<String> = DEFAULT_QUICK_ACCESS,
 ) {
-    fun normalized() = copy(quickAccess = quickAccess intersect DEFAULT_QUICK_ACCESS)
-
-    fun withQuickAccess(key: String, enabled: Boolean): TripInProgressPresentationSettings {
-        if (key !in DEFAULT_QUICK_ACCESS) return this
-        return copy(quickAccess = if (enabled) quickAccess + key else quickAccess - key)
-    }
-
     fun toggled(option: String): TripInProgressPresentationSettings {
-        if (option.startsWith("quick:")) {
-            val key = option.substringAfter("quick:")
-            return withQuickAccess(key, key !in quickAccess)
-        }
         return when (option) {
         "showCurrentDay" -> copy(showCurrentDay = !showCurrentDay)
         "showTemporalProgress" -> copy(showTemporalProgress = !showTemporalProgress)
@@ -468,14 +454,8 @@ data class TripInProgressPresentationSettings(
         "showCompletionCheckboxes" -> copy(showCompletionCheckboxes = !showCompletionCheckboxes)
         "showActivityCompletionCount" -> copy(showActivityCompletionCount = !showActivityCompletionCount)
         "showTimelineLocations" -> copy(showTimelineLocations = !showTimelineLocations)
-        "showFullItineraryAccess" -> copy(showFullItineraryAccess = !showFullItineraryAccess)
-        "showQuickAccessPanel" -> copy(showQuickAccessPanel = !showQuickAccessPanel)
             else -> this
         }
-    }
-
-    companion object {
-        val DEFAULT_QUICK_ACCESS = setOf("preparation", "luggage")
     }
 }
 
@@ -510,12 +490,16 @@ data class TripActivityDashboardSelection(
 )
 
 object TripDashboardRules {
-    fun visibleSections(hasActiveTrips: Boolean): List<TripDashboardSection> = buildList {
+    fun visibleSections(
+        hasActiveTrips: Boolean,
+        hasPlanningTrips: Boolean = true,
+        hasCompletedTrips: Boolean = true,
+    ): List<TripDashboardSection> = buildList {
         add(TripDashboardSection.HEADER)
         if (hasActiveTrips) add(TripDashboardSection.IN_PROGRESS)
         add(TripDashboardSection.NEW_TRIP)
-        add(TripDashboardSection.PLANNING)
-        add(TripDashboardSection.COMPLETED)
+        if (hasPlanningTrips) add(TripDashboardSection.PLANNING)
+        if (hasCompletedTrips) add(TripDashboardSection.COMPLETED)
     }
 
     fun <T> applyLimit(items: List<T>, limit: Int, showAll: Boolean, allowedLimits: Set<Int>, defaultLimit: Int): List<T> {
@@ -604,6 +588,19 @@ object TripDashboardRules {
                 "${start.dayOfMonth} – ${end.dayOfMonth} de ${end.month.getDisplayName(java.time.format.TextStyle.FULL, locale)} de ${end.year}"
             start.year == end.year -> "${start.format(dayMonth)} – ${end.format(full)}"
             else -> "${start.format(full)} – ${end.format(full)}"
+        }
+    }
+
+    fun cardDateLabel(trip: TripItem): String {
+        val short = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale("es", "ES"))
+        val start = trip.startDate?.let(LocalDate::ofEpochDay)
+        val end = trip.endDate?.let(LocalDate::ofEpochDay)
+        return when {
+            start == null && end == null -> "Fechas pendientes"
+            start == null -> "Vuelta: ${end!!.format(short)}"
+            end == null -> "Ida: ${start.format(short)}"
+            start == end -> start.format(short)
+            else -> "${start.format(short)} - ${end.format(short)}"
         }
     }
 }

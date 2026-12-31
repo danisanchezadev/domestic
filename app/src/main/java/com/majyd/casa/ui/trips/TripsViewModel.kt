@@ -206,10 +206,17 @@ class TripsViewModel @Inject constructor(
         }
     }
 
-    fun reorderInformation(tripId: String, items: List<TripInformationItem>, onStale: () -> Unit = {}) = operation {
-        if (!repository.reorderInformation(tripId, items)) {
-            onStale()
-            fail("La lista cambió en otro dispositivo. Se ha actualizado; vuelve a ordenar las entradas.")
+    fun reorderInformation(tripId: String, items: List<TripInformationItem>, onComplete: (Boolean) -> Unit = {}) = viewModelScope.launch {
+        var saved = false
+        try {
+            saved = repository.reorderInformation(tripId, items)
+            if (!saved) _operationError.value = "La lista cambió en otro dispositivo. Se ha actualizado; vuelve a ordenar las entradas."
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudo guardar el nuevo orden."
+        } finally {
+            onComplete(saved)
         }
     }
     fun serviceDocuments(serviceId: String): Flow<List<TripServiceDocumentItem>> = repository.observeServiceDocuments(serviceId).recoverObservation()
@@ -277,7 +284,7 @@ class TripsViewModel @Inject constructor(
             settingsRepository.update { current ->
                 val presentation = if (option == "reset") TripInProgressPresentationSettings()
                     else current.tripInProgressPresentation.toggled(option)
-                current.copy(tripInProgressPresentation = presentation.normalized())
+                current.copy(tripInProgressPresentation = presentation)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

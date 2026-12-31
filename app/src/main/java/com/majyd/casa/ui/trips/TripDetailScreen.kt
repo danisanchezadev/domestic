@@ -251,8 +251,6 @@ internal fun TripDetailScreen(
                     onOpenItinerary = { onItinerary(null) },
                     onOpenActivity = onOpenActivity,
                     onCompletedChange = viewModel::setActivityCompleted,
-                    onPreparation = onPreparation,
-                    onLuggage = onLuggage,
                 )
             }
         } else {
@@ -712,49 +710,6 @@ internal fun TodayActivitiesCard(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun FullItineraryAccess(onClick: () -> Unit) {
-    androidx.compose.material3.OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("trip-full-itinerary-access")) {
-        DomesticIcon(DomesticIcons.Calendar, null, Modifier.size(19.dp))
-        Text("Ver itinerario completo", Modifier.padding(start = 8.dp))
-    }
-}
-
-@Composable
-internal fun QuickAccessPanel(actions: List<String>, onAction: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().testTag("trip-quick-access-panel"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Accesos rápidos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        actions.chunked(2).forEach { rowActions ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowActions.forEach { action ->
-                    val (label, icon) = when (action) {
-                        "reservations" -> "Reservas" to DomesticIcons.Plans
-                        "accommodation" -> "Alojamiento" to DomesticIcons.Home
-                        "preparation" -> "Preparación" to DomesticIcons.Tasks
-                        else -> "Equipaje" to DomesticIcons.Trips
-                    }
-                    Card(
-                        onClick = { onAction(action) },
-                        modifier = Modifier.weight(1f).heightIn(min = 70.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    ) {
-                        Row(
-                            Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            DomesticIcon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text(label, Modifier.padding(start = 7.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-                if (rowActions.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             }
         }
     }

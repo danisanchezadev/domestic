@@ -32,10 +32,7 @@ internal fun InProgressTripContent(
     onOpenItinerary: () -> Unit,
     onOpenActivity: (TripActivityItem) -> Unit,
     onCompletedChange: (TripActivityItem, Boolean) -> Unit,
-    onPreparation: () -> Unit,
-    onLuggage: () -> Unit,
 ) {
-    val quickActions = availableTripQuickAccess(settings)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         InProgressDateBlock(now, currentDay, duration, settings)
         if (settings.showCurrentActivityCard && currentActivity != null) {
@@ -61,34 +58,5 @@ internal fun InProgressTripContent(
             onActivityClick = onOpenActivity,
             onCompletedChange = onCompletedChange,
         )
-        if (settings.showFullItineraryAccess) FullItineraryAccess(onOpenItinerary)
-        if (quickActions.isNotEmpty()) {
-            QuickAccessPanel(quickActions) { action ->
-                routeInProgressQuickAction(action, onPreparation, onLuggage)
-            }
-        }
-    }
-}
-
-private fun availableTripQuickAccess(settings: TripInProgressPresentationSettings): List<String> {
-    if (!settings.showQuickAccessPanel) return emptyList()
-    val available = mutableListOf<String>()
-    if ("preparation" in settings.quickAccess) available.add("preparation")
-    if ("luggage" in settings.quickAccess) available.add("luggage")
-    return available
-}
-
-private fun routeInProgressQuickAction(
-    action: String,
-    onPreparation: () -> Unit,
-    onLuggage: () -> Unit,
-) {
-    if (action == "preparation") {
-        onPreparation()
-        return
-    }
-    if (action == "luggage") {
-        onLuggage()
-        return
     }
 }
