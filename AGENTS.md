@@ -93,12 +93,15 @@ Antes de implementar, identificar sistemas y componentes aplicables, comportamie
 
 ### Viajes y gastos efectivos
 
-- Los gastos, pagos, devoluciones y nuevos compromisos económicos de Viajes se registran exclusivamente en euros. No añadir selectores de moneda, equivalencias, tipos de cambio ni gestión multidivisa para datos nuevos.
-- En cada operación nueva vinculada, el importe usado en Economía y el importe EUR presentado por Viajes deben coincidir exactamente en céntimos; no aceptar importes divergentes ni asociar pagos nuevos en EUR a compromisos legacy en moneda extranjera.
-- Conservar los importes históricos en moneda distinta del euro sin conversión ni suma con los importes EUR. Identificarlos como históricos y permitir corrección explícita cuando sea segura.
-- «Gastos del viaje» es un apartado principal de la ficha de cada viaje. Economía mantiene la fuente de verdad de movimientos efectivos; cada pago, gasto o devolución debe tener una sola identidad financiera y continuar vinculado al viaje.
-- La navegación principal debe ser jerárquica y predecible. No añadir accesos cruzados redundantes; las acciones contextuales que operan sobre el elemento abierto sí pueden permanecer.
-- No crear registros financieros independientes nuevos en tablas históricas de Viajes. Los registros legacy se consultan y corrigen; su regularización requiere una acción explícita e idempotente.
+- «Gastos del viaje» registra y consulta exclusivamente gastos efectivos. No gestiona reservas, compromisos, pagos pendientes, presupuestos ni objetivos asociados al viaje.
+- El formulario de gasto tiene únicamente Concepto, Importe y Fecha. Los nuevos gastos se registran en euros, en céntimos enteros, con fecha efectiva no posterior a hoy y categoría automática «Gasto de viaje» con identidad estable por hogar.
+- El listado se ordena por fecha efectiva descendente, muestra concepto, importe y acción de lápiz. El total aparece en una única fila y se deriva de movimientos efectivos mediante las reglas centrales de devoluciones de Economía, sin depender del periodo de acumulación del ahorro.
+- El borrado se inicia desde edición, exige confirmación y mantiene el tombstone/versionado y las validaciones económicas. No existe una interfaz específica de devoluciones en Gastos del viaje; conservar intacto el mecanismo general de Economía y el efecto de devoluciones históricas.
+- Economía es la única fuente de verdad financiera. Un gasto del viaje tiene un solo movimiento económico extraordinario asociado; no crear una tabla financiera duplicada ni operaciones compensatorias. El balance mensual ordinario no cambia.
+- Los importes históricos extranjeros conservan su moneda de origen. Solo se muestra/suma como euros el importe efectivo EUR persistido; no reinterpretar el valor fuente ni inventar conversiones.
+- Los compromisos, servicios y gastos adicionales legacy pueden conservarse por integridad y compatibilidad, pero no se exponen como gestor activo de Gastos del viaje ni se convierten automáticamente en movimientos.
+- Información es texto libre independiente de Economía y Gastos del viaje; no vincular ni derivar gastos a partir de sus entradas.
+- La navegación principal debe ser jerárquica y predecible. No añadir accesos cruzados redundantes.
 - La protección de Economía mediante clave de acceso queda pendiente de una especificación futura. No implementar PIN, contraseña, biometría ni bloqueo de sesión anticipadamente.
 - Una configuración general de moneda en Economía es una posibilidad futura, no un requisito aprobado.
 

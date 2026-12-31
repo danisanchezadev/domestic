@@ -217,7 +217,7 @@ internal fun TripDetailScreen(
                 onCosts,
                 Modifier.testTag("trip-costs-summary"),
             ) {
-                Text("Pagos, devoluciones y servicios contratados", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Consulta y registra los gastos efectivos.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

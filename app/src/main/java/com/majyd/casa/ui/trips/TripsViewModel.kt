@@ -70,6 +70,8 @@ class TripsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HouseholdState())
     private val _operationError = MutableStateFlow<String?>(null)
     val operationError: StateFlow<String?> = _operationError
+    private val _savingCost = MutableStateFlow(false)
+    val savingCost: StateFlow<Boolean> = _savingCost
     private val _savingTrip = MutableStateFlow(false)
     val savingTrip: StateFlow<Boolean> = _savingTrip
     private val saveTripMutex = Mutex()
@@ -97,13 +99,57 @@ class TripsViewModel @Inject constructor(
     fun unlinkedEconomyMovements(): Flow<List<EconomyMovement>> = economyRepository.observeUnlinkedTravelCandidates().recoverObservation()
 
     fun saveTravelMovement(
-        id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String,
+        id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String?,
         dateEpochDay: Long, concept: String, originalAmountMinor: Long, originalCurrencyCode: String,
         legacyTripExpenseId: String? = null, reconcileLegacyPaidMinor: Long? = null, onSaved: () -> Unit = {},
     ) = costOperation {
         if (economyRepository.saveTravelMovement(id, tripId, serviceId, amountCents, categoryId, dateEpochDay, concept, originalAmountMinor, originalCurrencyCode, legacyTripExpenseId, reconcileLegacyPaidMinor) == null) {
             fail("No se pudo guardar el movimiento. Revisa el importe, la categoría y que el viaje y el servicio sigan disponibles.")
         }
+        onSaved()
+    }
+
+    fun saveTripExpense(
+        existing: EconomyMovement?,
+        tripId: String,
+        amountCents: Long,
+        dateEpochDay: Long,
+        concept: String,
+        onSaved: () -> Unit,
+    ) = costOperation {
+        if (amountCents <= 0L || concept.isBlank() ||
+            !com.majyd.casa.data.model.TripDateRules.isValidEpochDay(dateEpochDay) ||
+            dateEpochDay > java.time.LocalDate.now().toEpochDay()
+        ) fail("Revisa el concepto, el importe y la fecha del gasto.")
+
+        val saved = if (existing == null) {
+            economyRepository.saveTravelMovement(
+                id = null,
+                tripId = tripId,
+                serviceId = null,
+                amountCents = amountCents,
+                categoryId = null,
+                dateEpochDay = dateEpochDay,
+                concept = concept,
+                originalAmountMinor = amountCents,
+                originalCurrencyCode = "EUR",
+            )
+        } else {
+            val originalCurrency = existing.tripOriginalCurrencyCode ?: "EUR"
+            economyRepository.saveMovement(
+                id = existing.id,
+                type = com.majyd.casa.data.model.EconomyMovementType.EXPENSE,
+                amountCents = amountCents,
+                categoryId = existing.categoryId,
+                dateEpochDay = dateEpochDay,
+                origin = com.majyd.casa.data.model.EconomyMovementOrigin.EXTRAORDINARY,
+                refundOfMovementId = existing.refundOfMovementId,
+                concept = concept,
+                travelOriginalAmountMinor = if (originalCurrency == "EUR") amountCents else existing.tripOriginalAmountMinor,
+                travelOriginalCurrencyCode = originalCurrency,
+            )
+        }
+        if (saved == null) fail("No se pudo guardar el gasto. Comprueba si el movimiento tiene devoluciones activas o datos históricos que requieran revisión.")
         onSaved()
     }
 
@@ -118,8 +164,9 @@ class TripsViewModel @Inject constructor(
         onSaved()
     }
 
-    fun deleteTravelMovement(movement: EconomyMovement) = costOperation {
+    fun deleteTravelMovement(movement: EconomyMovement, onDeleted: () -> Unit = {}) = costOperation {
         if (economyRepository.deleteMovement(movement.id) == null) fail("No se pudo eliminar el gasto. Comprueba si tiene devoluciones activas.")
+        onDeleted()
     }
     fun saveAdditionalExpense(item: TripAdditionalExpenseItem, tripId: String, concept: String, amountMinor: Long, currencyCode: String, dateEpochDay: Long, notes: String, onSaved: () -> Unit) = costOperation {
         when (repository.saveAdditionalExpense(item.id, tripId, concept, amountMinor, currencyCode, dateEpochDay, notes, item.version)) {
@@ -434,6 +481,7 @@ class TripsViewModel @Inject constructor(
 
     private fun costOperation(block: suspend () -> Unit) = viewModelScope.launch {
         if (!costOperationMutex.tryLock()) return@launch
+        _savingCost.value = true
         try {
             block()
         } catch (cancelled: CancellationException) {
@@ -443,6 +491,7 @@ class TripsViewModel @Inject constructor(
         } catch (error: Exception) {
             _operationError.value = error.message?.takeIf { it.isNotBlank() } ?: "No se pudo guardar el coste del viaje."
         } finally {
+            _savingCost.value = false
             costOperationMutex.unlock()
         }
     }

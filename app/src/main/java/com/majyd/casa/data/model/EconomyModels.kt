@@ -42,6 +42,7 @@ data class EconomyMovement(
     val tripOriginalCurrencyCode: String? = null,
     val legacyTripExpenseId: String? = null,
     val legacyServicePaidMinor: Long = 0L,
+    val createdAt: Long = 0L,
 )
 
 fun EconomyMovement.effectiveDateEpochDayOrAccountingDate(): Long = effectiveDateEpochDay ?: dateEpochDay
@@ -168,6 +169,13 @@ object EconomyCalculations {
         referenceMonth: YearMonth,
         currentDate: java.time.LocalDate,
     ): Long = extraordinaryContributions(movements, referenceMonth, currentDate).values.sum()
+
+    /** Net effective amount for a complete extraordinary-movement history, independent of savings period. */
+    fun extraordinaryNetExpenseCents(movements: Iterable<EconomyMovement>): Long = -extraordinaryContributions(
+        movements,
+        YearMonth.of(1, 1),
+        java.time.LocalDate.of(9999, 12, 31),
+    ).values.sum()
 
     fun extraordinaryContributions(
         movements: Iterable<EconomyMovement>,

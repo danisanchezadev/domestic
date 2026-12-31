@@ -95,6 +95,35 @@ class TripsDashboardUiTest {
     }
 
     @Test
+    fun travelCostsShowOnlyEffectiveMovementLedgerAndEuroTotal() {
+        val today = LocalDate.now().toEpochDay()
+        launch(listOf(trip("cost-trip", "Dublín", today + 3, today + 7)))
+
+        rule.onNodeWithText("Dublín").performClick()
+        rule.onNodeWithTag("trip-detail-screen").assertExists()
+        rule.onNodeWithTag("trip-costs-summary").performScrollTo().performClick()
+
+        rule.onNodeWithTag("trip-costs-title").assertIsDisplayed()
+        rule.onNodeWithText("Añadir gasto").assertIsDisplayed()
+        rule.onNodeWithTag("trip-costs-total").assertIsDisplayed()
+        rule.onNode(hasText("0,00", substring = true)).assertExists()
+        rule.onNodeWithText("Resumen económico").assertDoesNotExist()
+        rule.onNodeWithText("Servicios contratados").assertDoesNotExist()
+        rule.onNodeWithText("Gastos adicionales").assertDoesNotExist()
+        rule.onNodeWithText("Todavía no hay gastos registrados.").assertIsDisplayed()
+
+        rule.onNodeWithText("Añadir gasto").performClick()
+        rule.onNodeWithTag("trip-expense-concept").assertIsDisplayed()
+        rule.onNodeWithTag("trip-expense-amount").assertIsDisplayed()
+        rule.onNodeWithTag("trip-expense-date").assertIsDisplayed()
+        rule.onNodeWithText("€").assertIsDisplayed()
+        rule.onNodeWithText("Guardar").assertIsDisplayed()
+        rule.onNodeWithText("Categoría").assertDoesNotExist()
+        rule.onNodeWithText("EUR").assertDoesNotExist()
+        rule.onNodeWithText("Registrar devolución").assertDoesNotExist()
+    }
+
+    @Test
     fun allActiveTripsStayVisibleAndCompletedZeroRetainsRealCountAndViewAll() {
         val today = LocalDate.now().toEpochDay()
         val trips = listOf(
@@ -1340,7 +1369,7 @@ class TripsDashboardUiTest {
         override suspend fun getAllMovements() = emptyList<EconomyMovement>()
         override suspend fun ensureDefaults() = Unit
         override suspend fun saveMovement(id: String?, type: EconomyMovementType, amountCents: Long, categoryId: String, dateEpochDay: Long, origin: EconomyMovementOrigin, refundOfMovementId: String?, concept: String, travelOriginalAmountMinor: Long?, travelOriginalCurrencyCode: String?) = null
-        override suspend fun saveTravelMovement(id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String, dateEpochDay: Long, concept: String, originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String?, reconcileLegacyPaidMinor: Long?) = null
+        override suspend fun saveTravelMovement(id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String?, dateEpochDay: Long, concept: String, originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String?, reconcileLegacyPaidMinor: Long?) = null
         override suspend fun linkExistingTravelMovement(movementId: String, tripId: String, serviceId: String?, effectiveDateEpochDay: Long?, originalAmountMinor: Long, originalCurrencyCode: String, legacyTripExpenseId: String?, reconcileLegacyPaidMinor: Long?, confirmOrdinaryReclassification: Boolean) = null
         override suspend fun deleteMovement(id: String) = null
         override suspend fun saveCategory(id: String?, type: EconomyMovementType, name: String) = null

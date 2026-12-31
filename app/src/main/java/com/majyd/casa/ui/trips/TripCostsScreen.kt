@@ -19,11 +19,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -41,9 +44,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.majyd.casa.R
 import com.majyd.casa.data.model.ColorTheme
@@ -57,6 +63,8 @@ import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementOrigin
 import com.majyd.casa.data.model.EconomyMovementType
 import com.majyd.casa.data.model.EconomyCategory
+import com.majyd.casa.data.model.EconomyCalculations
+import com.majyd.casa.data.model.effectiveDateEpochDayOrAccountingDate
 import com.majyd.casa.ui.components.DomesticDatePickerDialog
 import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
@@ -75,35 +83,28 @@ internal fun TripCostsScreen(
     onBack: () -> Unit,
 ) {
     var loadRevision by remember(trip.id) { mutableStateOf(0) }
-    val servicesFlow = remember(trip.id, loadRevision) { viewModel.services(trip.id) }
-    val expensesFlow = remember(trip.id, loadRevision) { viewModel.additionalExpenses(trip.id) }
     val movementsFlow = remember(trip.id, loadRevision) { viewModel.travelMovements(trip.id) }
-    val categoriesFlow = remember(loadRevision) { viewModel.economyCategories() }
-    val unlinkedFlow = remember(loadRevision) { viewModel.unlinkedEconomyMovements() }
-    val serviceObservations = remember(servicesFlow) { servicesFlow.observeWithLoading() }
-    val expenseObservations = remember(expensesFlow) { expensesFlow.observeWithLoading() }
     val movementObservations = remember(movementsFlow) { movementsFlow.observeWithLoading() }
-    val categoryObservations = remember(categoriesFlow) { categoriesFlow.observeWithLoading() }
-    val unlinkedObservations = remember(unlinkedFlow) { unlinkedFlow.observeWithLoading() }
-    val serviceState by serviceObservations.collectAsStateWithLifecycle(TripsObservation.Loading)
-    val expenseState by expenseObservations.collectAsStateWithLifecycle(TripsObservation.Loading)
     val movementState by movementObservations.collectAsStateWithLifecycle(TripsObservation.Loading)
-    val categoryState by categoryObservations.collectAsStateWithLifecycle(TripsObservation.Loading)
-    val unlinkedState by unlinkedObservations.collectAsStateWithLifecycle(TripsObservation.Loading)
-    val services = (serviceState as? TripsObservation.Loaded)?.value
-    val expenses = (expenseState as? TripsObservation.Loaded)?.value
     val movements = (movementState as? TripsObservation.Loaded)?.value
-    val activeMovements = movements.orEmpty().filterNot { it.deleted }
-    val categories = (categoryState as? TripsObservation.Loaded)?.value
-    val unlinkedMovements = (unlinkedState as? TripsObservation.Loaded)?.value
-    val summaries = remember(services, expenses, movements) { TripCostCalculations.summarize(services.orEmpty(), expenses.orEmpty(), movements.orEmpty()) }
-    val summaryRows = remember(summaries) { summaries.values.sortedBy { it.currencyCode } }
-    val serviceRows = remember(services) { buildServiceCostRows(services.orEmpty()) }
-    var expenseEditor by remember(trip.id) { mutableStateOf<TripAdditionalExpenseItem?>(null) }
-    var movementEditor by remember(trip.id) { mutableStateOf<TravelMovementDraft?>(null) }
+    val tripMovements = remember(movements) {
+        movements.orEmpty().filter { it.origin == EconomyMovementOrigin.EXTRAORDINARY }
+    }
+    val expenses = remember(tripMovements) {
+        tripMovements.asSequence()
+            .filter { !it.deleted && it.type == EconomyMovementType.EXPENSE }
+            .sortedWith(
+                compareByDescending<EconomyMovement> { it.effectiveDateEpochDayOrAccountingDate() }
+                    .thenByDescending { it.createdAt }
+                    .thenByDescending { it.id },
+            )
+            .toList()
+    }
+    val totalCents = remember(tripMovements) { EconomyCalculations.extraordinaryNetExpenseCents(tripMovements) }
+    val operationError by viewModel.operationError.collectAsStateWithLifecycle()
+    val saving by viewModel.savingCost.collectAsStateWithLifecycle()
+    var editing by remember(trip.id) { mutableStateOf<TripExpenseDraft?>(null) }
     var pendingDelete by remember(trip.id) { mutableStateOf<EconomyMovement?>(null) }
-    var pendingLink by remember(trip.id) { mutableStateOf<TravelMovementDraft?>(null) }
-    var expenseToDelete by remember { mutableStateOf<TripAdditionalExpenseItem?>(null) }
     val header = when (colorTheme) {
         ColorTheme.GREEN -> R.drawable.travel_header_green
         ColorTheme.PURPLE -> R.drawable.travel_header_purple
@@ -113,83 +114,103 @@ internal fun TripCostsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxWidth().widthIn(max = 840.dp).fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-        item { TripCostsHeader(trip, header, viewModel, onBack) }
-        if (serviceState is TripsObservation.Failed || expenseState is TripsObservation.Failed || movementState is TripsObservation.Failed || categoryState is TripsObservation.Failed || unlinkedState is TripsObservation.Failed) {
+            item { TripCostsHeader(trip, header, viewModel, onBack) }
             item {
-                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("No se pudieron cargar los costes del viaje.", color = MaterialTheme.colorScheme.error)
-                    OutlinedButton(onClick = { loadRevision++ }) { Text("Volver a intentar") }
+                Text(
+                    "Gastos del viaje",
+                    modifier = Modifier.testTag("trip-costs-title"),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            item {
+                Button(
+                    onClick = {
+                        viewModel.clearOperationError()
+                        editing = TripExpenseDraft.new()
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("trip-costs-add"),
+                    enabled = !saving,
+                ) {
+                    DomesticIcon(DomesticIcons.Add, null)
+                    Text("Añadir gasto", Modifier.padding(start = 8.dp))
                 }
             }
-        } else if (services == null || expenses == null || movements == null || categories == null || unlinkedMovements == null) {
-            item { Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-        } else {
-            item { Text("Resumen económico", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
             item {
-                OutlinedButton(onClick = { movementEditor = TravelMovementDraft(tripId = trip.id) }) {
-                    Text("Añadir gasto del viaje")
-                }
-            }
-            if (summaries.isEmpty()) item { Text("Aún no hay costes registrados.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(summaryRows, key = { "summary-${it.currencyCode}" }) { summary -> TripCostSummaryCard(summary) }
-            if (serviceRows.isNotEmpty()) item { Text("Servicios contratados", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-            items(serviceRows, key = { it.key }) { row ->
-                when (row) {
-                    is TripServiceCostRow.Group -> Text(row.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    is TripServiceCostRow.Service -> TripContractedServiceCard(row.item, movements,
-                        onPay = { movementEditor = TravelMovementDraft(tripId = trip.id, serviceId = row.item.id, originalCurrency = row.item.currencyCode, concept = row.item.title) },
-                        onReconcile = { service ->
-                            val reconciled = TripCostCalculations.regularizedHistoricalPayment(service, movements)
-                            val amount = ((service.paidAmountMinor ?: 0L) - reconciled).coerceAtLeast(0L)
-                            movementEditor = TravelMovementDraft(tripId = trip.id, serviceId = service.id, originalAmount = formatInputAmount(amount, "EUR"), originalCurrency = "EUR", concept = service.title, reconcileLegacyPaidMinor = amount, legacyPaidReconciledBefore = reconciled)
-                        },
-                        onLinkPayment = { pendingLink = TravelMovementDraft(tripId = trip.id, serviceId = row.item.id, originalCurrency = row.item.currencyCode, concept = row.item.title) },
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("trip-costs-total"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Total", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (movements == null) "—" else formatTripEuroCents(totalCents),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.End,
                     )
                 }
             }
-            val linkedLegacyIds = activeMovements.mapNotNull { it.legacyTripExpenseId }.toSet()
-            if (expenses.isNotEmpty()) {
-                val historical = expenses.filterNot { it.id in linkedLegacyIds }
-                if (historical.isNotEmpty()) {
-                    item { Text("Gastos históricos por revisar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-                    items(historical, key = { "expense-${it.id}" }) { expense ->
-                        TripAdditionalExpenseRow(expense, onEdit = { expenseEditor = expense }, onDelete = { expenseToDelete = expense }, onRegularize = {
-                            movementEditor = TravelMovementDraft(tripId = trip.id, legacy = expense, originalAmount = formatInputAmount(expense.amountMinor, expense.currencyCode), originalCurrency = expense.currencyCode, concept = expense.concept, dateEpochDay = expense.dateEpochDay)
-                        }, onLinkExisting = { pendingLink = TravelMovementDraft(tripId = trip.id, legacy = expense, originalAmount = formatInputAmount(expense.amountMinor, expense.currencyCode), originalCurrency = expense.currencyCode, concept = expense.concept, dateEpochDay = expense.dateEpochDay) })
+            when (val state = movementState) {
+                TripsObservation.Loading -> item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                is TripsObservation.Failed -> item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("No se pudieron cargar los gastos del viaje.", color = MaterialTheme.colorScheme.error)
+                        OutlinedButton(onClick = { loadRevision++ }) { Text("Volver a intentar") }
+                    }
+                }
+                is TripsObservation.Loaded -> if (expenses.isEmpty()) {
+                    item {
+                        Text("Todavía no hay gastos registrados.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    items(expenses, key = { "travel-expense-${it.id}" }) { movement ->
+                        TripExpenseRow(movement) {
+                            viewModel.clearOperationError()
+                            editing = TripExpenseDraft.from(movement)
+                        }
                     }
                 }
             }
-            if (activeMovements.isNotEmpty()) {
-                item { Text("Movimientos del viaje", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-                items(activeMovements, key = { "movement-${it.id}" }) { movement ->
-                    TravelMovementRow(movement, categories, onEdit = { movementEditor = TravelMovementDraft.from(movement) }, onDelete = { pendingDelete = movement })
-                }
-            }
-            item { Spacer(Modifier.height(8.dp)) }
-        }
         }
     }
-    expenseEditor?.let { ExpenseEditorDialog(trip, it, viewModel) { expenseEditor = null } }
-    movementEditor?.let { draft ->
-        TravelMovementEditor(trip, draft, categories.orEmpty(), viewModel) { movementEditor = null }
-    }
-    pendingLink?.let { draft ->
-        LinkExistingTravelMovementDialog(trip.id, draft, unlinkedMovements.orEmpty(), viewModel) { pendingLink = null }
+    editing?.let { draft ->
+        TripExpenseEditorDialog(
+            draft = draft,
+            saving = saving,
+            error = operationError,
+            onDismiss = { if (!saving) editing = null },
+            onSave = { concept, amountCents, dateEpochDay ->
+                viewModel.saveTripExpense(draft.movement, trip.id, amountCents, dateEpochDay, concept) { editing = null }
+            },
+            onDelete = { draft.movement?.let { pendingDelete = it } },
+        )
     }
     pendingDelete?.let { movement ->
-        AlertDialog(onDismissRequest = { pendingDelete = null }, title = { Text("Eliminar movimiento") },
-            text = { Text("Se eliminará este movimiento extraordinario mediante el mecanismo económico existente. Si tiene devoluciones activas, primero tendrás que corregirlas.") },
-            confirmButton = { TextButton(onClick = { viewModel.deleteTravelMovement(movement); pendingDelete = null }) { Text("Eliminar") } },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancelar") } })
-    }
-    expenseToDelete?.let { expense ->
         AlertDialog(
-            onDismissRequest = { expenseToDelete = null }, title = { Text("Eliminar gasto") },
-            text = { Text("¿Quieres eliminar ${expense.concept}? Esta acción no afecta a Economía.") },
-            confirmButton = { TextButton(onClick = { viewModel.deleteAdditionalExpense(expense.id); expenseToDelete = null }) { Text("Eliminar") } },
-            dismissButton = { TextButton(onClick = { expenseToDelete = null }) { Text("Cancelar") } },
+            onDismissRequest = { if (!saving) pendingDelete = null },
+            title = { Text("Eliminar gasto") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("¿Quieres eliminar «${movement.concept}»? Dejará de contar en Viajes y Economía.")
+                    operationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving, onClick = {
+                    viewModel.deleteTravelMovement(movement) {
+                        pendingDelete = null
+                        editing = null
+                    }
+                }) { Text("Eliminar") }
+            },
+            dismissButton = { TextButton(enabled = !saving, onClick = { pendingDelete = null }) { Text("Cancelar") } },
         )
     }
 }
@@ -221,16 +242,154 @@ private fun TripCostsHeader(trip: TripItem, header: Int, viewModel: TripsViewMod
         ) {
             androidx.compose.material3.IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") }
         }
-        androidx.compose.material3.Surface(
-            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-            shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
+    }
+}
+
+private data class TripExpenseDraft(val movement: EconomyMovement?, val concept: String, val amount: String, val dateEpochDay: Long) {
+    companion object {
+        fun new() = TripExpenseDraft(null, "", "", LocalDate.now().toEpochDay())
+        fun from(movement: EconomyMovement) = TripExpenseDraft(
+            movement = movement,
+            concept = movement.concept,
+            amount = BigDecimal.valueOf(movement.amountCents, 2).toPlainString(),
+            dateEpochDay = movement.effectiveDateEpochDayOrAccountingDate(),
+        )
+    }
+}
+
+@Composable
+private fun TripExpenseRow(movement: EconomyMovement, onEdit: () -> Unit) {
+    val sign = if (movement.refundOfMovementId == null) "" else "−"
+    Column {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
-                Text(trip.displayName(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Gastos del viaje", style = MaterialTheme.typography.labelLarge)
+            Text(
+                movement.concept.ifBlank { "Gasto" },
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "$sign${formatTripEuroCents(movement.amountCents)}",
+                modifier = Modifier.widthIn(min = 88.dp),
+                textAlign = TextAlign.End,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                DomesticIcon(DomesticIcons.Edit, "Editar gasto ${movement.concept.ifBlank { "sin concepto" }}")
             }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
+}
+
+@Composable
+private fun TripExpenseEditorDialog(
+    draft: TripExpenseDraft,
+    saving: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onSave: (String, Long, Long) -> Unit,
+    onDelete: () -> Unit,
+) {
+    var concept by remember(draft.movement?.id) { mutableStateOf(draft.concept) }
+    var amount by remember(draft.movement?.id) { mutableStateOf(draft.amount) }
+    var date by remember(draft.movement?.id) { mutableStateOf(draft.dateEpochDay) }
+    var datePickerOpen by remember { mutableStateOf(false) }
+    var validationError by remember(draft.movement?.id) { mutableStateOf(false) }
+    val today = LocalDate.now().toEpochDay()
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (draft.movement == null) "Añadir gasto" else "Editar gasto",
+                    modifier = Modifier.weight(1f),
+                )
+                if (draft.movement != null) {
+                    IconButton(onClick = onDelete, enabled = !saving, modifier = Modifier.size(48.dp)) {
+                        DomesticIcon(DomesticIcons.Delete, "Eliminar gasto", tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = concept,
+                    onValueChange = { concept = it; validationError = false },
+                    modifier = Modifier.fillMaxWidth().testTag("trip-expense-concept"),
+                    label = { Text("Concepto") },
+                    singleLine = true,
+                    enabled = !saving,
+                )
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it; validationError = false },
+                    modifier = Modifier.fillMaxWidth().testTag("trip-expense-amount"),
+                    label = { Text("Importe") },
+                    trailingIcon = { Text("€", modifier = Modifier.padding(end = 12.dp)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    enabled = !saving,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Fecha", style = MaterialTheme.typography.labelLarge)
+                    OutlinedButton(
+                        onClick = { datePickerOpen = true },
+                        modifier = Modifier.fillMaxWidth().testTag("trip-expense-date"),
+                        enabled = !saving,
+                    ) {
+                        Text(LocalDate.ofEpochDay(date).format(DateTimeFormatter.ofPattern("d 'de' MMMM yyyy", Locale("es", "ES"))))
+                    }
+                }
+                if (validationError) Text("Indica un concepto y un importe válido. La fecha no puede ser futura.", color = MaterialTheme.colorScheme.error)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !saving, onClick = {
+                val cents = parseTripMoney(amount, "EUR")
+                if (concept.isBlank() || cents == null || cents <= 0L || date > today) {
+                    validationError = true
+                } else {
+                    onSave(concept, cents, date)
+                }
+            }) { Text("Guardar") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancelar") }
+        },
+    )
+
+    if (datePickerOpen) {
+        DomesticDatePickerDialog(
+            initialDateEpochDay = date,
+            maxDateEpochDay = today,
+            onDateSelected = { date = it; validationError = false },
+            onDismiss = { datePickerOpen = false },
+        )
+    }
+}
+
+private fun formatTripEuroCents(cents: Long): String {
+    val formatter = java.text.NumberFormat.getCurrencyInstance(Locale("es", "ES")).apply {
+        currency = Currency.getInstance("EUR")
+        minimumFractionDigits = 2
+        maximumFractionDigits = 2
+    }
+    return formatter.format(BigDecimal.valueOf(cents, 2))
 }
 
 @Composable

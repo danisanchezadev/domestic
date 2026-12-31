@@ -117,7 +117,7 @@ class RoomEconomyRefundCorrectionTest {
 
     @Test
     fun travelExpenseRequiresEuroAmountAndLegacyRegularizationIsIdempotent() = runBlocking {
-        val today = LocalDate.of(2027, 10, 15).toEpochDay()
+        val today = LocalDate.now().toEpochDay()
         database.tripDao().upsertTrip(
             TripEntity(TRIP_ID, HOUSEHOLD_ID, "Viaje de prueba", "Dublín", today, today + 3, "[]", null, "", false, 1, 1, 1, identity.deviceId),
         )
@@ -207,6 +207,33 @@ class RoomEconomyRefundCorrectionTest {
         assertNotNull(repository.deleteMovement(servicePayment.id))
         assertEquals(0L, database.economyDao().sumActiveLegacyServicePayments(HOUSEHOLD_ID, TRIP_ID, SERVICE_ID))
         assertEquals(0L, database.tripDao().getService(SERVICE_ID)?.legacyPaidReconciledMinor)
+    }
+
+    @Test
+    fun newTravelExpensesUseOneStableAutomaticCategoryAndRejectFutureDates() = runBlocking {
+        val today = LocalDate.now().toEpochDay()
+        database.tripDao().upsertTrip(
+            TripEntity(TRIP_ID, HOUSEHOLD_ID, "Viaje de prueba", "Dublín", today, today + 3, "[]", null, "", false, 1, 1, 1, identity.deviceId),
+        )
+        val first = requireNotNull(repository.saveTravelMovement(
+            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 8_500L, categoryId = null,
+            dateEpochDay = today, concept = "Cena", originalAmountMinor = 8_500L, originalCurrencyCode = "EUR",
+        ))
+        val category = requireNotNull(database.economyDao().getCategory(first.categoryId))
+        assertEquals("Gasto de viaje", category.name)
+        assertEquals(HOUSEHOLD_ID, category.householdId)
+
+        val second = requireNotNull(repository.saveTravelMovement(
+            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 6_000L, categoryId = null,
+            dateEpochDay = today, concept = "Taxi", originalAmountMinor = 6_000L, originalCurrencyCode = "EUR",
+        ))
+        assertEquals(first.categoryId, second.categoryId)
+        assertEquals(1, database.economyDao().getAllCategories().count { it.name == "Gasto de viaje" && !it.deleted })
+
+        assertNull(repository.saveTravelMovement(
+            id = null, tripId = TRIP_ID, serviceId = null, amountCents = 1_000L, categoryId = null,
+            dateEpochDay = today + 1, concept = "Gasto futuro", originalAmountMinor = 1_000L, originalCurrencyCode = "EUR",
+        ))
     }
 
     @Test

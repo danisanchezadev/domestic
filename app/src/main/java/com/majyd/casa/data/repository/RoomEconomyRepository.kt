@@ -106,6 +106,8 @@ class RoomEconomyRepository @Inject constructor(
         if (id != null && current == null) return@withTransaction null
         if (current?.deleted == true) return@withTransaction null
         if (current?.tripId != null && (type != EconomyMovementType.EXPENSE || origin != EconomyMovementOrigin.EXTRAORDINARY)) return@withTransaction null
+        if (current?.tripId != null && (!com.majyd.casa.data.model.TripDateRules.isValidEpochDay(dateEpochDay) ||
+                dateEpochDay > java.time.LocalDate.now().toEpochDay())) return@withTransaction null
         if (origin == EconomyMovementOrigin.EXTRAORDINARY && type != EconomyMovementType.EXPENSE) return@withTransaction null
         if (refundOfMovementId != null) {
             if (origin != EconomyMovementOrigin.EXTRAORDINARY || type != EconomyMovementType.EXPENSE || refundOfMovementId == id) return@withTransaction null
@@ -132,7 +134,16 @@ class RoomEconomyRepository @Inject constructor(
                 }
             }
         }
-        if (current?.tripId != null && (travelOriginalAmountMinor != amountCents || travelOriginalCurrencyCode?.trim()?.uppercase() != "EUR")) return@withTransaction null
+        if (current?.tripId != null) {
+            val preservedCurrency = current.tripOriginalCurrencyCode ?: "EUR"
+            val requestedCurrency = travelOriginalCurrencyCode?.trim()?.uppercase()
+            val originalValuePreserved = if (preservedCurrency == "EUR") {
+                travelOriginalAmountMinor == amountCents
+            } else {
+                travelOriginalAmountMinor == current.tripOriginalAmountMinor
+            }
+            if (requestedCurrency != preservedCurrency || !originalValuePreserved) return@withTransaction null
+        }
         if (category.type != type.name || (category.deleted && (current == null || current.categoryId != categoryId))) return@withTransaction null
         val now = System.currentTimeMillis()
         val previousLegacyReconciled = current?.legacyServicePaidMinor ?: 0L
@@ -176,7 +187,7 @@ class RoomEconomyRepository @Inject constructor(
     }
 
     override suspend fun saveTravelMovement(
-        id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String,
+        id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String?,
         dateEpochDay: Long, concept: String, originalAmountMinor: Long, originalCurrencyCode: String,
         legacyTripExpenseId: String?, reconcileLegacyPaidMinor: Long?,
     ): EconomyMovement? = database.withTransaction {
@@ -184,10 +195,15 @@ class RoomEconomyRepository @Inject constructor(
         val trip = database.tripDao().getActiveTripForHousehold(tripId, device.householdId) ?: return@withTransaction null
         val service = serviceId?.let { database.tripDao().getService(it) }
         if (serviceId != null && (service == null || service.deleted || (service.cancelled && id == null && reconcileLegacyPaidMinor == null) || service.tripId != tripId || service.currencyCode != "EUR")) return@withTransaction null
-        val category = economyDao.getCategory(categoryId) ?: return@withTransaction null
         val currency = originalCurrencyCode.trim().uppercase()
-        if (category.type != EconomyMovementType.EXPENSE.name || category.deleted || amountCents <= 0L || originalAmountMinor != amountCents || currency != "EUR" ||
-            !com.majyd.casa.data.model.TripDateRules.isValidEpochDay(dateEpochDay) || concept.isBlank()) return@withTransaction null
+        if (amountCents <= 0L || originalAmountMinor != amountCents || currency != "EUR" ||
+            !com.majyd.casa.data.model.TripDateRules.isValidEpochDay(dateEpochDay) || dateEpochDay > java.time.LocalDate.now().toEpochDay() || concept.isBlank()) return@withTransaction null
+        val category = when {
+            categoryId != null -> economyDao.getCategory(categoryId) ?: return@withTransaction null
+            serviceId == null && legacyTripExpenseId == null && reconcileLegacyPaidMinor == null -> ensureTravelExpenseCategory(device)
+            else -> return@withTransaction null
+        }
+        if (category.type != EconomyMovementType.EXPENSE.name || category.deleted) return@withTransaction null
         val existingLegacyMovement = if (legacyTripExpenseId != null) {
             val legacy = database.tripDao().getAdditionalExpense(legacyTripExpenseId) ?: return@withTransaction null
             if (legacy.deleted || legacy.tripId != tripId) return@withTransaction null
@@ -228,7 +244,7 @@ class RoomEconomyRepository @Inject constructor(
         val now = System.currentTimeMillis()
         val entity = EconomyMovementEntity(
             id = current?.id ?: id ?: legacyTripExpenseId?.takeUnless { existingLegacyMovement?.deleted == true } ?: UUID.randomUUID().toString(), householdId = device.householdId,
-            type = EconomyMovementType.EXPENSE.name, amountCents = amountCents, categoryId = categoryId,
+            type = EconomyMovementType.EXPENSE.name, amountCents = amountCents, categoryId = category.id,
             dateEpochDay = java.time.YearMonth.from(java.time.LocalDate.ofEpochDay(dateEpochDay)).atDay(1).toEpochDay(),
             deleted = false, createdAt = current?.createdAt ?: now, updatedAt = now, version = (current?.version ?: 0L) + 1L,
             updatedByDevice = device.deviceId, origin = EconomyMovementOrigin.EXTRAORDINARY.name,
@@ -399,6 +415,41 @@ class RoomEconomyRepository @Inject constructor(
     }
 
     private suspend fun enqueueCategory(e: EconomyCategoryEntity, operation: String) = syncOperationRepository.enqueue(e.householdId, e.updatedByDevice, "economy_category", e.id, EconomySyncPayloadCodec.encode(EconomyCategorySyncPayload(e.id, e.householdId, e.type, e.name, e.normalizedName, e.deleted, e.createdAt, e.updatedAt, e.version, e.updatedByDevice)), e.version, e.updatedAt, e.deleted, operation)
+
+    private suspend fun ensureTravelExpenseCategory(device: com.majyd.casa.data.model.DeviceIdentity): EconomyCategoryEntity {
+        val name = "Gasto de viaje"
+        val normalized = Normalizer.normalizeText(name)
+        val existing = economyDao.getCategoryByName(normalized, EconomyMovementType.EXPENSE.name)
+        if (existing != null) {
+            if (!existing.deleted) return existing
+            val restored = existing.copy(
+                deleted = false,
+                updatedAt = System.currentTimeMillis(),
+                version = existing.version + 1,
+                updatedByDevice = device.deviceId,
+            )
+            economyDao.upsertCategory(restored)
+            enqueueCategory(restored, "UPDATE")
+            return restored
+        }
+
+        val now = System.currentTimeMillis()
+        val category = EconomyCategoryEntity(
+            id = "travel-expense-${device.householdId}",
+            householdId = device.householdId,
+            type = EconomyMovementType.EXPENSE.name,
+            name = name,
+            normalizedName = normalized,
+            deleted = false,
+            createdAt = now,
+            updatedAt = now,
+            version = 1,
+            updatedByDevice = device.deviceId,
+        )
+        economyDao.upsertCategory(category)
+        enqueueCategory(category, "CREATE")
+        return category
+    }
     private suspend fun enqueueMovement(e: EconomyMovementEntity, operation: String) = syncOperationRepository.enqueue(
         e.householdId,
         e.updatedByDevice,
@@ -466,6 +517,7 @@ class RoomEconomyRepository @Inject constructor(
         e.tripOriginalCurrencyCode,
         e.legacyTripExpenseId,
         e.legacyServicePaidMinor,
+        e.createdAt,
     )
 
     private fun isValidCurrency(code: String): Boolean = code.length == 3 &&

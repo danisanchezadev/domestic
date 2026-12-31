@@ -37,7 +37,7 @@ interface EconomyRepository {
         travelOriginalCurrencyCode: String? = null,
     ): EconomyMovement?
     suspend fun saveTravelMovement(
-        id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String,
+        id: String?, tripId: String, serviceId: String?, amountCents: Long, categoryId: String?,
         dateEpochDay: Long, concept: String, originalAmountMinor: Long, originalCurrencyCode: String,
         legacyTripExpenseId: String? = null, reconcileLegacyPaidMinor: Long? = null,
     ): EconomyMovement?
