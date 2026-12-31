@@ -5,11 +5,16 @@ import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.PlanActivityEntity
 import com.majyd.casa.data.local.entities.PlanEntity
 import com.majyd.casa.data.local.entities.PlanPreparationEntity
+import com.majyd.casa.data.model.PlanRules
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class PlanSyncApplier @Inject constructor(private val database: CasaDatabase, private val operations: SyncOperationRepository) {
+    private val json = Json { ignoreUnknownKeys = true }
     suspend fun apply(operation: SyncOperation): Boolean {
         if (operations.get(operation.operationId) != null) return true
         return database.withTransaction {
@@ -20,34 +25,42 @@ class PlanSyncApplier @Inject constructor(private val database: CasaDatabase, pr
             val dao = database.planDao()
             val accepted = when (payload.kind) {
                 "plan" -> {
-                    if (payload.name.isBlank() || payload.dateEpochDay < 0 || payload.departureMinutes?.let { it !in 0..1439 } == true) return@withTransaction false
+                    if (payload.name.isBlank() || payload.name.length > PlanRules.NAME_LIMIT || !PlanRules.isValidEpochDay(payload.dateEpochDay) || !PlanRules.isValidTime(payload.departureMinutes)) return@withTransaction false
+                    val people = runCatching { json.decodeFromString(ListSerializer(String.serializer()), payload.participantIdsJson) }.getOrNull()
+                        ?: return@withTransaction false
+                    if (people.distinct().size != people.size) return@withTransaction false
+                    val peopleFromOtherHouseholds = people.any { id ->
+                        database.householdDao().getPerson(id)?.let { person -> person.householdId != payload.householdId } == true
+                    }
+                    if (peopleFromOtherHouseholds) return@withTransaction false
                     val local = dao.getPlan(payload.id)
                     if (local != null && local.householdId != payload.householdId) return@withTransaction false
                     if (local == null || wins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice)) {
                         dao.upsertPlan(PlanEntity(payload.id,payload.householdId,payload.name,payload.dateEpochDay,payload.participantIdsJson,payload.departureMinutes,local?.coverAttachmentId,payload.showInAgenda,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))
-                        if (payload.deleted) {
-                            dao.activeActivities(payload.id).forEach { dao.upsertActivity(it.copy(deleted = true, updatedAt = payload.updatedAt, version = it.version + 1, updatedByDevice = payload.updatedByDevice)) }
-                            dao.activePreparation(payload.id).forEach { dao.upsertPreparation(it.copy(deleted = true, updatedAt = payload.updatedAt, version = it.version + 1, updatedByDevice = payload.updatedByDevice)) }
-                        }
                     }
                     true
                 }
                 "activity" -> {
                     val parent = dao.getPlan(payload.planId) ?: return@withTransaction false
-                    if (parent.householdId != payload.householdId || (parent.deleted && !payload.deleted)) return@withTransaction false
-                    if (payload.name.isBlank() || payload.startMinutes?.let { it !in 0..1439 } == true || payload.endMinutes?.let { it !in 0..1439 || payload.startMinutes == null || it <= payload.startMinutes } == true) return@withTransaction false
-                    val local=dao.getActivity(payload.id)
-                    if (local != null && local.planId != payload.planId) return@withTransaction false
-                    if (local == null || wins(local.version,local.updatedAt,local.updatedByDevice,payload.version,payload.updatedAt,payload.updatedByDevice)) dao.upsertActivity(PlanActivityEntity(payload.id,payload.planId,payload.name,payload.activityType,payload.startMinutes,payload.endMinutes,payload.location,payload.latitude,payload.longitude,payload.notes,payload.completed,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))
-                    true
+                    if (parent.householdId != payload.householdId) return@withTransaction false
+                    if (parent.deleted && !payload.deleted) true else {
+                        if (payload.name.isBlank() || payload.name.length > PlanRules.ACTIVITY_NAME_LIMIT || !PlanRules.isValidActivityTimes(payload.startMinutes, payload.endMinutes)) return@withTransaction false
+                        val local=dao.getActivity(payload.id)
+                        if (local != null && local.planId != payload.planId) return@withTransaction false
+                        if (local == null || wins(local.version,local.updatedAt,local.updatedByDevice,payload.version,payload.updatedAt,payload.updatedByDevice)) dao.upsertActivity(PlanActivityEntity(payload.id,payload.planId,payload.name,payload.activityType,payload.startMinutes,payload.endMinutes,payload.location,payload.latitude,payload.longitude,payload.notes,payload.completed,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))
+                        true
+                    }
                 }
                 "preparation" -> {
                     val parent=dao.getPlan(payload.planId) ?: return@withTransaction false
-                    if(parent.householdId != payload.householdId || (parent.deleted && !payload.deleted) || payload.name.isBlank()) return@withTransaction false
-                    val local=dao.getPreparation(payload.id)
-                    if(local != null && local.planId != payload.planId) return@withTransaction false
-                    if(local == null || wins(local.version,local.updatedAt,local.updatedByDevice,payload.version,payload.updatedAt,payload.updatedByDevice)) dao.upsertPreparation(PlanPreparationEntity(payload.id,payload.planId,payload.name,payload.completed,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))
-                    true
+                    if(parent.householdId != payload.householdId) return@withTransaction false
+                    if (parent.deleted && !payload.deleted) true else {
+                        if (payload.name.isBlank() || payload.name.length > PlanRules.PREPARATION_NAME_LIMIT) return@withTransaction false
+                        val local=dao.getPreparation(payload.id)
+                        if(local != null && local.planId != payload.planId) return@withTransaction false
+                        if(local == null || wins(local.version,local.updatedAt,local.updatedByDevice,payload.version,payload.updatedAt,payload.updatedByDevice)) dao.upsertPreparation(PlanPreparationEntity(payload.id,payload.planId,payload.name,payload.completed,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))
+                        true
+                    }
                 }
                 else -> false
             }

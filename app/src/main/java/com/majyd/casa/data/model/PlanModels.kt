@@ -5,3 +5,4 @@ data class PlanActivityItem(val id: String, val planId: String, val name: String
 data class PlanPreparationItem(val id: String, val planId: String, val name: String, val completed: Boolean, val version: Long)
 
 enum class PlanSection { TODAY, UPCOMING, COMPLETED }
+data class PlanActivitySummary(val planId: String, val count: Int, val firstStartMinutes: Int?)

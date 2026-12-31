@@ -2,7 +2,7 @@
 
 ## Estado
 
-PARCIAL. Se inició la implementación del dominio independiente Planes y se confirmó que la tarjeta/destino `Plans` ya estaba presente en Home, pero conectada a un placeholder.
+PARCIAL. PLA01-R1 consolida los recorridos básicos de creación, ficha, edición y eliminación. La referencia de código al iniciar R1 fue `32744bc9eb763d0dd899f079679862e09d79c9ee`; resultados y límites están en `INFORME_PLA01_R1.md`.
 
 ## Implementado en este estado
 
@@ -10,19 +10,12 @@ PARCIAL. Se inició la implementación del dominio independiente Planes y se con
 - DAO y repositorio Room con comprobaciones de hogar, validación básica, transacciones, versionado y borrado lógico.
 - Migración incremental Room 61→62.
 - Navegación desde la tarjeta existente de Home hacia una pantalla de Planes.
-- Listado agrupado por fecha actual, futuras y pasadas; cabecera usa provisionalmente las ilustraciones de Viajes.
-- Ficha básica con preparación e itinerario, más edición/creación inicial.
-- Encolado de operaciones con payload propio y enrutamiento del applier específico dentro del motor de sincronización existente.
+- Acceso desde Home y pantalla básica de lista/ficha.
+- Encolado inicial de operaciones con payload propio y enrutamiento del applier dentro del motor familiar.
 
 ## Pendiente, no verificado ni declarado conseguido
 
-- Pruebas de sincronización, recuperación de operaciones con dependencia temporal y propagación de tombstones a elementos dependientes.
-- Proyección de Planes en Agenda y retorno desde Agenda a la ficha.
-- Carátulas personalizadas de Planes y ciclo de vida de adjuntos.
-- Formulario completo: validación de horas, editar/eliminar actividades, tipo, ubicación/mapa y notas. La UI actual solo permite el alta simplificada de actividades sin hora y tareas de preparación.
-- Tratamiento visible de errores, estado de carga/error, pruebas de migración, pruebas automatizadas de dominio y pruebas instrumentadas.
-- Verificación de participantes frente al hogar, seis variantes temáticas, adaptación tablet y revisión visual real.
-- Validación de sincronización entre instalaciones.
-- Generación de APK final, commit y push.
+- La compilación y pruebas unitarias/estáticas de R1 pasan; no hubo ADB para revisar visualmente ni ejecutar pruebas instrumentadas.
+- Agenda efectiva, carátulas, UI de tipos/ubicaciones/timeline avanzada y validación integral de sincronización están asignadas a PLA02–PLA05.
 
 No se declara validada la interfaz visual ni la sincronización. No se modificó Economía ni se continuó VIA16-F.
