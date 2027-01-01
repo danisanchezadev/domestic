@@ -1,6 +1,7 @@
 package com.majyd.casa.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +52,18 @@ internal data class ActivityTimelineEntry(
     val interactive: Boolean = true,
 )
 
+internal data class ActivityTimelineColors(
+    val container: Color,
+    val containerBorder: Color? = null,
+    val connector: Color,
+    val highlighted: Color,
+    val onHighlighted: Color,
+    val iconSurface: Color,
+    val content: Color,
+    val supportingContent: Color,
+    val accent: Color,
+)
+
 @Composable
 internal fun ActivityTimeline(
     entries: List<ActivityTimelineEntry>,
@@ -66,14 +80,26 @@ internal fun ActivityTimeline(
     showCompletionMenuAction: Boolean = false,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    colors: ActivityTimelineColors? = null,
 ) {
     if (entries.isEmpty()) return
 
-    val connectorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)
+    val timelineColors = colors ?: ActivityTimelineColors(
+        container = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
+        connector = MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
+        highlighted = MaterialTheme.colorScheme.primary,
+        onHighlighted = MaterialTheme.colorScheme.onPrimary,
+        iconSurface = MaterialTheme.colorScheme.surface,
+        content = MaterialTheme.colorScheme.onSurface,
+        supportingContent = MaterialTheme.colorScheme.onSurfaceVariant,
+        accent = MaterialTheme.colorScheme.primary,
+    )
+    val containerShape = MaterialTheme.shapes.large
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f), MaterialTheme.shapes.large)
+            .background(timelineColors.container, containerShape)
+            .then(timelineColors.containerBorder?.let { Modifier.border(1.dp, it, containerShape) } ?: Modifier)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.Top,
     ) {
@@ -96,7 +122,7 @@ internal fun ActivityTimeline(
                         .drawBehind {
                             if (index > 0) {
                                 drawLine(
-                                    connectorColor,
+                                    timelineColors.connector,
                                     Offset(size.width / 2f, 0f),
                                     Offset(size.width / 2f, size.height / 2f),
                                     strokeWidth = 2.dp.toPx(),
@@ -104,7 +130,7 @@ internal fun ActivityTimeline(
                             }
                             if (index < entries.lastIndex) {
                                 drawLine(
-                                    connectorColor,
+                                    timelineColors.connector,
                                     Offset(size.width / 2f, size.height / 2f),
                                     Offset(size.width / 2f, size.height),
                                     strokeWidth = 2.dp.toPx(),
@@ -115,7 +141,7 @@ internal fun ActivityTimeline(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        color = if (highlighted) timelineColors.highlighted else timelineColors.iconSurface,
                         modifier = Modifier
                             .size(if (highlighted) 54.dp else 36.dp)
                             .then(
@@ -133,9 +159,9 @@ internal fun ActivityTimeline(
                                 entry.icon,
                                 contentDescription = null,
                                 modifier = Modifier.size(if (highlighted) 32.dp else 21.dp),
-                                tint = if (highlighted) MaterialTheme.colorScheme.onPrimary
-                                else if (isPast) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.primary,
+                                tint = if (highlighted) timelineColors.onHighlighted
+                                else if (isPast) timelineColors.supportingContent
+                                else timelineColors.accent,
                             )
                         }
                     }
@@ -149,7 +175,7 @@ internal fun ActivityTimeline(
                         modifier = Modifier.width(68.dp).padding(vertical = 12.dp),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        color = if (isPast) timelineColors.supportingContent else timelineColors.content,
                     )
                 }
                 Column(
@@ -160,13 +186,13 @@ internal fun ActivityTimeline(
                         entry.title,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        color = if (isPast) timelineColors.supportingContent else timelineColors.content,
                     )
                     entry.supportingText?.takeIf(String::isNotBlank)?.let { supporting ->
                         Text(
                             supporting,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = timelineColors.supportingContent,
                         )
                     }
                 }
@@ -176,7 +202,7 @@ internal fun ActivityTimeline(
                             DomesticIcons.Location,
                             "Ver ubicación",
                             modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = timelineColors.accent,
                         )
                     }
                 }
@@ -186,7 +212,7 @@ internal fun ActivityTimeline(
                         onCheckedChange = { onCompletedChange(entry, it) },
                         modifier = Modifier.size(48.dp),
                         enabled = enabled,
-                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
+                        colors = CheckboxDefaults.colors(checkedColor = timelineColors.accent),
                     )
                 }
                 if (onEditClick != null || onDeleteClick != null || (showCompletionMenuAction && onCompletedChange != null)) {
