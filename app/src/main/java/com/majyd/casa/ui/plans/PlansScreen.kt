@@ -425,7 +425,7 @@ private fun PlanFormScreen(
     Scaffold(
         topBar = { FormHeader(if (plan == null) "Nuevo plan" else "Editar plan", ::cancelForm) },
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+            Surface(color = MaterialTheme.colorScheme.background) {
                 Row(
                     Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1009,7 +1009,7 @@ private fun FormHeader(title: String, onBack: () -> Unit) {
         title = { Text(title) },
         navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
         colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.background,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             navigationIconContentColor = MaterialTheme.colorScheme.primary,
         ),

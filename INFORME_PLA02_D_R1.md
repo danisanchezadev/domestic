@@ -52,14 +52,14 @@ La prueba del catálogo comprueba los 46 IDs, unicidad, mapeo explícito de cada
 ## Incidencias y límites
 
 - PLA-R14, composición diferida: preservada mediante filas lazy; el espaciado entre elementos de la lista se eliminó para mantener la superficie agrupada.
-- PLA-R15, contraste/tema: corrección implementada y cubierta por pruebas de ratios en fondos concretos; validación visual real pendiente.
+- PLA-R15, contraste/tema: corrección implementada y cubierta por pruebas de ratios en fondos concretos; inspección visual real realizada en el emulador para el tema morado claro. No se verificaron visualmente las otras cinco variantes.
 - PLA-R17, iconografía/resolutores: fuente única implementada y cobertura automatizada explícita para los 46 mapeos; revisión visual de semántica pendiente.
-- PLA-R18, formularios: estructura y acciones corregidas; no se afirma cierre visual sin inspección en dispositivo.
+- PLA-R18, formularios: estructura y acciones revisadas visualmente en el emulador para Nuevo plan, Nueva actividad y ficha del plan, en morado claro. Se detectaron barras superior/inferior claras separadas del fondo de formulario; se cambiaron sus contenedores a la superficie temática de fondo y se volvió a compilar e instalar el APK. La inspección de la pantalla posterior al arreglo confirmó la continuidad cromática.
 - `CasaTheme` aún tiene un rol secundario morado en tema verde fuera de `PlansTheme`. Se aisló la corrección a Planes; la consolidación global queda fuera de alcance.
 - PLA-R03, PLA-R08, PLA-R11, limpieza física de `completed`/`notes` y auditoría integral de carátulas siguen pendientes en sus fases ya asignadas.
-- ADB no está disponible en `PATH` ni se encontró en las ubicaciones habituales (`%LOCALAPPDATA%\Android\Sdk` o `C:\Program Files\Android`); no fue posible inspeccionar dispositivo, seis variantes, teléfono o tablet.
+- La inspección se realizó en `Medium_Phone_API_36.0` (emulator-5554), usando el SDK en `C:\Users\majyd\AppData\Local\Android\Sdk`. El APK actualizado se instaló sin borrar datos. Se revisaron visualmente el listado, la ficha, Nuevo plan y Nueva actividad en morado claro. No se inspeccionó el selector de tipos ni se cubrieron visualmente las otras cinco combinaciones temáticas, tablet, escalado de fuente o teclado abierto; esas comprobaciones siguen pendientes. No se modificaron ni guardaron datos del plan mostrado.
 - Las verificaciones `verifyIconography`, `verifyThemeIntegration`, `verifyStringEncoding` y `testDebugUnitTest` finalizaron correctamente. El daemon requiere más memoria que 1,5 GB durante KAPT; con 3 GB de heap y 1 GB de metaspace la compilación y las pruebas terminaron correctamente. `assembleDebug` también terminó correctamente.
-- APK generado: `app/build/outputs/apk/debug/app-debug.apk` (SHA-256 `ABEDCCDF81DF4C946B3BDB398B02611E281455FF896FDEE96191CA21780DF208`).
+- APK generado después de la corrección visual: `app/build/outputs/apk/debug/app-debug.apk` (SHA-256 `8A519712FB438B50031295A68BAE2B5B0A0461F114770908C3DAC6F3A1D15B56`).
 - No se afirma sincronización real entre dispositivos.
 
 ## Cambios principales
