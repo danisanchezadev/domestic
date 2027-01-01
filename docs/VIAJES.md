@@ -34,4 +34,4 @@ La aprobación visual del propietario de VIA13-R3 y VIA16-E-R2 sigue siendo prov
 
 ## Catálogo compartido de actividades
 
-Viajes y Planes usan el mismo catálogo de identificadores de actividad (46 tipos), etiquetas y selector agrupado por categoría con búsqueda. PLA02-D amplía el conjunto conservando los identificadores anteriores; no reclasifica ni reescribe actividades históricas. Los tipos añadidos son válidos en persistencia y payloads actuales porque el tipo ya se almacena como identificador de texto. Viajes conserva su mapeo visual previo para tipos existentes; los tipos añadidos usan DomesticIcons disponibles sin cambiar su timeline ni reglas funcionales.
+Viajes y Planes usan `TripActivityCatalog` como fuente única de identificador, etiqueta, categoría e icono para sus 46 tipos; selector, timeline y ficha resuelven la misma definición. Los identificadores anteriores se conservan; no se reclasifican ni reescriben actividades históricas. Los tipos usan recursos Phosphor de `DomesticIcons`; no cambian Room, payloads, reglas temporales, checks, notas ni otros campos de Viajes.

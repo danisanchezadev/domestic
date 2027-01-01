@@ -56,6 +56,42 @@ En app/src/main/java/com/majyd/casa/ui/icons, el enum DomesticIcons limita los r
 | More | dots-three-vertical | regular | ic_ph_dots_three_vertical_regular.xml | Menú de acciones |
 | Expand | caret-down | regular | ic_ph_caret_down_regular.xml | Desplegar |
 | Collapse | caret-up | regular | ic_ph_caret_up_regular.xml | Contraer |
+| ActivityAirplane | airplane | duotone | ic_ph_airplane_duotone.xml | Vuelo |
+| ActivityTrain | train-simple | duotone | ic_ph_train_simple_duotone.xml | Tren |
+| ActivityBus | bus | duotone | ic_ph_bus_duotone.xml | Autobús y otro transporte |
+| ActivityBoat | boat | duotone | ic_ph_boat_duotone.xml | Barco |
+| ActivityCar | car | duotone | ic_ph_car_duotone.xml | Coche |
+| ActivityTaxi | taxi | duotone | ic_ph_taxi_duotone.xml | Taxi o traslado |
+| ActivityWalk | person-simple-walk | duotone | ic_ph_person_simple_walk_duotone.xml | Paseo |
+| ActivityBed | bed | duotone | ic_ph_bed_duotone.xml | Alojamiento y descanso |
+| ActivityDoor | door | duotone | ic_ph_door_duotone.xml | Salida |
+| ActivityDoorOpen | door-open | duotone | ic_ph_door_open_duotone.xml | Entrada |
+| ActivityTheater | mask-happy | duotone | ic_ph_mask_happy_duotone.xml | Teatro |
+| ActivityCinema | film-slate | duotone | ic_ph_film_slate_duotone.xml | Cine |
+| ActivityMuseum | bank | duotone | ic_ph_bank_duotone.xml | Museo y visita cultural |
+| ActivityMusic | music-notes | duotone | ic_ph_music_notes_duotone.xml | Concierto |
+| ActivityExhibition | buildings | duotone | ic_ph_buildings_duotone.xml | Exposición |
+| ActivityCoffee | coffee | duotone | ic_ph_coffee_duotone.xml | Cafetería |
+| ActivityWine | wine | duotone | ic_ph_wine_duotone.xml | Bar |
+| ActivityHamburger | hamburger | duotone | ic_ph_hamburger_duotone.xml | Comida rápida |
+| ActivityTree | tree-evergreen | duotone | ic_ph_tree_evergreen_duotone.xml | Parque |
+| ActivityHiking | person-simple-hike | duotone | ic_ph_person_simple_hike_duotone.xml | Senderismo |
+| ActivityPaw | paw-print | duotone | ic_ph_paw_print_duotone.xml | Zoo |
+| ActivityFish | fish | duotone | ic_ph_fish_duotone.xml | Acuario |
+| ActivityUmbrella | umbrella | duotone | ic_ph_umbrella_duotone.xml | Playa |
+| ActivityGameController | game-controller | duotone | ic_ph_game_controller_duotone.xml | Juegos |
+| ActivitySport | soccer-ball | duotone | ic_ph_soccer_ball_duotone.xml | Deporte |
+| ActivityBicycle | bicycle | duotone | ic_ph_bicycle_duotone.xml | Ciclismo |
+| ActivitySwimmingPool | swimming-pool | duotone | ic_ph_swimming_pool_duotone.xml | Piscina |
+| ActivitySpa | flower-lotus | duotone | ic_ph_flower_lotus_duotone.xml | Spa |
+| ActivityTram | tram | duotone | ic_ph_tram_duotone.xml | Metro |
+| ActivityBasket | basket | duotone | ic_ph_basket_duotone.xml | Mercado |
+| ActivityBalloon | balloon | duotone | ic_ph_balloon_duotone.xml | Celebración |
+| ActivitySignpost | signpost | duotone | ic_ph_signpost_duotone.xml | Visita guiada |
+| ActivityMountains | mountains | duotone | ic_ph_mountains_duotone.xml | Excursión |
+| ActivityStage | microphone-stage | duotone | ic_ph_microphone_stage_duotone.xml | Espectáculo |
+| ActivityClock | clock-countdown | duotone | ic_ph_clock_countdown_duotone.xml | Tiempo libre y horario |
+| ActivityOther | puzzle-piece | duotone | ic_ph_puzzle_piece_duotone.xml | Actividad genérica |
 
 ## Uso y ampliación
 
@@ -82,7 +118,7 @@ Reutilizaciones: Tasks para preparación de viaje, Trips para equipaje, Map para
 
 ## Uso obligatorio
 
-En todos los módulos, incluido Viajes, consultar primero la tabla. Si no existe un identificador apropiado, seguir el procedimiento de incorporación anterior y actualizar la tabla. Preferir Duotone en módulos y Regular en acciones. Conservar tamaño, contraste, descripción, estados y área táctil. Usar roles del tema o colores semánticos y comprobar verde, morado y ultramar en claro y oscuro.
+En todos los módulos, incluido Viajes, consultar primero la tabla. Seleccionar el icono por su significado, no por su mera disponibilidad previa en Domestic. Si no existe un identificador apropiado, seguir el procedimiento de incorporación anterior y actualizar la tabla. Preferir Duotone en módulos y Regular en acciones. Conservar tamaño, contraste, descripción, estados y área táctil. Usar roles del tema o colores semánticos y comprobar verde, morado y ultramar en claro y oscuro.
 
 Ejemplo válido para un componente reutilizable:
 

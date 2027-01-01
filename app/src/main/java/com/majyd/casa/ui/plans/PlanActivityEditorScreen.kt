@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -35,11 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.majyd.casa.data.model.PlanActivityItem
-import com.majyd.casa.data.model.TripActivityTypes
 import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
 import com.majyd.casa.ui.trips.ActivityLocationPickerScreen
 import com.majyd.casa.ui.trips.ActivityTypeSelector
+import com.majyd.casa.ui.trips.TripActivityCatalog
 import com.majyd.casa.ui.trips.TripTimeInput
 import com.majyd.casa.ui.trips.TripTimeRules
 
@@ -79,16 +80,16 @@ internal fun PlanActivityEditorScreen(
     Scaffold(topBar = { ActivityFormHeader(if (original == null) "Nueva actividad" else "Editar actividad", onCancel) }) { insets ->
         Column(Modifier.fillMaxSize().padding(insets)) {
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
+                Modifier.weight(1f).fillMaxWidth().widthIn(max = 680.dp).align(androidx.compose.ui.Alignment.CenterHorizontally)
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedTextField(title, { title = it; localError = null; onClearError() }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre *") }, singleLine = true)
                 Text("Tipo de actividad *", style = MaterialTheme.typography.labelLarge)
                 ActivityTypeSelector(
                     selected = type,
-                    values = TripActivityTypes.values,
+                    values = TripActivityCatalog.ids,
                     onTypeSelected = { type = it; localError = null },
-                    iconForType = ::planActivityIcon,
                     emptySelectionLabel = "Seleccionar tipo",
                 )
                 TripTimeInput("Hora de inicio (opcional)", startHour, startMinute, { startHour = it; onClearError() }, { startMinute = it; onClearError() }, testPrefix = "plan-activity-start", errorMessage = TripTimeRules.validationMessage(startHour, startMinute))
@@ -137,5 +138,10 @@ private fun ActivityFormHeader(title: String, onBack: () -> Unit) {
     androidx.compose.material3.TopAppBar(
         title = { Text(title) },
         navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
+        colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            navigationIconContentColor = MaterialTheme.colorScheme.primary,
+        ),
     )
 }

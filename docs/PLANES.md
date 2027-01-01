@@ -42,15 +42,16 @@ La sustitución posterior debe limitarse al resolvedor central de recursos de Pl
 
 - Las actividades de Planes no presentan controles ni acciones para marcarlas realizadas o pendientes. Preparación conserva sus checks.
 - El icono de cada actividad se deriva del tipo elegido por el usuario. Las altas requieren selección explícita; las ediciones mantienen el tipo guardado.
-- El catálogo de tipos sigue siendo el compartido con Viajes. Planes adapta solo la resolución visual a iconos `DomesticIcons` existentes; Viajes conserva su mapeo.
+- Planes y Viajes resuelven identificador, nombre, categoría e icono desde `TripActivityCatalog`; selector, timeline y ficha individual comparten el mismo icono.
 - El foco actual/siguiente depende exclusivamente de la fecha del plan y los horarios. El campo Room/payload `completed` se conserva por compatibilidad y las ediciones de otros campos lo preservan, pero ya no participa en la interfaz ni en el foco de Planes.
 
 ## PLA02-D consolidado
 
-- El catálogo de actividades es compartido con Viajes y ofrece 46 identificadores, conservando los 23 identificadores históricos y añadiendo los tipos aprobados que no tenían equivalente. El selector agrupa las opciones en Cultura y espectáculos, Restauración, Ocio y naturaleza, Deporte y bienestar, Transporte, y Compras y otros; mantiene búsqueda y compatibilidad con valores antiguos/desconocidos.
+- El catálogo de actividades es compartido con Viajes y ofrece 46 identificadores, conservando los 23 identificadores históricos y añadiendo los tipos aprobados que no tenían equivalente. Una sola entrada por identificador define nombre, categoría e icono Phosphor semántico; selector, timeline y ficha no mantienen resolutores visuales paralelos. El selector conserva grupos, búsqueda y compatibilidad con valores antiguos/desconocidos.
 - Las notas no se muestran ni se editan en Planes. No se migran ni borran las notas existentes; guardar otros cambios conserva el valor legacy.
 - La ficha presenta nombre, fecha larga en español y participantes, seguida por dos acciones de igual jerarquía (Añadir preparación y Añadir actividad), preparación solo si tiene tareas e itinerario. Las acciones de creación no se duplican en los títulos de sección.
 - La salida se muestra dentro de la timeline con un icono neutral, sin convertirse en una actividad. El itinerario vacío aparece solo si no hay ni actividades ni hora de salida.
 - El detalle de actividad presenta identidad centrada y una única superficie para horario y ubicación; oculta bloques sin información y ofrece volver/editar/eliminar en la parte superior.
 - Planes deriva los roles Material de `HomePalette` para que botones, campos, selectores y superficies mantengan el tema seleccionado en verde, morado y ultramar, claro y oscuro.
+- `PlansTheme` aplica los roles de superficie de Material 3 usados por diálogos, y el contraste de contenido/controles se verifica contra las superficies concretas en las seis variantes. Los formularios conservan los componentes compartidos de fecha, hora, ubicación, participantes y tipos; las acciones de guardar/cancelar quedan fijas en la zona inferior y el cuerpo se desplaza.
 - La opción Mostrar en Agenda sigue persistida; todavía no proyecta planes en Agenda (PLA04) y no muestra referencias internas a fases en la interfaz.

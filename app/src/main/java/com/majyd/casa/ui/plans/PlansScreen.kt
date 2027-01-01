@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
@@ -89,6 +91,7 @@ import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
 import com.majyd.casa.ui.trips.TripTimeInput
 import com.majyd.casa.ui.trips.TripTimeRules
+import com.majyd.casa.ui.trips.activityTypeIcon
 import com.majyd.casa.ui.trips.LocalTripCoverImage
 import com.majyd.casa.ui.trips.TripCoverCropDialog
 import com.majyd.casa.ui.trips.decodeTripCover
@@ -419,8 +422,38 @@ private fun PlanFormScreen(
     var datePicker by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     val timeError = TripTimeRules.validationMessage(departureHour, departureMinute)
-    Scaffold(topBar = { FormHeader(if (plan == null) "Nuevo plan" else "Editar plan", ::cancelForm) }) { insets ->
-        Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 18.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Scaffold(
+        topBar = { FormHeader(if (plan == null) "Nuevo plan" else "Editar plan", ::cancelForm) },
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TextButton(onClick = ::cancelForm, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Cancelar") }
+                    androidx.compose.material3.Button(onClick = {
+                        val normalized = name.trim()
+                        val minutes = TripTimeRules.toMinutes(departureHour, departureMinute)
+                        localError = when {
+                            normalized.isEmpty() -> "Escribe el nombre del plan."
+                            normalized.length > 120 -> "El nombre no puede superar 120 caracteres."
+                            timeError != null -> timeError
+                            else -> null
+                        }
+                        if (localError == null) onSave(normalized, date, participants, minutes, agenda, coverId, pendingCoverDraftId, cropScale, cropOffsetX, cropOffsetY)
+                    }, enabled = !saving && !coverProcessing, modifier = Modifier.weight(1f)) {
+                        if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Guardar")
+                    }
+                }
+            }
+        },
+    ) { insets ->
+        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.fillMaxSize().widthIn(max = 680.dp)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
             OutlinedTextField(name, { name = it; localError = null; onClearError() }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre del plan") }, singleLine = true, isError = localError != null)
             if (pendingCoverDraftId != null || coverId != null) {
                 LocalTripCoverImage(pendingCoverDraftId ?: coverId ?: "", viewModel, cropScale, cropOffsetX, cropOffsetY, Modifier.fillMaxWidth().height(116.dp), fallbackRes = themedHeader(colorTheme), isDraft = pendingCoverDraftId != null)
@@ -480,23 +513,8 @@ private fun PlanFormScreen(
                 Switch(agenda, { agenda = it })
             }
             (localError ?: routeError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(onClick = ::cancelForm, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Cancelar") }
-                androidx.compose.material3.Button(onClick = {
-                    val normalized = name.trim()
-                    val minutes = TripTimeRules.toMinutes(departureHour, departureMinute)
-                    localError = when {
-                        normalized.isEmpty() -> "Escribe el nombre del plan."
-                        normalized.length > 120 -> "El nombre no puede superar 120 caracteres."
-                        timeError != null -> timeError
-                        else -> null
-                    }
-                    if (localError == null) onSave(normalized, date, participants, minutes, agenda, coverId, pendingCoverDraftId, cropScale, cropOffsetX, cropOffsetY)
-                }, enabled = !saving, modifier = Modifier.weight(1f)) {
-                    if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Guardar")
-                }
+                Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.height(20.dp))
         }
     }
     if (datePicker) DomesticDatePickerDialog(date, onDateSelected = { date = it; datePicker = false }, onDismiss = { datePicker = false })
@@ -637,7 +655,7 @@ private fun PlanDetailScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(palette.background),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
             Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(24.dp))) {
@@ -765,7 +783,7 @@ private fun PlanDetailScreen(
                         com.majyd.casa.ui.components.ActivityTimelineEntry(
                             id = activity.id,
                             title = activity.name,
-                            icon = planActivityIcon(activity.type),
+                            icon = activityTypeIcon(activity.type),
                             timeLabel = activity.startMinutes?.let(TripTimeRules::format),
                             supportingText = activity.endMinutes?.let { "Hasta ${TripTimeRules.format(it)}" },
                             location = activity.location.takeIf(String::isNotBlank),
@@ -835,7 +853,7 @@ private fun ActivityDetailsForPlan(
         ) {
             Surface(shape = CircleShape, color = palette.accentSoft, border = BorderStroke(1.dp, palette.border)) {
                 Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-                    DomesticIcon(planActivityIcon(item.type), null, Modifier.size(38.dp), tint = palette.accent)
+                    DomesticIcon(activityTypeIcon(item.type), null, Modifier.size(38.dp), tint = palette.accent)
                 }
             }
             Text(item.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = palette.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -853,7 +871,7 @@ private fun ActivityDetailsForPlan(
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (hasTime) {
                             ActivityInfoRow(
-                                icon = DomesticIcons.Calendar,
+                                icon = DomesticIcons.ActivityClock,
                                 label = "Horario",
                                 value = when {
                                     item.startMinutes != null && item.endMinutes != null -> "${TripTimeRules.format(item.startMinutes)} – ${TripTimeRules.format(item.endMinutes)}"
@@ -987,12 +1005,20 @@ private fun PreparationEditorDialog(
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun FormHeader(title: String, onBack: () -> Unit) {
-    androidx.compose.material3.TopAppBar(title = { Text(title) }, navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } })
+    androidx.compose.material3.TopAppBar(
+        title = { Text(title) },
+        navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
+        colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            navigationIconContentColor = MaterialTheme.colorScheme.primary,
+        ),
+    )
 }
 
 @Composable
 private fun SectionTitle(value: String, palette: HomePalette) {
-    Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = palette.onSurface)
+    Text(value, Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = palette.onSurface)
 }
 
 private fun relevantStart(plan: PlanItem, summaries: Map<String, com.majyd.casa.data.model.PlanActivitySummary>): Int? =

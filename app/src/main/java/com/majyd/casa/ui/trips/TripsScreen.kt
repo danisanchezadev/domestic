@@ -91,7 +91,6 @@ import android.widget.Toast
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.AppPreferences
 import com.majyd.casa.data.model.ColorTheme
-import com.majyd.casa.data.model.TripActivityTypes
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.files.TripAttachmentStore
 import com.majyd.casa.data.model.TripStatus

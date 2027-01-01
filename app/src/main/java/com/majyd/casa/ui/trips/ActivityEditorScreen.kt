@@ -65,7 +65,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.majyd.casa.data.model.ColorTheme
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripActivityRules
-import com.majyd.casa.data.model.TripActivityTypes
 import com.majyd.casa.data.model.TripItem
 import com.majyd.casa.data.model.TripServiceItem
 import com.majyd.casa.data.files.TripAttachmentStore
@@ -120,7 +119,7 @@ internal fun ActivityEditorScreen(
     var endHour by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(initialEnd?.first?.toString()?.padStart(2, '0').orEmpty()) }
     var endMinute by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(initialEnd?.second?.toString()?.padStart(2, '0').orEmpty()) }
     var date by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(initialDate ?: seed?.dateEpochDay) }
-    val availableTypes = remember(existing?.type, seed?.activityType) { (TripActivityTypes.values + listOfNotNull(existing?.type, seed?.activityType)).distinct() }
+    val availableTypes = remember(existing?.type, seed?.activityType) { (TripActivityCatalog.ids + listOfNotNull(existing?.type, seed?.activityType)).distinct() }
     var type by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(existing?.type ?: seed?.activityType ?: availableTypes.first()) }
     var location by rememberSaveable(trip.id, existing?.id, seedKey) { mutableStateOf(existing?.location ?: seed?.location.orEmpty()) }
     var latitude by rememberSaveable(trip.id, existing?.id) { mutableStateOf(existing?.locationLatitude) }
@@ -431,7 +430,6 @@ internal fun ActivityTypeSelector(
     selected: String,
     values: List<String>,
     onTypeSelected: (String) -> Unit,
-    iconForType: (String) -> DomesticIcons = ::activityTypeIcon,
     emptySelectionLabel: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -451,7 +449,7 @@ internal fun ActivityTypeSelector(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Surface(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().testTag("trip-activity-type-selector"), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                DomesticIcon(iconForType(selected), null, tint = MaterialTheme.colorScheme.primary)
+                DomesticIcon(activityTypeIcon(selected), null, tint = MaterialTheme.colorScheme.primary)
                 val selectedLabel = if (selected.isBlank()) emptySelectionLabel ?: activityTypeLabel(selected) else activityTypeLabel(selected)
                 Text(selectedLabel, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge)
                 DomesticIcon(DomesticIcons.Expand, "Elegir tipo")
@@ -466,7 +464,7 @@ internal fun ActivityTypeSelector(
                     categoryValues.forEach { value ->
                         Surface(onClick = { onTypeSelected(value); expanded = false }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = if (value == selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                DomesticIcon(iconForType(value), null, tint = MaterialTheme.colorScheme.primary)
+                                DomesticIcon(activityTypeIcon(value), null, tint = MaterialTheme.colorScheme.primary)
                                 Text(activityTypeLabel(value), Modifier.weight(1f).padding(start = 10.dp))
                                 if (value == selected) DomesticIcon(DomesticIcons.Confirm, "Seleccionado", tint = MaterialTheme.colorScheme.primary)
                             }

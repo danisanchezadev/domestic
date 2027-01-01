@@ -78,7 +78,6 @@ import com.majyd.casa.data.model.Person
 import com.majyd.casa.data.model.TripActivityDashboardRules
 import com.majyd.casa.data.model.TripActivityItem
 import com.majyd.casa.data.model.TripActivityPhase
-import com.majyd.casa.data.model.TripActivityTypes
 import com.majyd.casa.data.model.TripCatalog
 import com.majyd.casa.data.model.TripCatalogDecisionItem
 import com.majyd.casa.data.model.TripItem

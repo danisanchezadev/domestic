@@ -3,64 +3,72 @@ package com.majyd.casa.ui.trips
 import com.majyd.casa.ui.icons.DomesticIcons
 import java.util.Locale
 
-internal data class TripActivityPresentation(val label: String, val icon: DomesticIcons)
+internal data class TripActivityPresentation(
+    val id: String,
+    val label: String,
+    val category: String,
+    val icon: DomesticIcons,
+)
 
-internal fun tripActivityPresentation(type: String): TripActivityPresentation = when (type.uppercase(Locale.ROOT)) {
-    "FLIGHT" -> TripActivityPresentation("Vuelo", DomesticIcons.Trips)
-    "TRAIN" -> TripActivityPresentation("Tren", DomesticIcons.Trips)
-    "BUS" -> TripActivityPresentation("Autobús", DomesticIcons.Trips)
-    "BOAT" -> TripActivityPresentation("Barco", DomesticIcons.Trips)
-    "CAR" -> TripActivityPresentation("Coche", DomesticIcons.Trips)
-    "TAXI_TRANSFER" -> TripActivityPresentation("Taxi o traslado", DomesticIcons.Trips)
-    "OTHER_TRANSPORT", "TRANSPORT" -> TripActivityPresentation("Otro transporte", DomesticIcons.Trips)
-    "WALK" -> TripActivityPresentation("Paseo", DomesticIcons.Map)
-    "ACCOMMODATION", "LODGING" -> TripActivityPresentation("Alojamiento", DomesticIcons.Household)
-    "CHECK_IN" -> TripActivityPresentation("Entrada", DomesticIcons.Calendar)
-    "CHECK_OUT" -> TripActivityPresentation("Salida", DomesticIcons.Calendar)
-    "RESTAURANT" -> TripActivityPresentation("Restaurante", DomesticIcons.Lunch)
-    "THEATER" -> TripActivityPresentation("Teatro", DomesticIcons.Plans)
-    "CINEMA" -> TripActivityPresentation("Cine", DomesticIcons.Calendar)
-    "MUSEUM" -> TripActivityPresentation("Museo", DomesticIcons.RecipeBook)
-    "CONCERT" -> TripActivityPresentation("Concierto", DomesticIcons.Groups)
-    "EXHIBITION" -> TripActivityPresentation("Exposición", DomesticIcons.Information)
-    "CAFETERIA" -> TripActivityPresentation("Cafetería", DomesticIcons.Lunch)
-    "BAR" -> TripActivityPresentation("Bar", DomesticIcons.Dinner)
-    "FAST_FOOD" -> TripActivityPresentation("Comida rápida", DomesticIcons.Shopping)
-    "PARK" -> TripActivityPresentation("Parque", DomesticIcons.Home)
-    "HIKING" -> TripActivityPresentation("Senderismo", DomesticIcons.Map)
-    "ZOO" -> TripActivityPresentation("Zoo", DomesticIcons.People)
-    "AQUARIUM" -> TripActivityPresentation("Acuario", DomesticIcons.Wifi)
-    "THEME_PARK" -> TripActivityPresentation("Parque temático", DomesticIcons.Plans)
-    "BEACH" -> TripActivityPresentation("Playa", DomesticIcons.Map)
-    "GAMES" -> TripActivityPresentation("Juegos", DomesticIcons.Shopping)
-    "SPORT" -> TripActivityPresentation("Deporte", DomesticIcons.Timer)
-    "CYCLING" -> TripActivityPresentation("Ciclismo", DomesticIcons.Trips)
-    "POOL" -> TripActivityPresentation("Piscina", DomesticIcons.Wifi)
-    "SPA" -> TripActivityPresentation("Spa", DomesticIcons.Timer)
-    "METRO" -> TripActivityPresentation("Metro", DomesticIcons.Map)
-    "MARKET" -> TripActivityPresentation("Mercado", DomesticIcons.Shopping)
-    "MEETING" -> TripActivityPresentation("Reunión", DomesticIcons.People)
-    "CELEBRATION" -> TripActivityPresentation("Celebración", DomesticIcons.Groups)
-    "CULTURAL_VISIT" -> TripActivityPresentation("Visita cultural", DomesticIcons.Map)
-    "TOURIST_VISIT" -> TripActivityPresentation("Visita", DomesticIcons.Map)
-    "GUIDED_TOUR" -> TripActivityPresentation("Visita guiada", DomesticIcons.Map)
-    "EXCURSION" -> TripActivityPresentation("Excursión", DomesticIcons.Map)
-    "SHOW" -> TripActivityPresentation("Espectáculo", DomesticIcons.Plans)
-    "SHOPPING" -> TripActivityPresentation("Compras", DomesticIcons.Shopping)
-    "REST" -> TripActivityPresentation("Descanso", DomesticIcons.Calendar)
-    "FREE_TIME" -> TripActivityPresentation("Tiempo libre", DomesticIcons.Calendar)
-    else -> TripActivityPresentation("Actividad", DomesticIcons.Calendar)
+internal object TripActivityCatalog {
+    val entries = listOf(
+        TripActivityPresentation("FLIGHT", "Vuelo", "Transporte", DomesticIcons.ActivityAirplane),
+        TripActivityPresentation("TRAIN", "Tren", "Transporte", DomesticIcons.ActivityTrain),
+        TripActivityPresentation("BUS", "Autobús", "Transporte", DomesticIcons.ActivityBus),
+        TripActivityPresentation("BOAT", "Barco", "Transporte", DomesticIcons.ActivityBoat),
+        TripActivityPresentation("CAR", "Coche", "Transporte", DomesticIcons.ActivityCar),
+        TripActivityPresentation("TAXI_TRANSFER", "Taxi o traslado", "Transporte", DomesticIcons.ActivityTaxi),
+        TripActivityPresentation("OTHER_TRANSPORT", "Otro transporte", "Transporte", DomesticIcons.ActivityBus),
+        TripActivityPresentation("WALK", "Paseo", "Ocio y naturaleza", DomesticIcons.ActivityWalk),
+        TripActivityPresentation("TRANSPORT", "Otro transporte", "Transporte", DomesticIcons.ActivityBus),
+        TripActivityPresentation("ACCOMMODATION", "Alojamiento", "Compras y otros", DomesticIcons.ActivityBed),
+        TripActivityPresentation("LODGING", "Alojamiento", "Compras y otros", DomesticIcons.ActivityBed),
+        TripActivityPresentation("CHECK_IN", "Entrada", "Compras y otros", DomesticIcons.ActivityDoorOpen),
+        TripActivityPresentation("CHECK_OUT", "Salida", "Compras y otros", DomesticIcons.ActivityDoor),
+        TripActivityPresentation("RESTAURANT", "Restaurante", "Restauración", DomesticIcons.Lunch),
+        TripActivityPresentation("CULTURAL_VISIT", "Visita cultural", "Cultura y espectáculos", DomesticIcons.ActivityMuseum),
+        TripActivityPresentation("TOURIST_VISIT", "Visita", "Ocio y naturaleza", DomesticIcons.Location),
+        TripActivityPresentation("GUIDED_TOUR", "Visita guiada", "Cultura y espectáculos", DomesticIcons.ActivitySignpost),
+        TripActivityPresentation("EXCURSION", "Excursión", "Ocio y naturaleza", DomesticIcons.ActivityMountains),
+        TripActivityPresentation("SHOW", "Espectáculo", "Cultura y espectáculos", DomesticIcons.ActivityStage),
+        TripActivityPresentation("SHOPPING", "Compras", "Compras y otros", DomesticIcons.Shopping),
+        TripActivityPresentation("REST", "Descanso", "Deporte y bienestar", DomesticIcons.ActivityBed),
+        TripActivityPresentation("FREE_TIME", "Tiempo libre", "Deporte y bienestar", DomesticIcons.ActivityClock),
+        TripActivityPresentation("OTHER", "Actividad", "Compras y otros", DomesticIcons.ActivityOther),
+        TripActivityPresentation("THEATER", "Teatro", "Cultura y espectáculos", DomesticIcons.ActivityTheater),
+        TripActivityPresentation("CINEMA", "Cine", "Cultura y espectáculos", DomesticIcons.ActivityCinema),
+        TripActivityPresentation("MUSEUM", "Museo", "Cultura y espectáculos", DomesticIcons.ActivityMuseum),
+        TripActivityPresentation("CONCERT", "Concierto", "Cultura y espectáculos", DomesticIcons.ActivityMusic),
+        TripActivityPresentation("EXHIBITION", "Exposición", "Cultura y espectáculos", DomesticIcons.ActivityExhibition),
+        TripActivityPresentation("CAFETERIA", "Cafetería", "Restauración", DomesticIcons.ActivityCoffee),
+        TripActivityPresentation("BAR", "Bar", "Restauración", DomesticIcons.ActivityWine),
+        TripActivityPresentation("FAST_FOOD", "Comida rápida", "Restauración", DomesticIcons.ActivityHamburger),
+        TripActivityPresentation("PARK", "Parque", "Ocio y naturaleza", DomesticIcons.ActivityTree),
+        TripActivityPresentation("HIKING", "Senderismo", "Ocio y naturaleza", DomesticIcons.ActivityHiking),
+        TripActivityPresentation("ZOO", "Zoo", "Ocio y naturaleza", DomesticIcons.ActivityPaw),
+        TripActivityPresentation("AQUARIUM", "Acuario", "Ocio y naturaleza", DomesticIcons.ActivityFish),
+        TripActivityPresentation("THEME_PARK", "Parque temático", "Ocio y naturaleza", DomesticIcons.Plans),
+        TripActivityPresentation("BEACH", "Playa", "Ocio y naturaleza", DomesticIcons.ActivityUmbrella),
+        TripActivityPresentation("GAMES", "Juegos", "Ocio y naturaleza", DomesticIcons.ActivityGameController),
+        TripActivityPresentation("SPORT", "Deporte", "Deporte y bienestar", DomesticIcons.ActivitySport),
+        TripActivityPresentation("CYCLING", "Ciclismo", "Deporte y bienestar", DomesticIcons.ActivityBicycle),
+        TripActivityPresentation("POOL", "Piscina", "Deporte y bienestar", DomesticIcons.ActivitySwimmingPool),
+        TripActivityPresentation("SPA", "Spa", "Deporte y bienestar", DomesticIcons.ActivitySpa),
+        TripActivityPresentation("METRO", "Metro", "Transporte", DomesticIcons.ActivityTram),
+        TripActivityPresentation("MARKET", "Mercado", "Compras y otros", DomesticIcons.ActivityBasket),
+        TripActivityPresentation("MEETING", "Reunión", "Compras y otros", DomesticIcons.Groups),
+        TripActivityPresentation("CELEBRATION", "Celebración", "Compras y otros", DomesticIcons.ActivityBalloon),
+    )
+
+    val ids: List<String> = entries.map(TripActivityPresentation::id)
+
+    private val byId = entries.associateBy(TripActivityPresentation::id)
+
+    fun presentation(type: String): TripActivityPresentation =
+        byId[type.uppercase(Locale.ROOT)]
+            ?: TripActivityPresentation(type, "Actividad", "Compras y otros", DomesticIcons.Calendar)
 }
 
-internal fun activityTypeCategory(type: String): String = when (type.uppercase(Locale.ROOT)) {
-    "THEATER", "CINEMA", "MUSEUM", "CONCERT", "EXHIBITION", "SHOW", "CULTURAL_VISIT", "GUIDED_TOUR" -> "Cultura y espectáculos"
-    "CAFETERIA", "RESTAURANT", "BAR", "FAST_FOOD" -> "Restauración"
-    "WALK", "PARK", "HIKING", "ZOO", "AQUARIUM", "THEME_PARK", "BEACH", "GAMES", "EXCURSION", "TOURIST_VISIT" -> "Ocio y naturaleza"
-    "SPORT", "CYCLING", "POOL", "SPA", "REST", "FREE_TIME" -> "Deporte y bienestar"
-    "FLIGHT", "TRAIN", "BUS", "BOAT", "CAR", "TAXI_TRANSFER", "OTHER_TRANSPORT", "TRANSPORT", "METRO" -> "Transporte"
-    "SHOPPING", "MARKET", "MEETING", "CELEBRATION", "OTHER" -> "Compras y otros"
-    else -> "Compras y otros"
-}
-
-internal fun activityTypeIcon(type: String): DomesticIcons = tripActivityPresentation(type).icon
-internal fun activityTypeLabel(type: String): String = tripActivityPresentation(type).label
+internal fun activityTypeCategory(type: String): String = TripActivityCatalog.presentation(type).category
+internal fun activityTypeIcon(type: String): DomesticIcons = TripActivityCatalog.presentation(type).icon
+internal fun activityTypeLabel(type: String): String = TripActivityCatalog.presentation(type).label
