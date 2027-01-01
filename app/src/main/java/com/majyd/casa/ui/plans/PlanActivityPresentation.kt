@@ -5,6 +5,27 @@ import java.util.Locale
 
 internal fun planActivityIcon(type: String): DomesticIcons = when (type.uppercase(Locale.ROOT)) {
     "FLIGHT", "TRAIN", "BUS", "BOAT", "CAR", "TAXI_TRANSFER", "OTHER_TRANSPORT", "TRANSPORT" -> DomesticIcons.Trips
+    "THEATER" -> DomesticIcons.Plans
+    "CINEMA" -> DomesticIcons.Calendar
+    "MUSEUM" -> DomesticIcons.RecipeBook
+    "CONCERT" -> DomesticIcons.Groups
+    "EXHIBITION" -> DomesticIcons.Information
+    "CAFETERIA" -> DomesticIcons.Lunch
+    "BAR" -> DomesticIcons.Dinner
+    "FAST_FOOD" -> DomesticIcons.Shopping
+    "PARK" -> DomesticIcons.Home
+    "HIKING" -> DomesticIcons.Map
+    "ZOO" -> DomesticIcons.People
+    "AQUARIUM", "POOL" -> DomesticIcons.Wifi
+    "THEME_PARK" -> DomesticIcons.Trips
+    "BEACH" -> DomesticIcons.Map
+    "GAMES" -> DomesticIcons.Shopping
+    "SPORT", "SPA" -> DomesticIcons.Timer
+    "CYCLING" -> DomesticIcons.Trips
+    "METRO" -> DomesticIcons.Map
+    "MARKET" -> DomesticIcons.Shopping
+    "MEETING" -> DomesticIcons.Contacts
+    "CELEBRATION" -> DomesticIcons.Groups
     "WALK", "CULTURAL_VISIT" -> DomesticIcons.Map
     "TOURIST_VISIT" -> DomesticIcons.Location
     "GUIDED_TOUR" -> DomesticIcons.People

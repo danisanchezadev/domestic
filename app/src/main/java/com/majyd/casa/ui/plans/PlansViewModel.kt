@@ -185,9 +185,8 @@ class PlansViewModel @Inject constructor(
         location: String,
         latitude: Double?,
         longitude: Double?,
-        notes: String,
     ): Boolean = runOperation("No se pudo guardar la actividad. Comprueba sus datos e inténtalo de nuevo.") {
-        plans.saveActivity(existing, plan, title, type, start, end, location, latitude, longitude, notes)
+        plans.saveActivity(existing, plan, title, type, start, end, location, latitude, longitude, existing?.notes.orEmpty())
     }
 
     suspend fun removeActivity(item: PlanActivityItem): Boolean = runOperation("No se pudo eliminar la actividad. Puede haber cambiado en otro dispositivo.") {

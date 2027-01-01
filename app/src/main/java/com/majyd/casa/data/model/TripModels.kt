@@ -355,7 +355,16 @@ object TripCostCalculations {
 }
 
 object TripActivityTypes {
-    val values = listOf("FLIGHT", "TRAIN", "BUS", "BOAT", "CAR", "TAXI_TRANSFER", "OTHER_TRANSPORT", "WALK", "TRANSPORT", "ACCOMMODATION", "LODGING", "CHECK_IN", "CHECK_OUT", "RESTAURANT", "CULTURAL_VISIT", "TOURIST_VISIT", "GUIDED_TOUR", "EXCURSION", "SHOW", "SHOPPING", "REST", "FREE_TIME", "OTHER")
+    val values = listOf(
+        // Existing identifiers remain stable for persisted trips and plans.
+        "FLIGHT", "TRAIN", "BUS", "BOAT", "CAR", "TAXI_TRANSFER", "OTHER_TRANSPORT", "WALK", "TRANSPORT",
+        "ACCOMMODATION", "LODGING", "CHECK_IN", "CHECK_OUT", "RESTAURANT", "CULTURAL_VISIT", "TOURIST_VISIT",
+        "GUIDED_TOUR", "EXCURSION", "SHOW", "SHOPPING", "REST", "FREE_TIME", "OTHER",
+        // Additional shared activity types.
+        "THEATER", "CINEMA", "MUSEUM", "CONCERT", "EXHIBITION", "CAFETERIA", "BAR", "FAST_FOOD", "PARK",
+        "HIKING", "ZOO", "AQUARIUM", "THEME_PARK", "BEACH", "GAMES", "SPORT", "CYCLING", "POOL", "SPA",
+        "METRO", "MARKET", "MEETING", "CELEBRATION",
+    )
 }
 
 object TripPreparationRules {

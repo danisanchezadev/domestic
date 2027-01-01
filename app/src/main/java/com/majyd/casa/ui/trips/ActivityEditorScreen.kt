@@ -440,6 +440,14 @@ internal fun ActivityTypeSelector(
         val normalized = ActivityEditorRules.normalizeSearch(query)
         values.filter { ActivityEditorRules.normalizeSearch(activityTypeLabel(it)).contains(normalized) }
     }
+    val groups = remember(filtered) {
+        val order = listOf(
+            "Cultura y espectáculos", "Restauración", "Ocio y naturaleza",
+            "Deporte y bienestar", "Transporte", "Compras y otros",
+        )
+        val byCategory = filtered.groupBy(::activityTypeCategory)
+        order.mapNotNull { category -> byCategory[category]?.let { category to it } }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Surface(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().testTag("trip-activity-type-selector"), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -453,12 +461,15 @@ internal fun ActivityTypeSelector(
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("trip-activity-type-search"), label = { Text("Buscar tipo") }, singleLine = true)
             Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (filtered.isEmpty()) Text("No hay tipos que coincidan.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                filtered.forEach { value ->
-                    Surface(onClick = { onTypeSelected(value); expanded = false }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = if (value == selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DomesticIcon(iconForType(value), null, tint = MaterialTheme.colorScheme.primary)
-                            Text(activityTypeLabel(value), Modifier.weight(1f).padding(start = 10.dp))
-                            if (value == selected) DomesticIcon(DomesticIcons.Confirm, "Seleccionado", tint = MaterialTheme.colorScheme.primary)
+                groups.forEach { (category, categoryValues) ->
+                    Text(category, Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    categoryValues.forEach { value ->
+                        Surface(onClick = { onTypeSelected(value); expanded = false }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = if (value == selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                DomesticIcon(iconForType(value), null, tint = MaterialTheme.colorScheme.primary)
+                                Text(activityTypeLabel(value), Modifier.weight(1f).padding(start = 10.dp))
+                                if (value == selected) DomesticIcon(DomesticIcons.Confirm, "Seleccionado", tint = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }

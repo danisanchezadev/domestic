@@ -50,7 +50,7 @@ internal fun PlanActivityEditorScreen(
     error: String?,
     onClearError: () -> Unit,
     onCancel: () -> Unit,
-    onSave: (PlanActivityItem?, String, String, Int?, Int?, String, Double?, Double?, String) -> Unit,
+    onSave: (PlanActivityItem?, String, String, Int?, Int?, String, Double?, Double?) -> Unit,
 ) {
     var title by rememberSaveable(original?.id) { mutableStateOf(original?.name.orEmpty()) }
     var type by rememberSaveable(original?.id) { mutableStateOf(original?.type.orEmpty()) }
@@ -61,7 +61,6 @@ internal fun PlanActivityEditorScreen(
     var location by rememberSaveable(original?.id) { mutableStateOf(original?.location.orEmpty()) }
     var latitude by rememberSaveable(original?.id) { mutableStateOf(original?.latitude) }
     var longitude by rememberSaveable(original?.id) { mutableStateOf(original?.longitude) }
-    var notes by rememberSaveable(original?.id) { mutableStateOf(original?.notes.orEmpty()) }
     var localError by remember { mutableStateOf<String?>(null) }
     var choosingLocation by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -105,7 +104,6 @@ internal fun PlanActivityEditorScreen(
                     } else Uri.parse("geo:0,0?q=${Uri.encode(location)}")
                     try { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: ActivityNotFoundException) { localError = "No hay una aplicación de mapas disponible." }
                 }) { DomesticIcon(DomesticIcons.Location, null); Text(" Abrir ubicación") }
-                OutlinedTextField(notes, { notes = it; onClearError() }, Modifier.fillMaxWidth(), label = { Text("Notas (opcional)") }, minLines = 3)
                 (localError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.height(8.dp))
             }
@@ -126,7 +124,7 @@ internal fun PlanActivityEditorScreen(
                         start != null && end != null && end <= start -> "La hora de finalización debe ser posterior al inicio."
                         else -> null
                     }
-                    if (localError == null) onSave(original, title.trim(), type, start, end, location.trim(), latitude, longitude, notes.trim())
+                    if (localError == null) onSave(original, title.trim(), type, start, end, location.trim(), latitude, longitude)
                 }, enabled = !saving, modifier = Modifier.weight(1f)) { Text(if (saving) "Guardando…" else "Guardar") }
             }
         }

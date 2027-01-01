@@ -19,14 +19,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +41,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -136,7 +142,8 @@ fun PlansScreen(
         selectedPlanId = null
     }
 
-    when {
+    PlansTheme(preferences.colorTheme) {
+      when {
         creating || editingPlan != null -> PlanFormScreen(
             plan = editingPlan,
             people = state.household.people,
@@ -203,6 +210,7 @@ fun PlansScreen(
             onCreate = { creating = true },
             onOpen = { selectedPlanId = it.id },
         )
+      }
     }
 }
 
@@ -435,18 +443,40 @@ private fun PlanFormScreen(
                 }
             }
             coverError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            OutlinedButton(onClick = { datePicker = true }, modifier = Modifier.fillMaxWidth()) { Text("Fecha · ${LocalDate.ofEpochDay(date).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}") }
+            Surface(
+                onClick = { datePicker = true },
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 60.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DomesticIcon(DomesticIcons.Calendar, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Fecha", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val locale = Locale("es", "ES")
+                        val dateLabel = LocalDate.ofEpochDay(date).format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM 'de' yyyy", locale)).replaceFirstChar { it.titlecase(locale) }
+                        Text(dateLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    DomesticIcon(DomesticIcons.Expand, "Cambiar fecha", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
             TripTimeInput("Hora de salida (opcional)", departureHour, departureMinute, { departureHour = it; onClearError() }, { departureMinute = it; onClearError() }, testPrefix = "plan-departure", errorMessage = timeError)
             Text("Participantes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            people.forEach { person -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(person.id in participants, { checked -> participants = if (checked) participants + person.id else participants - person.id })
-                Text(person.name, Modifier.weight(1f))
-            } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                people.forEach { person ->
+                    FilterChip(
+                        selected = person.id in participants,
+                        onClick = { participants = if (person.id in participants) participants - person.id else participants + person.id },
+                        label = { Text(person.name) },
+                    )
+                }
+            }
             if (plan?.participantIds?.any { id -> people.none { it.id == id } } == true) {
                 Text("Hay participantes guardados que ya no están disponibles. Se conservarán si no los modificas.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("Mostrar en Agenda"); Text("La integración estará disponible en PLA04.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text("Mostrar en Agenda", Modifier.weight(1f))
                 Switch(agenda, { agenda = it })
             }
             (localError ?: routeError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -571,9 +601,9 @@ private fun PlanDetailScreen(
             error = activityConflict ?: error,
             onClearError = onClearError,
             onCancel = { if (!saving) activityEditorOpen = false },
-            onSave = { original, title, type, start, end, location, latitude, longitude, notes ->
+            onSave = { original, title, type, start, end, location, latitude, longitude ->
                 scope.launch {
-                    if (viewModel.saveActivity(original, plan.id, title, type, start, end, location, latitude, longitude, notes)) {
+                    if (viewModel.saveActivity(original, plan.id, title, type, start, end, location, latitude, longitude)) {
                         activityEditorOpen = false
                     }
                 }
@@ -588,6 +618,7 @@ private fun PlanDetailScreen(
                 item = viewed,
                 saving = saving,
                 error = error,
+                colorTheme = colorTheme,
                 onBack = { viewingActivityId = null },
                 onEdit = { editingActivity = viewed; activityEditorOpen = true },
                 onDelete = { deletingActivity = viewed },
@@ -639,7 +670,7 @@ private fun PlanDetailScreen(
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(plan.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = palette.onSurface)
-                Text(LocalDate.ofEpochDay(plan.dateEpochDay).format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM yyyy", Locale("es"))).replaceFirstChar { it.titlecase(Locale("es")) }, color = palette.onSurface.copy(alpha = 0.76f))
+                Text(LocalDate.ofEpochDay(plan.dateEpochDay).format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM 'de' yyyy", Locale("es"))).replaceFirstChar { it.titlecase(Locale("es")) }, color = palette.onSurface.copy(alpha = 0.76f))
                 val participantNames = plan.participantIds.mapNotNull { id -> people.firstOrNull { it.id == id }?.name }.distinct()
                 if (participantNames.isNotEmpty()) {
                     Text(participantNames.joinToString(" · "), color = palette.onSurface.copy(alpha = 0.76f), style = MaterialTheme.typography.bodyMedium)
@@ -650,62 +681,76 @@ private fun PlanDetailScreen(
                 }
             }
         }
+        item(key = "plan-primary-actions") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlanActionCard(
+                    icon = DomesticIcons.Tasks,
+                    label = "Añadir preparación",
+                    palette = palette,
+                    enabled = !saving,
+                    modifier = Modifier.weight(1f),
+                    onClick = { editingTask = null; taskEditorOpen = true },
+                )
+                PlanActionCard(
+                    icon = DomesticIcons.Calendar,
+                    label = "Añadir actividad",
+                    palette = palette,
+                    enabled = !saving,
+                    modifier = Modifier.weight(1f),
+                    onClick = { editingActivity = null; activityEditorOpen = true },
+                )
+            }
+        }
         householdError?.let { message -> item { Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) { Text(message, color = MaterialTheme.colorScheme.error); TextButton(onClick = onRetryOverview, colors = ButtonDefaults.textButtonColors(contentColor = palette.accent)) { Text("Reintentar participantes") } } } }
         if (observedPreparation.loading && preparationItems == null) item { Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent) } }
         observedPreparation.error?.let { message -> item { Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) { Text(message, color = MaterialTheme.colorScheme.error); TextButton(onClick = onRetry, colors = ButtonDefaults.textButtonColors(contentColor = palette.accent)) { Text("Reintentar preparación") } } } }
-        if (preparationItems?.isEmpty() == true) item {
-            TextButton(
-                onClick = { editingTask = null; taskEditorOpen = true },
-                enabled = !saving,
-                colors = ButtonDefaults.textButtonColors(contentColor = palette.accent),
-            ) {
-                DomesticIcon(DomesticIcons.Add, null, tint = palette.accent)
-                Text("Añadir preparación")
-            }
-        }
-        else if (preparationItems != null) {
-            item { DetailSectionHeader("Preparación", "Añadir", { editingTask = null; taskEditorOpen = true }, palette, enabled = !saving) }
-            item(key = "preparation-group") {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = palette.surface,
-                    border = BorderStroke(1.dp, palette.border),
-                ) {
-                    Column {
-                        preparationItems.forEachIndexed { index, item ->
-                            Row(
-                                Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = item.completed,
-                                    onCheckedChange = { scope.launch { viewModel.togglePreparation(item) } },
-                                    modifier = Modifier.size(48.dp),
-                                    enabled = !saving,
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = palette.accent,
-                                        uncheckedColor = palette.border,
-                                        checkmarkColor = MaterialTheme.colorScheme.onPrimary,
-                                    ),
-                                )
-                                Text(item.name, Modifier.weight(1f), color = palette.onSurface)
-                                IconButton(onClick = { editingTask = item; taskEditorOpen = true }, enabled = !saving) {
-                                    DomesticIcon(DomesticIcons.Edit, "Editar tarea", tint = palette.accent)
-                                }
-                            }
-                            if (index < preparationItems.lastIndex) {
-                                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(palette.border.copy(alpha = 0.5f)))
-                            }
+        if (!preparationItems.isNullOrEmpty()) {
+            item { SectionTitle("Preparación", palette) }
+            itemsIndexed(preparationItems, key = { _, item -> item.id }) { index, item ->
+                val first = index == 0
+                val last = index == preparationItems.lastIndex
+                val shape = RoundedCornerShape(
+                    topStart = if (first) 22.dp else 0.dp,
+                    topEnd = if (first) 22.dp else 0.dp,
+                    bottomStart = if (last) 22.dp else 0.dp,
+                    bottomEnd = if (last) 22.dp else 0.dp,
+                )
+                Row(
+                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).clip(shape).background(palette.surface)
+                        .drawBehind {
+                            val stroke = 1.dp.toPx()
+                            drawLine(palette.border, Offset(0f, 0f), Offset(0f, size.height), stroke)
+                            drawLine(palette.border, Offset(size.width, 0f), Offset(size.width, size.height), stroke)
+                            if (first) drawLine(palette.border, Offset(0f, 0f), Offset(size.width, 0f), stroke)
+                            if (last) drawLine(palette.border, Offset(0f, size.height), Offset(size.width, size.height), stroke)
+                            else drawLine(palette.border.copy(alpha = 0.5f), Offset(16.dp.toPx(), size.height), Offset(size.width - 16.dp.toPx(), size.height), stroke)
                         }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = item.completed,
+                        onCheckedChange = { scope.launch { viewModel.togglePreparation(item) } },
+                        modifier = Modifier.size(48.dp),
+                        enabled = !saving,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = palette.accent,
+                            uncheckedColor = palette.border,
+                            checkmarkColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    )
+                    Text(item.name, Modifier.weight(1f), color = palette.onSurface)
+                    IconButton(onClick = { editingTask = item; taskEditorOpen = true }, enabled = !saving) {
+                        DomesticIcon(DomesticIcons.Edit, "Editar tarea", tint = palette.accent)
                     }
                 }
             }
         }
-        item { DetailSectionHeader("Itinerario", "Añadir actividad", { editingActivity = null; activityEditorOpen = true }, palette, enabled = !saving) }
+        item { SectionTitle("Itinerario", palette) }
         if (observedActivities.loading && activityItems == null) item { Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent) } }
         observedActivities.error?.let { message -> item { Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) { Text(message, color = MaterialTheme.colorScheme.error); TextButton(onClick = onRetry, colors = ButtonDefaults.textButtonColors(contentColor = palette.accent)) { Text("Reintentar itinerario") } } } }
         val ordered = PlanActivityRules.sort(activityItems.orEmpty())
-        if (activityItems?.isEmpty() == true) item {
+        if (activityItems?.isEmpty() == true && plan.departureMinutes == null) item {
             Surface(shape = RoundedCornerShape(22.dp), color = palette.surface, border = BorderStroke(1.dp, palette.border)) {
                 Text("Todavía no hay actividades", Modifier.fillMaxWidth().padding(14.dp), color = palette.onSurface.copy(alpha = 0.76f))
             }
@@ -714,7 +759,7 @@ private fun PlanDetailScreen(
             val focus = PlanActivityRules.focusForToday(ordered, plan.dateEpochDay, today, minuteOfDay)
             val focusId = focus.currentActivityId ?: focus.nextActivityId
             val entries = buildList {
-                plan.departureMinutes?.let { add(com.majyd.casa.ui.components.ActivityTimelineEntry("departure-${plan.id}", "Salida", DomesticIcons.Trips, TripTimeRules.format(it), null, null, false, interactive = false)) }
+                plan.departureMinutes?.let { add(com.majyd.casa.ui.components.ActivityTimelineEntry("departure-${plan.id}", "Salida", DomesticIcons.ChevronRight, TripTimeRules.format(it), null, null, false, interactive = false)) }
                 ordered.forEach { activity ->
                     add(
                         com.majyd.casa.ui.components.ActivityTimelineEntry(
@@ -762,30 +807,145 @@ private fun ActivityDetailsForPlan(
     item: PlanActivityItem,
     saving: Boolean,
     error: String?,
+    colorTheme: ColorTheme,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
-    Scaffold(topBar = { FormHeader("Actividad", onBack) }) { insets ->
-        Column(Modifier.fillMaxSize().padding(insets).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(item.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text(com.majyd.casa.ui.trips.activityTypeLabel(item.type), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val time = buildList {
-                item.startMinutes?.let { add(TripTimeRules.format(it)) }
-                item.endMinutes?.let { add("Hasta ${TripTimeRules.format(it)}") }
-            }.joinToString(" · ")
-            if (time.isNotBlank()) Text(time)
-            if (item.location.isNotBlank()) {
-                Text(item.location)
-                OutlinedButton(onClick = { openPlanLocation(context, item) }) { DomesticIcon(DomesticIcons.Location, null); Text(" Abrir ubicación") }
-            }
-            if (item.notes.isNotBlank()) Text(item.notes)
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    val palette = homePalette(colorTheme, MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    Column(Modifier.fillMaxSize().background(palette.background)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            ThemedIconAction(DomesticIcons.Back, "Volver", palette, enabled = true, onClick = onBack)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.Button(onClick = onEdit, enabled = !saving, modifier = Modifier.weight(1f)) { DomesticIcon(DomesticIcons.Edit, null); Text(" Editar") }
-                TextButton(onClick = onDelete, enabled = !saving, modifier = Modifier.weight(1f)) { DomesticIcon(DomesticIcons.Delete, null, tint = MaterialTheme.colorScheme.error); Text(" Eliminar", color = MaterialTheme.colorScheme.error) }
+                ThemedIconAction(DomesticIcons.Edit, "Editar actividad", palette, enabled = !saving, onClick = onEdit)
+                ThemedIconAction(DomesticIcons.Delete, "Eliminar actividad", palette, enabled = !saving, destructive = true, onClick = onDelete)
             }
+        }
+        Column(
+            Modifier.fillMaxWidth().weight(1f).widthIn(max = 680.dp).align(Alignment.CenterHorizontally)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(shape = CircleShape, color = palette.accentSoft, border = BorderStroke(1.dp, palette.border)) {
+                Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
+                    DomesticIcon(planActivityIcon(item.type), null, Modifier.size(38.dp), tint = palette.accent)
+                }
+            }
+            Text(item.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = palette.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(com.majyd.casa.ui.trips.activityTypeLabel(item.type), style = MaterialTheme.typography.bodyMedium, color = palette.onSurface.copy(alpha = 0.76f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+
+            val hasTime = item.startMinutes != null || item.endMinutes != null
+            val hasLocation = item.location.isNotBlank()
+            if (hasTime || hasLocation) {
+                Surface(
+                    Modifier.fillMaxWidth().padding(top = 16.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    color = palette.surface,
+                    border = BorderStroke(1.dp, palette.border),
+                ) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (hasTime) {
+                            ActivityInfoRow(
+                                icon = DomesticIcons.Calendar,
+                                label = "Horario",
+                                value = when {
+                                    item.startMinutes != null && item.endMinutes != null -> "${TripTimeRules.format(item.startMinutes)} – ${TripTimeRules.format(item.endMinutes)}"
+                                    item.startMinutes != null -> TripTimeRules.format(item.startMinutes)
+                                    else -> item.endMinutes?.let(TripTimeRules::format).orEmpty()
+                                },
+                                palette = palette,
+                            )
+                        }
+                        if (hasTime && hasLocation) Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border.copy(alpha = 0.65f)))
+                        if (hasLocation) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ActivityInfoRow(DomesticIcons.Location, "Ubicación", item.location, palette)
+                                Surface(
+                                    onClick = { openPlanLocation(context, item) },
+                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = palette.accentSoft,
+                                    border = BorderStroke(1.dp, palette.border),
+                                ) {
+                                    Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                        DomesticIcon(DomesticIcons.Location, null, tint = palette.accent)
+                                        Text("Abrir ubicación", Modifier.padding(start = 8.dp), color = palette.accent, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            error?.let { Text(it, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+@Composable
+private fun ActivityInfoRow(icon: DomesticIcons, label: String, value: String, palette: HomePalette) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        DomesticIcon(icon, null, Modifier.padding(top = 2.dp).size(22.dp), tint = palette.accent)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = palette.onSurface.copy(alpha = 0.76f))
+            Text(value, style = MaterialTheme.typography.bodyLarge, color = palette.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun ThemedIconAction(
+    icon: DomesticIcons,
+    label: String,
+    palette: HomePalette,
+    enabled: Boolean,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val tint = if (destructive) MaterialTheme.colorScheme.error else palette.accent
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(48.dp),
+        shape = CircleShape,
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.border),
+    ) {
+        Box(contentAlignment = Alignment.Center) { DomesticIcon(icon, label, tint = tint) }
+    }
+}
+
+@Composable
+private fun PlanActionCard(
+    icon: DomesticIcons,
+    label: String,
+    palette: HomePalette,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 112.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = palette.accentSoft,
+        border = BorderStroke(1.dp, palette.border),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DomesticIcon(icon, null, Modifier.size(28.dp), tint = palette.accent)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = palette.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
@@ -822,17 +982,6 @@ private fun PreparationEditorDialog(
         Row { if (item != null) TextButton(enabled = !saving, onClick = { confirmDelete = true }) { DomesticIcon(DomesticIcons.Delete, "Eliminar tarea", tint = MaterialTheme.colorScheme.error) }; TextButton(enabled = !saving, onClick = onCancel) { Text("Cancelar") } }
     })
     if (confirmDelete && item != null) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Eliminar tarea") }, text = { Text("¿Quieres eliminar esta tarea de preparación?") }, confirmButton = { TextButton(enabled = !saving, onClick = { onDelete(item); confirmDelete = false }) { Text("Eliminar") } }, dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } })
-}
-
-@Composable
-private fun DetailSectionHeader(title: String, action: String, onAction: () -> Unit, palette: HomePalette, enabled: Boolean = true) {
-    Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 0.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = palette.onSurface, modifier = Modifier.weight(1f))
-        TextButton(onClick = onAction, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = palette.accent)) {
-            DomesticIcon(DomesticIcons.Add, null, tint = palette.accent)
-            Text(action)
-        }
-    }
 }
 
 @Composable

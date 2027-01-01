@@ -31,3 +31,7 @@ No existe una referencia activa a VIA15 en la hoja de ruta del repositorio. Los 
 - Información muestra la carátula del viaje cuando está disponible, conserva el destino sin fechas superpuestas y permite ordenar manualmente las entradas. El orden se persiste al finalizar el gesto, se conserva ante emisiones antiguas y los fallos de guardado se muestran en pantalla.
 
 La aprobación visual del propietario de VIA13-R3 y VIA16-E-R2 sigue siendo provisional y está pendiente de su comprobación personal; esta nota no declara esas revisiones como realizadas.
+
+## Catálogo compartido de actividades
+
+Viajes y Planes usan el mismo catálogo de identificadores de actividad (46 tipos), etiquetas y selector agrupado por categoría con búsqueda. PLA02-D amplía el conjunto conservando los identificadores anteriores; no reclasifica ni reescribe actividades históricas. Los tipos añadidos son válidos en persistencia y payloads actuales porque el tipo ya se almacena como identificador de texto. Viajes conserva su mapeo visual previo para tipos existentes; los tipos añadidos usan DomesticIcons disponibles sin cambiar su timeline ni reglas funcionales.
