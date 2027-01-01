@@ -34,3 +34,21 @@ No se modificaron modelos, formularios, entidades, migraciones, ordenación, reg
 ## Cambios deliberadamente fuera del alcance
 
 No se alteraron formularios ni el aspecto de Viajes, Home, la pantalla principal de Planes u otros módulos. PLA02-C y PLA02-D no se iniciaron.
+
+## Corrección de continuidad y acabado de ficha
+
+- Se identificó que dos campos aprobados, `departureMinutes` y `showInAgenda`, habían sido retirados localmente de `PlanItem` y de la firma de `PlanRepository.savePlan`, aunque `RoomPlanRepository`, `PlansViewModel` y la interfaz aún los utilizaban.
+- Se repusieron selectivamente ambos campos y parámetros. La hora de salida opcional y la preferencia opcional de Agenda permanecen intactas; no se modificaron entidades, migraciones ni payloads.
+- Se conservaron las dos consultas auxiliares añadidas en `PlanDao`; no alteran las reglas de planes y no se restauró el archivo completo.
+- En el detalle individual de actividad se quitó la etiqueta textual del tipo, conservando el nombre y el icono que sigue derivándose del tipo. Se redujo el espacio superior de la tarjeta de información.
+- La fila de volver/editar/eliminar ahora respeta el inset de la barra de estado. Los controles circulares de 48 dp, su separación de 8 dp y la confirmación de eliminación se mantienen.
+- La corrección se revisó en código. La revisión visual en los tres temas y ambos modos queda pendiente si ADB no está disponible.
+
+## Validación de esta corrección
+
+- Se comprobó estáticamente que `PlanItem`, `PlanRepository.savePlan`, `RoomPlanRepository` y `PlansViewModel` vuelven a compartir los parámetros de salida y Agenda.
+- `git diff --check` no detectó errores de whitespace.
+- `verifyThemeIntegration`, `verifyStringEncoding` y `verifyIconography` finalizaron correctamente.
+- `:app:assembleDebug` finalizó correctamente y generó `app/build/outputs/apk/debug/app-debug.apk`.
+- `adb devices -l` no respondió dentro de 10 segundos; no se realizó comprobación visual en los seis temas ni se alteró el emulador.
+- El diff completo anterior a la corrección quedó respaldado en `C:\Users\majyd\OneDrive\Documents\ChatGPT\App asignación tareas\PLA02-B-local-backup-20270101-235946.patch`. Se conservaron localmente los dos métodos auxiliares que ya estaban en `PlanDao`; no se requieren para la corrección de contrato y no se incluyeron en este commit.

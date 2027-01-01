@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -834,7 +835,7 @@ private fun ActivityDetailsForPlan(
     val palette = homePalette(colorTheme, MaterialTheme.colorScheme.background.luminance() < 0.5f)
     Column(Modifier.fillMaxSize().background(palette.background)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -857,13 +858,12 @@ private fun ActivityDetailsForPlan(
                 }
             }
             Text(item.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = palette.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text(com.majyd.casa.ui.trips.activityTypeLabel(item.type), style = MaterialTheme.typography.bodyMedium, color = palette.onSurface.copy(alpha = 0.76f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 
             val hasTime = item.startMinutes != null || item.endMinutes != null
             val hasLocation = item.location.isNotBlank()
             if (hasTime || hasLocation) {
                 Surface(
-                    Modifier.fillMaxWidth().padding(top = 16.dp),
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
                     shape = RoundedCornerShape(22.dp),
                     color = palette.surface,
                     border = BorderStroke(1.dp, palette.border),
