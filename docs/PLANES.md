@@ -32,6 +32,7 @@ La sustitución posterior debe limitarse al resolvedor central de recursos de Pl
 ## Pendiente y límites
 
 - La imagen y sus metadatos se integran en los mecanismos existentes de sincronización, pero PLA03 no cuenta con una comprobación real entre dos instalaciones. No se afirma convergencia efectiva de fotos.
+- La migración 62→63 está escrita, pero el esquema exportado 63 y la validación Room no pudieron generarse porque KAPT quedó bloqueado.
 - La identidad gráfica propia y las tres ilustraciones definitivas siguen pendientes.
 - PLA-R03 (posible reactivación de registros eliminados) y PLA-R08 (observadores/cachés de detalle) siguen aplazadas a PLA05. PLA-R07 y la proyección efectiva de Agenda siguen aplazadas a PLA04.
 - La validación visual/instrumentada en seis temas, teléfonos y tablet sigue pendiente de comprobación en dispositivo.

@@ -25,6 +25,7 @@ Implementación preparada sobre la referencia `ace41b7c49f7cb2de9730f4b08e7e0f33
 
 - Se incorporaron pruebas de compatibilidad de `PlanSyncPayload` (nuevos metadatos y decodificación de payload legado) y migración 62→63 con preservación de la fila del plan.
 - Aún no se ha confirmado un build final ni ejecutado las pruebas de este cambio. Las ejecuciones de `compileDebugKotlin` quedaron detenidas en `kaptGenerateStubsDebugKotlin` sin salida ni proceso Java visible; se interrumpieron sin modificar datos. Hay que volver a ejecutar build una vez para obtener evidencia fiable.
+- KAPT no exportó `app/schemas/com.majyd.casa.data.local.database.CasaDatabase/63.json`; por tanto, la migración está escrita en código pero el esquema exportado de Room y su validación de correspondencia siguen pendientes.
 - No se generó un APK nuevo verificable; cualquier APK previo en `app/build/outputs/apk/debug` no se considera resultado de PLA03.
 - La consulta `adb devices -l` no devolvió respuesta y se interrumpió sin modificar el daemon. Por ello no se ejecutaron pruebas instrumentadas, migración en dispositivo ni validación visual.
 - No se ha realizado comprobación visual real en seis temas ni revisión en teléfono/tablet. No se afirma visualización comprobada.
