@@ -30,7 +30,9 @@ Cambios funcionales implementados. Los checks de actividades se retiraron de Pla
 - `git diff --check` no detectó errores de whitespace. La ejecución final de Gradle completó `testDebugUnitTest`, `verifyThemeIntegration`, `verifyStringEncoding`, `verifyIconography` y `assembleDebug` correctamente.
 - Durante la validación se detectó una compilación concurrente de Android Studio reteniendo `R.jar`; no se cerró el proceso del IDE. Al quedar libre el artefacto, la ejecución final terminó correctamente.
 - Se generó un APK nuevo en `app/build/outputs/apk/debug/app-debug.apk`.
-- La única consulta ADB realizada no devolvió salida en 10 segundos y se detuvo. La revisión visual renderizada de los seis temas y la comprobación en dispositivo quedan pendientes.
+- En una comprobación posterior, ADB respondió y se arrancó el AVD `Medium_Phone_API_36.0`. El APK se instaló mediante `adb install -r` y Domestic abrió correctamente.
+- La inspección visual solo alcanzó la configuración inicial del hogar. No se guardaron datos de prueba, no se llegó a la pantalla de Planes y no se verificaron los seis temas; esa revisión visual sigue pendiente.
+- El teléfono físico conectado no se utilizó. La política de sesión bloqueó la consulta de su instalación; todas las operaciones visuales se limitaron al AVD.
 - La conservación efectiva de tipos en Room y sincronización se corroboró siguiendo el código; no se declara una transferencia real entre dispositivos.
 - No se añadieron tipos de actividad ni recursos gráficos; `SHOW`, `CULTURAL_VISIT` y demás opciones usan las categorías y símbolos ya disponibles.
-- El commit debe corresponder al código validado y al APK final generado; la confirmación de publicación se documentará al completar el push.
+- El APK final validado permanece en `app/build/outputs/apk/debug/app-debug.apk`; la revisión visual funcional de Planes requiere completar primero la configuración inicial del AVD con datos sintéticos.
