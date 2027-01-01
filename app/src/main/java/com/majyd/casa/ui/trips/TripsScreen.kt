@@ -434,7 +434,7 @@ private fun TripList(
     trips: List<TripItem>,
     now: ZonedDateTime,
     preferences: AppPreferences,
-    viewModel: TripCoverImageSource,
+    viewModel: TripsViewModel,
     modifier: Modifier,
     onBack: () -> Unit,
     onSettings: () -> Unit,

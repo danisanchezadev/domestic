@@ -72,7 +72,7 @@ import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-private data class HomePalette(
+internal data class HomePalette(
     val background: Color,
     val surface: Color,
     val accent: Color,
@@ -84,7 +84,7 @@ private data class HomePalette(
     val onSurface: Color,
 )
 
-private fun homePalette(theme: ColorTheme, dark: Boolean): HomePalette = when (theme) {
+internal fun homePalette(theme: ColorTheme, dark: Boolean): HomePalette = when (theme) {
     ColorTheme.GREEN -> if (dark) HomePalette(
         background = Color(0xFF121A15), surface = Color(0xFF1B241E), accent = Color(0xFFA8D5AE),
         accentSoft = Color(0xFF29402E), accentMuted = Color(0xFF35563C), secondary = Color(0xFFB9E0BE),

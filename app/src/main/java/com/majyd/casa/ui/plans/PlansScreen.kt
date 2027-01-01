@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Card
@@ -68,6 +70,8 @@ import com.majyd.casa.data.model.PlanActivityItem
 import com.majyd.casa.data.model.PlanActivityRules
 import com.majyd.casa.data.model.PlanItem
 import com.majyd.casa.data.model.PlanPreparationItem
+import com.majyd.casa.ui.home.HomePalette
+import com.majyd.casa.ui.home.homePalette
 import com.majyd.casa.ui.components.DomesticDatePickerDialog
 import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
@@ -215,6 +219,8 @@ private fun PlanListScreen(
     onOpen: (PlanItem) -> Unit,
 ) {
     val header = themedHeader(colorTheme)
+    val palette = homePalette(colorTheme, MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    val headerPalette = homePalette(colorTheme, dark = false)
     val todayPlans = plans.filter { it.dateEpochDay == today }.sortedWith(
         compareBy<PlanItem> { relevantStart(it, activitySummaries) ?: Int.MAX_VALUE }
             .thenBy { it.name.lowercase(Locale.ROOT) }.thenBy { it.id },
@@ -228,35 +234,35 @@ private fun PlanListScreen(
         compareByDescending<PlanItem> { it.dateEpochDay }.thenBy { it.name.lowercase(Locale.ROOT) }.thenBy { it.id },
     )
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize().background(palette.background),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))) {
+            Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(24.dp))) {
                 Image(painterResource(header), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) {
-                    DomesticIcon(DomesticIcons.Back, "Volver")
+                    DomesticIcon(DomesticIcons.Back, "Volver", tint = headerPalette.accent)
                 }
-                Text("Planes", Modifier.align(Alignment.TopStart).padding(start = 58.dp, top = 24.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                Text("Planes", Modifier.align(Alignment.TopStart).padding(start = 58.dp, top = 24.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = headerPalette.accent)
                 FilledIconButton(onClick = onCreate, modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                     DomesticIcon(DomesticIcons.Add, "Nuevo plan")
                 }
             }
         }
         if (loading) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-        loadError?.let { message -> item { Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text(message, color = MaterialTheme.colorScheme.error); TextButton(onClick = onRetry) { Text("Reintentar") } } } }
-        summariesError?.let { message -> item { Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text(message, color = MaterialTheme.colorScheme.error); TextButton(onClick = onRetry) { Text("Reintentar") } } } }
-        householdError?.let { message -> item { Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text(message, color = MaterialTheme.colorScheme.error); TextButton(onClick = onRetry) { Text("Reintentar participantes") } } } }
+        loadError?.let { message -> item { Column(Modifier.fillMaxWidth()) { Text(message, color = MaterialTheme.colorScheme.error); TextButton(onClick = onRetry) { Text("Reintentar") } } } }
+        summariesError?.let { message -> item { Column(Modifier.fillMaxWidth()) { Text(message, color = MaterialTheme.colorScheme.error); TextButton(onClick = onRetry) { Text("Reintentar") } } } }
+        householdError?.let { message -> item { Column(Modifier.fillMaxWidth()) { Text(message, color = MaterialTheme.colorScheme.error); TextButton(onClick = onRetry) { Text("Reintentar participantes") } } } }
         if (loaded && loadError == null && plans.isEmpty()) item {
-            Text("Todavía no hay planes. Pulsa + para crear uno.", Modifier.padding(horizontal = 16.dp, vertical = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Todavía no hay planes. Pulsa + para crear uno.", Modifier.padding(vertical = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (todayPlans.isNotEmpty()) item { SectionTitle("Hoy") }
-        items(todayPlans, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], viewModel, colorTheme, onClick = { onOpen(plan) }) }
-        if (upcoming.isNotEmpty()) item { SectionTitle("Próximos") }
-        items(upcoming, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], viewModel, colorTheme, onClick = { onOpen(plan) }) }
-        if (completed.isNotEmpty()) item { SectionTitle("Realizados") }
-        items(completed, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], viewModel, colorTheme, compact = true, onClick = { onOpen(plan) }) }
+        if (todayPlans.isNotEmpty()) item { SectionTitle("Hoy", palette) }
+        items(todayPlans, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], viewModel, colorTheme, palette, onClick = { onOpen(plan) }) }
+        if (upcoming.isNotEmpty()) item { SectionTitle("Próximos", palette) }
+        items(upcoming, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], viewModel, colorTheme, palette, onClick = { onOpen(plan) }) }
+        if (completed.isNotEmpty()) item { SectionTitle("Realizados", palette) }
+        items(completed, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], viewModel, colorTheme, palette, compact = true, onClick = { onOpen(plan) }) }
     }
 }
 
@@ -267,20 +273,28 @@ private fun PlanCard(
     summary: com.majyd.casa.data.model.PlanActivitySummary?,
     viewModel: PlansViewModel,
     colorTheme: ColorTheme,
+    palette: HomePalette,
     compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     val start = relevantStart(plan, mapOfNotNull(plan.id, summary))
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (compact && plan.coverAttachmentId != null) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     LocalTripCoverImage(plan.coverAttachmentId, viewModel, plan.coverCropScale, plan.coverCropOffsetX, plan.coverCropOffsetY, Modifier.size(76.dp), fallbackRes = themedHeader(colorTheme))
-                    PlanCardText(plan, people, summary, start, Modifier.weight(1f))
+                    PlanCardText(plan, people, summary, start, palette, Modifier.weight(1f))
                 }
             } else {
                 if (!compact && plan.coverAttachmentId != null) LocalTripCoverImage(plan.coverAttachmentId, viewModel, plan.coverCropScale, plan.coverCropOffsetX, plan.coverCropOffsetY, Modifier.fillMaxWidth().height(104.dp), fallbackRes = themedHeader(colorTheme))
-                PlanCardText(plan, people, summary, start, Modifier.padding(14.dp))
+                PlanCardText(plan, people, summary, start, palette, Modifier.padding(14.dp))
             }
         }
     }
@@ -292,19 +306,20 @@ private fun PlanCardText(
     people: List<com.majyd.casa.data.model.Person>,
     summary: com.majyd.casa.data.model.PlanActivitySummary?,
     start: Int?,
+    palette: HomePalette,
     modifier: Modifier,
 ) {
     val formatter = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy") }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(plan.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(LocalDate.ofEpochDay(plan.dateEpochDay).format(formatter), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(plan.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = palette.onSurface)
+            Text(LocalDate.ofEpochDay(plan.dateEpochDay).format(formatter), color = palette.onSurface.copy(alpha = 0.76f))
             val names = people.filter { it.id in plan.participantIds }.joinToString { it.name }
-            if (names.isNotBlank()) Text(names, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (names.isNotBlank()) Text(names, color = palette.onSurface.copy(alpha = 0.76f))
             val detail = buildList {
                 if (summary != null && summary.count > 0) add("${summary.count} actividades")
                 if (start != null) add("${if (plan.departureMinutes != null) "Salida" else "Inicio de actividades"} ${TripTimeRules.format(start)}")
             }.joinToString(" · ")
-            if (detail.isNotEmpty()) Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (detail.isNotEmpty()) Text(detail, color = palette.onSurface.copy(alpha = 0.76f))
     }
 }
 
@@ -758,8 +773,8 @@ private fun FormHeader(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SectionTitle(value: String) {
-    Text(value, Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+private fun SectionTitle(value: String, palette: HomePalette) {
+    Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = palette.onSurface)
 }
 
 private fun relevantStart(plan: PlanItem, summaries: Map<String, com.majyd.casa.data.model.PlanActivitySummary>): Int? =
