@@ -2042,7 +2042,7 @@ private fun TripEditorScreen(
 @Composable
 internal fun LocalTripCoverImage(
     id: String,
-    viewModel: TripsViewModel,
+    viewModel: TripCoverImageSource,
     scale: Float,
     offsetX: Float,
     offsetY: Float,
