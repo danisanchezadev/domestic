@@ -18,6 +18,25 @@ class CasaMigrationTest {
     )
 
     @Test
+    fun migrateFromRoom62AddsPlanCoverCropWithoutChangingPlanData() {
+        val name = "migration_62_plan_cover_crop"
+        helper.createDatabase(name, 62).apply {
+            execSQL("INSERT INTO plans (id, householdId, name, dateEpochDay, participantIdsJson, departureMinutes, coverAttachmentId, showInAgenda, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('plan-62', 'house-62', 'Día fuera', 22000, '[]', 600, 'cover-62', 1, 0, 1, 2, 3, 'device-62')")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 63, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT name, coverAttachmentId, coverCropScale, coverCropOffsetX, coverCropOffsetY FROM plans WHERE id = 'plan-62'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Día fuera", cursor.getString(0))
+                assertEquals("cover-62", cursor.getString(1))
+                assertEquals(1f, cursor.getFloat(2))
+                assertEquals(0f, cursor.getFloat(3))
+                assertEquals(0f, cursor.getFloat(4))
+            }
+        }
+    }
+
+    @Test
     fun migrateFromRoom60AddsFreeTextInformationWithoutGeneratingLegacyEntries() {
         val name = "migration_60_free_trip_information"
         helper.createDatabase(name, 60).apply {

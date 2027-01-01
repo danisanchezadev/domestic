@@ -1,10 +1,15 @@
 package com.majyd.casa.ui.plans
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import android.graphics.Bitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -66,6 +73,10 @@ import com.majyd.casa.ui.icons.DomesticIcon
 import com.majyd.casa.ui.icons.DomesticIcons
 import com.majyd.casa.ui.trips.TripTimeInput
 import com.majyd.casa.ui.trips.TripTimeRules
+import com.majyd.casa.ui.trips.LocalTripCoverImage
+import com.majyd.casa.ui.trips.TripCoverCropDialog
+import com.majyd.casa.ui.trips.decodeTripCover
+import com.majyd.casa.ui.trips.encodeTripCoverSource
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -111,12 +122,8 @@ fun PlansScreen(
         }
     }
 
-    BackHandler(enabled = !saving && (creating || editingPlan != null || selectedPlanId != null)) {
-        when {
-            editingPlan != null -> editingPlan = null
-            creating -> creating = false
-            else -> selectedPlanId = null
-        }
+    BackHandler(enabled = !saving && selectedPlanId != null && !creating && editingPlan == null) {
+        selectedPlanId = null
     }
 
     when {
@@ -124,14 +131,15 @@ fun PlansScreen(
             plan = editingPlan,
             people = state.household.people,
             saving = saving,
+            viewModel = viewModel,
             error = operationError,
             onClearError = viewModel::clearError,
             onCancel = { creating = false; editingPlan = null },
-            onSave = { name, date, participants, departure, agenda ->
+            onSave = { name, date, participants, departure, agenda, coverId, draftId, scale, offsetX, offsetY ->
                 val original = editingPlan
                 val retainedParticipants = participants + original?.participantIds.orEmpty().filter { id -> state.household.people.none { it.id == id } }
                 scope.launch {
-                    if (viewModel.savePlan(original, name, date, retainedParticipants, departure, agenda)) {
+                    if (viewModel.savePlan(original, name, date, retainedParticipants, departure, agenda, coverId, draftId, scale, offsetX, offsetY)) {
                         creating = false
                         editingPlan = null
                         routeError = null
@@ -178,6 +186,7 @@ fun PlansScreen(
             loadError = state.loadError,
             summariesError = state.summariesError,
             householdError = state.householdError,
+            viewModel = viewModel,
             onRetry = viewModel::retryOverview,
             colorTheme = preferences.colorTheme,
             onBack = onBack,
@@ -198,6 +207,7 @@ private fun PlanListScreen(
     loadError: String?,
     summariesError: String?,
     householdError: String?,
+    viewModel: PlansViewModel,
     onRetry: () -> Unit,
     colorTheme: ColorTheme,
     onBack: () -> Unit,
@@ -242,11 +252,11 @@ private fun PlanListScreen(
             Text("Todavía no hay planes. Pulsa + para crear uno.", Modifier.padding(horizontal = 16.dp, vertical = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (todayPlans.isNotEmpty()) item { SectionTitle("Hoy") }
-        items(todayPlans, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], onClick = { onOpen(plan) }) }
+        items(todayPlans, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], viewModel, colorTheme, onClick = { onOpen(plan) }) }
         if (upcoming.isNotEmpty()) item { SectionTitle("Próximos") }
-        items(upcoming, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], onClick = { onOpen(plan) }) }
+        items(upcoming, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], viewModel, colorTheme, onClick = { onOpen(plan) }) }
         if (completed.isNotEmpty()) item { SectionTitle("Realizados") }
-        items(completed, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], onClick = { onOpen(plan) }) }
+        items(completed, key = { it.id }) { plan -> PlanCard(plan, people, activitySummaries[plan.id], viewModel, colorTheme, compact = true, onClick = { onOpen(plan) }) }
     }
 }
 
@@ -255,12 +265,37 @@ private fun PlanCard(
     plan: PlanItem,
     people: List<com.majyd.casa.data.model.Person>,
     summary: com.majyd.casa.data.model.PlanActivitySummary?,
+    viewModel: PlansViewModel,
+    colorTheme: ColorTheme,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val formatter = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy") }
     val start = relevantStart(plan, mapOfNotNull(plan.id, summary))
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (compact && plan.coverAttachmentId != null) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LocalTripCoverImage(plan.coverAttachmentId, viewModel, plan.coverCropScale, plan.coverCropOffsetX, plan.coverCropOffsetY, Modifier.size(76.dp), fallbackRes = themedHeader(colorTheme))
+                    PlanCardText(plan, people, summary, start, Modifier.weight(1f))
+                }
+            } else {
+                if (!compact && plan.coverAttachmentId != null) LocalTripCoverImage(plan.coverAttachmentId, viewModel, plan.coverCropScale, plan.coverCropOffsetX, plan.coverCropOffsetY, Modifier.fillMaxWidth().height(104.dp), fallbackRes = themedHeader(colorTheme))
+                PlanCardText(plan, people, summary, start, Modifier.padding(14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanCardText(
+    plan: PlanItem,
+    people: List<com.majyd.casa.data.model.Person>,
+    summary: com.majyd.casa.data.model.PlanActivitySummary?,
+    start: Int?,
+    modifier: Modifier,
+) {
+    val formatter = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy") }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(plan.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(LocalDate.ofEpochDay(plan.dateEpochDay).format(formatter), color = MaterialTheme.colorScheme.onSurfaceVariant)
             val names = people.filter { it.id in plan.participantIds }.joinToString { it.name }
@@ -270,19 +305,20 @@ private fun PlanCard(
                 if (start != null) add("${if (plan.departureMinutes != null) "Salida" else "Inicio de actividades"} ${TripTimeRules.format(start)}")
             }.joinToString(" · ")
             if (detail.isNotEmpty()) Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun PlanFormScreen(
     plan: PlanItem?,
+    viewModel: PlansViewModel,
     people: List<com.majyd.casa.data.model.Person>,
     saving: Boolean,
     error: String?,
     onClearError: () -> Unit,
     onCancel: () -> Unit,
-    onSave: (String, Long, Set<String>, Int?, Boolean) -> Unit,
+    onSave: (String, Long, Set<String>, Int?, Boolean, String?, String?, Float, Float, Float) -> Unit,
     routeError: String?,
     colorTheme: ColorTheme,
 ) {
@@ -292,12 +328,92 @@ private fun PlanFormScreen(
     var departureHour by rememberSaveable(plan?.id) { mutableStateOf(plan?.departureMinutes?.let { "%02d".format(it / 60) }.orEmpty()) }
     var departureMinute by rememberSaveable(plan?.id) { mutableStateOf(plan?.departureMinutes?.let { "%02d".format(it % 60) }.orEmpty()) }
     var agenda by rememberSaveable(plan?.id) { mutableStateOf(plan?.showInAgenda ?: true) }
+    var pendingCoverDraftId by rememberSaveable(plan?.id) { mutableStateOf<String?>(null) }
+    var coverId by rememberSaveable(plan?.id) { mutableStateOf(plan?.coverAttachmentId) }
+    var cropScale by rememberSaveable(plan?.id) { androidx.compose.runtime.mutableFloatStateOf(plan?.coverCropScale ?: 1f) }
+    var cropOffsetX by rememberSaveable(plan?.id) { androidx.compose.runtime.mutableFloatStateOf(plan?.coverCropOffsetX ?: 0f) }
+    var cropOffsetY by rememberSaveable(plan?.id) { androidx.compose.runtime.mutableFloatStateOf(plan?.coverCropOffsetY ?: 0f) }
+    var cropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var cropSourceId by remember { mutableStateOf<String?>(null) }
+    var cropSourceIsDraft by remember { mutableStateOf(false) }
+    var cropSourceUsesCurrentTransform by remember { mutableStateOf(false) }
+    var coverProcessing by remember { mutableStateOf(false) }
+    var coverError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            coverProcessing = true
+            var createdDraftId: String? = null
+            try {
+                val bitmap = decodeTripCover(context, uri)
+                val bytes = try { encodeTripCoverSource(bitmap) } finally { bitmap.recycle() }
+                val draftId = viewModel.persistTripCoverDraft(bytes)
+                createdDraftId = draftId
+                cropBitmap = decodeTripCover(context, viewModel.localTripCoverDraftUri(draftId) ?: error("El borrador de fotografía no está disponible."))
+                cropSourceId = draftId
+                cropSourceIsDraft = true
+                cropSourceUsesCurrentTransform = false
+                coverError = null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                createdDraftId?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { viewModel.discardTripCoverDraftNow(it) } } }
+                throw cancelled
+            } catch (failure: Exception) {
+                createdDraftId?.let { runCatching { viewModel.discardTripCoverDraftNow(it) } }
+                coverError = failure.message ?: "No se pudo preparar la fotografía."
+            } finally { coverProcessing = false }
+        }
+    }
+    fun openCrop(sourceId: String, isDraft: Boolean, useCurrentTransform: Boolean) {
+        scope.launch {
+            coverProcessing = true
+            try {
+                val uri = if (isDraft) viewModel.localTripCoverDraftUri(sourceId) else viewModel.localAttachmentUri(sourceId)
+                cropBitmap = decodeTripCover(context, uri ?: error("La fotografía no está disponible en este dispositivo."))
+                cropSourceId = sourceId
+                cropSourceIsDraft = isDraft
+                cropSourceUsesCurrentTransform = useCurrentTransform
+                coverError = null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                coverError = failure.message ?: "No se pudo abrir la fotografía."
+            } finally { coverProcessing = false }
+        }
+    }
+    fun cancelForm() {
+        if (saving) return
+        val draft = pendingCoverDraftId
+        scope.launch { draft?.let { runCatching { viewModel.discardTripCoverDraftNow(it) } }; onCancel() }
+    }
+    BackHandler(enabled = !saving) { cancelForm() }
     var datePicker by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     val timeError = TripTimeRules.validationMessage(departureHour, departureMinute)
-    Scaffold(topBar = { FormHeader(if (plan == null) "Nuevo plan" else "Editar plan", onCancel) }) { insets ->
+    Scaffold(topBar = { FormHeader(if (plan == null) "Nuevo plan" else "Editar plan", ::cancelForm) }) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 18.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             OutlinedTextField(name, { name = it; localError = null; onClearError() }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre del plan") }, singleLine = true, isError = localError != null)
+            if (pendingCoverDraftId != null || coverId != null) {
+                LocalTripCoverImage(pendingCoverDraftId ?: coverId ?: "", viewModel, cropScale, cropOffsetX, cropOffsetY, Modifier.fillMaxWidth().height(116.dp), fallbackRes = themedHeader(colorTheme), isDraft = pendingCoverDraftId != null)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { (pendingCoverDraftId ?: coverId)?.let { openCrop(it, pendingCoverDraftId != null, true) } }, enabled = !saving && !coverProcessing) { DomesticIcon(DomesticIcons.Edit, "Ajustar encuadre"); Text("Ajustar") }
+                    TextButton(onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !saving && !coverProcessing) { DomesticIcon(DomesticIcons.AttachImage, "Cambiar fotografía"); Text("Cambiar") }
+                    TextButton(onClick = {
+                        pendingCoverDraftId?.let(viewModel::discardTripCoverDraft)
+                        pendingCoverDraftId = null
+                        coverId = null
+                        cropScale = 1f
+                        cropOffsetX = 0f
+                        cropOffsetY = 0f
+                        coverError = null
+                    }, enabled = !saving && !coverProcessing) { DomesticIcon(DomesticIcons.Delete, "Quitar fotografía", tint = MaterialTheme.colorScheme.error); Text("Quitar") }
+                }
+            } else {
+                OutlinedButton(onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !saving && !coverProcessing, modifier = Modifier.fillMaxWidth()) {
+                    DomesticIcon(DomesticIcons.AttachImage, null); Text(if (coverProcessing) "Preparando fotografía…" else "Agregar foto")
+                }
+            }
+            coverError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             OutlinedButton(onClick = { datePicker = true }, modifier = Modifier.fillMaxWidth()) { Text("Fecha · ${LocalDate.ofEpochDay(date).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}") }
             TripTimeInput("Hora de salida (opcional)", departureHour, departureMinute, { departureHour = it; onClearError() }, { departureMinute = it; onClearError() }, testPrefix = "plan-departure", errorMessage = timeError)
             Text("Participantes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -314,7 +430,7 @@ private fun PlanFormScreen(
             }
             (localError ?: routeError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(onClick = onCancel, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Cancelar") }
+                TextButton(onClick = ::cancelForm, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Cancelar") }
                 androidx.compose.material3.Button(onClick = {
                     val normalized = name.trim()
                     val minutes = TripTimeRules.toMinutes(departureHour, departureMinute)
@@ -324,7 +440,7 @@ private fun PlanFormScreen(
                         timeError != null -> timeError
                         else -> null
                     }
-                    if (localError == null) onSave(normalized, date, participants, minutes, agenda)
+                    if (localError == null) onSave(normalized, date, participants, minutes, agenda, coverId, pendingCoverDraftId, cropScale, cropOffsetX, cropOffsetY)
                 }, enabled = !saving, modifier = Modifier.weight(1f)) {
                     if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Guardar")
                 }
@@ -333,6 +449,39 @@ private fun PlanFormScreen(
         }
     }
     if (datePicker) DomesticDatePickerDialog(date, onDateSelected = { date = it; datePicker = false }, onDismiss = { datePicker = false })
+    cropBitmap?.let { bitmap ->
+        TripCoverCropDialog(
+            sessionKey = cropSourceId.orEmpty(),
+            bitmap = bitmap,
+            initialScale = if (cropSourceUsesCurrentTransform) cropScale else 1f,
+            initialOffsetX = if (cropSourceUsesCurrentTransform) cropOffsetX else 0f,
+            initialOffsetY = if (cropSourceUsesCurrentTransform) cropOffsetY else 0f,
+            onAccept = { crop ->
+                val sourceId = cropSourceId
+                if (sourceId != null) {
+                    val priorDraftId = pendingCoverDraftId
+                    if (cropSourceIsDraft) pendingCoverDraftId = sourceId
+                    cropScale = crop.scale
+                    cropOffsetX = crop.offsetX
+                    cropOffsetY = crop.offsetY
+                    if (priorDraftId != null && priorDraftId != pendingCoverDraftId) viewModel.discardTripCoverDraft(priorDraftId)
+                }
+                cropBitmap = null
+                cropSourceId = null
+                cropSourceIsDraft = false
+                cropSourceUsesCurrentTransform = false
+                coverError = null
+            },
+            onDismiss = {
+                val sourceId = cropSourceId
+                if (cropSourceIsDraft && sourceId != null && sourceId != pendingCoverDraftId) viewModel.discardTripCoverDraft(sourceId)
+                cropBitmap = null
+                cropSourceId = null
+                cropSourceIsDraft = false
+                cropSourceUsesCurrentTransform = false
+            },
+        )
+    }
 }
 
 @Composable
@@ -436,11 +585,27 @@ private fun PlanDetailScreen(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Box(Modifier.fillMaxWidth().height(150.dp)) {
-                Image(painterResource(themedHeader(colorTheme)), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) { DomesticIcon(DomesticIcons.Back, "Volver a Planes") }
-                Row(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
-                    IconButton(onClick = onEdit, enabled = !saving) { DomesticIcon(DomesticIcons.Edit, "Editar plan") }
-                    IconButton(onClick = { deleteConfirmation = true }, enabled = !saving) { DomesticIcon(DomesticIcons.Delete, "Eliminar plan", tint = MaterialTheme.colorScheme.error) }
+                if (plan.coverAttachmentId != null) {
+                    LocalTripCoverImage(plan.coverAttachmentId, viewModel, plan.coverCropScale, plan.coverCropOffsetX, plan.coverCropOffsetY, Modifier.fillMaxSize(), fallbackRes = themedHeader(colorTheme))
+                } else {
+                    Image(painterResource(themedHeader(colorTheme)), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                ) {
+                    IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver a Planes") }
+                }
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                ) {
+                    Row {
+                        IconButton(onClick = onEdit, enabled = !saving) { DomesticIcon(DomesticIcons.Edit, "Editar plan") }
+                        IconButton(onClick = { deleteConfirmation = true }, enabled = !saving) { DomesticIcon(DomesticIcons.Delete, "Eliminar plan", tint = MaterialTheme.colorScheme.error) }
+                    }
                 }
             }
         }
@@ -603,7 +768,9 @@ private fun relevantStart(plan: PlanItem, summaries: Map<String, com.majyd.casa.
 private fun mapOfNotNull(key: String, value: com.majyd.casa.data.model.PlanActivitySummary?): Map<String, com.majyd.casa.data.model.PlanActivitySummary> =
     if (value == null) emptyMap() else mapOf(key to value)
 
-private fun themedHeader(theme: ColorTheme): Int = when (theme) {
+private fun themedHeader(theme: ColorTheme): Int = planHeaderResource(theme)
+
+private fun planHeaderResource(theme: ColorTheme): Int = when (theme) {
     ColorTheme.PURPLE -> R.drawable.travel_header_purple
     ColorTheme.ULTRAMAR -> R.drawable.travel_header_ultramar
     else -> R.drawable.travel_header_green

@@ -1,5 +1,6 @@
 package com.majyd.casa.data.repository
 
+import android.net.Uri
 import com.majyd.casa.data.model.PlanActivityItem
 import com.majyd.casa.data.model.PlanItem
 import com.majyd.casa.data.model.PlanPreparationItem
@@ -11,7 +12,15 @@ interface PlanRepository {
     fun observeActivities(planId: String): Flow<List<PlanActivityItem>>
     fun observePreparation(planId: String): Flow<List<PlanPreparationItem>>
     fun observeActivitySummaries(): Flow<List<PlanActivitySummary>>
-    suspend fun savePlan(existing: PlanItem?, name: String, epochDay: Long, participantIds: Set<String>, departureMinutes: Int?, showInAgenda: Boolean): PlanItem?
+    suspend fun savePlan(existing: PlanItem?, name: String, epochDay: Long, participantIds: Set<String>, departureMinutes: Int?, showInAgenda: Boolean, coverAttachmentId: String?, cropScale: Float, cropOffsetX: Float, cropOffsetY: Float): PlanItem?
+    suspend fun persistCoverDraft(bytes: ByteArray): String
+    fun localCoverDraftUri(id: String): Uri?
+    fun retainCoverDraft(id: String)
+    suspend fun discardCoverDraft(id: String)
+    suspend fun importCoverDraft(id: String): String
+    fun localCoverUri(id: String): Uri?
+    suspend fun verifyCover(id: String): Boolean
+    suspend fun discardCover(id: String)
     suspend fun deletePlan(plan: PlanItem): Boolean
     suspend fun saveActivity(existing: PlanActivityItem?, planId: String, name: String, type: String, start: Int?, end: Int?, location: String, latitude: Double?, longitude: Double?, notes: String): Boolean
     suspend fun toggleActivity(item: PlanActivityItem): Boolean

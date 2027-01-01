@@ -1,10 +1,14 @@
 package com.majyd.casa.data.repository
 
 import androidx.room.withTransaction
+import android.net.Uri
 import com.majyd.casa.data.local.database.CasaDatabase
+import com.majyd.casa.data.files.TripAttachmentStore
 import com.majyd.casa.data.local.entities.PlanActivityEntity
 import com.majyd.casa.data.local.entities.PlanEntity
 import com.majyd.casa.data.local.entities.PlanPreparationEntity
+import com.majyd.casa.data.local.entities.TripAttachmentEntity
+import com.majyd.casa.data.model.TripCoverCropRules
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.model.PlanActivityItem
 import com.majyd.casa.data.model.PlanItem
@@ -36,6 +40,7 @@ class RoomPlanRepository @Inject constructor(
     private val deviceManager: DeviceManager,
     private val operations: SyncOperationRepository,
     private val householdRepository: HouseholdRepository,
+    private val attachmentStore: TripAttachmentStore,
 ) : PlanRepository {
     private val dao get() = database.planDao()
     private val json = Json
@@ -85,7 +90,14 @@ class RoomPlanRepository @Inject constructor(
         participantIds: Set<String>,
         departureMinutes: Int?,
         showInAgenda: Boolean,
-    ): PlanItem? = database.withTransaction {
+        coverAttachmentId: String?,
+        cropScale: Float,
+        cropOffsetX: Float,
+        cropOffsetY: Float,
+    ): PlanItem? {
+        if (coverAttachmentId != null && coverAttachmentId != existing?.coverAttachmentId && !verifyCover(coverAttachmentId)) return null
+        var oldCoverToClean: String? = null
+        val saved = database.withTransaction {
         val device = deviceManager.ensureDevice()
         val current = existing?.id?.let { dao.getPlan(it) }
         if (existing != null && (current == null || current.deleted || current.householdId != device.householdId || current.version != existing.version)) return@withTransaction null
@@ -96,8 +108,13 @@ class RoomPlanRepository @Inject constructor(
             name.trim().length > PlanRules.NAME_LIMIT ||
             !PlanRules.isValidTime(departureMinutes) ||
             !PlanRules.isValidEpochDay(epochDay) ||
+            cropScale !in TripCoverCropRules.MIN_SCALE..TripCoverCropRules.MAX_SCALE ||
+            cropOffsetX !in -TripCoverCropRules.MAX_ABS_OFFSET..TripCoverCropRules.MAX_ABS_OFFSET ||
+            cropOffsetY !in -TripCoverCropRules.MAX_ABS_OFFSET..TripCoverCropRules.MAX_ABS_OFFSET ||
             participantIds.any { it !in activePeople && it !in previousIds }
         ) return@withTransaction null
+        val cover = coverAttachmentId?.let { database.tripDao().getAttachment(it) }
+        if (coverAttachmentId != null && (cover == null || cover.householdId != device.householdId || cover.deleted)) return@withTransaction null
         val now = System.currentTimeMillis()
         val row = PlanEntity(
             id = current?.id ?: UUID.randomUUID().toString(),
@@ -106,7 +123,10 @@ class RoomPlanRepository @Inject constructor(
             dateEpochDay = epochDay,
             participantIdsJson = json.encodeToString(ListSerializer(String.serializer()), participantIds.sorted()),
             departureMinutes = departureMinutes,
-            coverAttachmentId = current?.coverAttachmentId,
+            coverAttachmentId = coverAttachmentId,
+            coverCropScale = cropScale,
+            coverCropOffsetX = cropOffsetX,
+            coverCropOffsetY = cropOffsetY,
             showInAgenda = showInAgenda,
             deleted = false,
             createdAt = current?.createdAt ?: now,
@@ -115,20 +135,75 @@ class RoomPlanRepository @Inject constructor(
             updatedByDevice = device.deviceId,
         )
         dao.upsertPlan(row)
+        val oldCover = current?.coverAttachmentId?.takeIf { it != coverAttachmentId }
+        oldCoverToClean = oldCover
+        if (oldCover != null && database.tripDao().countActiveAttachmentReferences(oldCover) == 0) database.tripDao().markAttachmentCleanupPending(oldCover)
         enqueue(row, if (current == null) "CREATE" else "UPDATE")
         toItem(row)
+        }
+        oldCoverToClean?.let { releaseCoverFile(it) }
+        return saved
     }
-    override suspend fun deletePlan(plan: PlanItem): Boolean = database.withTransaction {
+
+    override suspend fun persistCoverDraft(bytes: ByteArray): String = attachmentStore.writeCoverDraft(bytes)
+    override fun localCoverDraftUri(id: String): Uri? = runCatching { attachmentStore.coverDraftUri(id) }.getOrNull()
+    override fun retainCoverDraft(id: String) = attachmentStore.retainCoverDraft(id)
+    override suspend fun discardCoverDraft(id: String) = attachmentStore.deleteCoverDraft(id)
+    override suspend fun importCoverDraft(id: String): String {
+        val stored = attachmentStore.importImageBytes(attachmentStore.readCoverDraft(id), "Carátula del plan.jpg")
+        try {
+            val device = deviceManager.ensureDevice()
+            database.withTransaction {
+                database.tripDao().upsertAttachment(TripAttachmentEntity(stored.id, device.householdId, stored.displayName, stored.mimeType, stored.byteSize, stored.sha256, stored.localPath, System.currentTimeMillis(), false, false))
+            }
+            return stored.id
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            runCatching { attachmentStore.delete(stored.localPath) }
+            throw cancelled
+        } catch (error: Exception) {
+            runCatching { attachmentStore.delete(stored.localPath) }
+            throw error
+        }
+    }
+    override fun localCoverUri(id: String): Uri? = runCatching { attachmentStore.contentUri(id) }.getOrNull()
+    override suspend fun verifyCover(id: String): Boolean {
         val device = deviceManager.ensureDevice()
-        val row = dao.getPlan(plan.id) ?: return@withTransaction false
-        if (row.deleted || row.householdId != device.householdId || row.version != plan.version) return@withTransaction false
-        val now = System.currentTimeMillis()
-        val tombstone = row.copy(deleted = true, updatedAt = now, version = row.version + 1, updatedByDevice = device.deviceId)
-        dao.upsertPlan(tombstone)
-        enqueue(tombstone, "DELETE")
-        // The parent tombstone owns deletion semantics. Retaining child versions avoids
-        // device-local version increments diverging when both devices delete concurrently.
-        true
+        val attachment = database.tripDao().getAttachment(id) ?: return false
+        return attachment.householdId == device.householdId && !attachment.deleted && attachmentStore.verifyIntegrity(attachment.localReference, attachment.byteSize, attachment.sha256)
+    }
+    override suspend fun discardCover(id: String) {
+        database.withTransaction {
+            if (database.tripDao().countActiveAttachmentReferences(id) == 0) database.tripDao().markAttachmentCleanupPending(id)
+        }
+        releaseCoverFile(id)
+    }
+    private suspend fun releaseCoverFile(id: String) {
+        val tripDao = database.tripDao()
+        val attachment = tripDao.getAttachment(id) ?: return
+        if (!attachment.cleanupPending || tripDao.countActiveAttachmentReferences(id) != 0) return
+        try {
+            attachmentStore.delete(attachment.localReference)
+            database.withTransaction { tripDao.clearAttachmentCleanupPending(id) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A cleanup marker remains for the existing attachment cleanup flow.
+        }
+    }
+    override suspend fun deletePlan(plan: PlanItem): Boolean {
+        val result = database.withTransaction {
+            val device = deviceManager.ensureDevice()
+            val row = dao.getPlan(plan.id) ?: return@withTransaction false to null
+            if (row.deleted || row.householdId != device.householdId || row.version != plan.version) return@withTransaction false to null
+            val tombstone = row.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = row.version + 1, updatedByDevice = device.deviceId)
+            dao.upsertPlan(tombstone)
+            enqueue(tombstone, "DELETE")
+            val cleanupId = row.coverAttachmentId?.takeIf { database.tripDao().countActiveAttachmentReferences(it) == 0 }
+            cleanupId?.let { database.tripDao().markAttachmentCleanupPending(it) }
+            true to cleanupId
+        }
+        result.second?.let { releaseCoverFile(it) }
+        return result.first
     }
     override suspend fun saveActivity(
         existing: PlanActivityItem?, planId: String, name: String, type: String, start: Int?, end: Int?,
@@ -220,10 +295,20 @@ class RoomPlanRepository @Inject constructor(
     }
 
     private suspend fun enqueue(row: PlanEntity, op: String) {
+        val attachment = row.coverAttachmentId?.let { database.tripDao().getAttachment(it) }
         val payload = PlanSyncPayload(
             kind = "plan", id = row.id, householdId = row.householdId, name = row.name,
             dateEpochDay = row.dateEpochDay, participantIdsJson = row.participantIdsJson,
             departureMinutes = row.departureMinutes, showInAgenda = row.showInAgenda,
+            coverAttachmentSpecified = true,
+            coverAttachmentId = if (row.deleted) null else row.coverAttachmentId,
+            coverDisplayName = attachment?.displayName.orEmpty(),
+            coverMimeType = attachment?.mimeType.orEmpty(),
+            coverByteSize = attachment?.byteSize ?: 0L,
+            coverSha256 = attachment?.sha256.orEmpty(),
+            coverCropScale = row.coverCropScale,
+            coverCropOffsetX = row.coverCropOffsetX,
+            coverCropOffsetY = row.coverCropOffsetY,
             deleted = row.deleted, createdAt = row.createdAt, updatedAt = row.updatedAt,
             version = row.version, updatedByDevice = row.updatedByDevice,
         )
@@ -248,5 +333,5 @@ class RoomPlanRepository @Inject constructor(
         )
         operations.enqueue(householdId, row.updatedByDevice, "plan_preparation", row.id, PlanSyncPayloadCodec.encode(payload), row.version, row.updatedAt, row.deleted, op, row.createdAt)
     }
-    private fun toItem(row: PlanEntity) = PlanItem(row.id,row.householdId,row.name,row.dateEpochDay,runCatching { json.decodeFromString(ListSerializer(String.serializer()),row.participantIdsJson).toSet() }.getOrDefault(emptySet()),row.departureMinutes,row.coverAttachmentId,row.showInAgenda,row.version)
+    private fun toItem(row: PlanEntity) = PlanItem(row.id,row.householdId,row.name,row.dateEpochDay,runCatching { json.decodeFromString(ListSerializer(String.serializer()),row.participantIdsJson).toSet() }.getOrDefault(emptySet()),row.departureMinutes,row.coverAttachmentId,row.showInAgenda,row.version,row.coverCropScale,row.coverCropOffsetX,row.coverCropOffsetY)
 }

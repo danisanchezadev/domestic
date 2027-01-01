@@ -52,7 +52,7 @@ class TripsViewModel @Inject constructor(
     householdRepository: HouseholdRepository,
     private val settingsRepository: SettingsRepository,
     private val economyRepository: EconomyRepository,
-) : ViewModel() {
+) : ViewModel(), TripCoverImageSource {
     enum class TripsLoadState { LOADING, LOADED, FAILED }
     private val _tripsLoadState = MutableStateFlow(TripsLoadState.LOADING)
     val tripsLoadState: StateFlow<TripsLoadState> = _tripsLoadState
@@ -225,17 +225,17 @@ class TripsViewModel @Inject constructor(
         onAdded()
     }
     fun deleteServiceDocument(id: String) = operation { if (!repository.deleteServiceDocument(id)) fail("No se pudo quitar el documento.") }
-    fun localAttachmentUri(id: String): Uri? = repository.localAttachmentUri(id)
-    suspend fun verifyLocalAttachment(id: String): Boolean = repository.verifyLocalAttachment(id)
+    override fun localAttachmentUri(id: String): Uri? = repository.localAttachmentUri(id)
+    override suspend fun verifyLocalAttachment(id: String): Boolean = repository.verifyLocalAttachment(id)
     suspend fun persistTripCoverDraft(bytes: ByteArray): String = repository.persistTripCoverDraft(bytes)
-    fun localTripCoverDraftUri(id: String): Uri? = repository.localTripCoverDraftUri(id)
+    override fun localTripCoverDraftUri(id: String): Uri? = repository.localTripCoverDraftUri(id)
     fun localActivityPhotoUri(id: String): Uri? = repository.localAttachmentUri(id)
     suspend fun importActivityPhoto(bytes: ByteArray): String = repository.importActivityPhoto(bytes)
     suspend fun importActivityPhotoDraft(id: String): String = repository.importActivityPhotoDraft(id)
     fun discardActivityPhoto(id: String) {
         viewModelScope.launch { runCatching { repository.discardActivityPhoto(id) } }
     }
-    fun retainTripCoverDraft(id: String) = repository.retainTripCoverDraft(id)
+    override fun retainTripCoverDraft(id: String) = repository.retainTripCoverDraft(id)
     suspend fun discardTripCoverDraftNow(id: String) = repository.discardTripCoverDraft(id)
     fun discardTripCoverDraft(id: String) {
         viewModelScope.launch { runCatching { repository.discardTripCoverDraft(id) } }

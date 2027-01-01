@@ -4,30 +4,35 @@ Planes es un módulo familiar independiente de Viajes para organizar actividades
 
 ## PLA01-R1 implementado
 
-- Listado agrupado por Hoy, Próximos y Realizados, con actualización al volver a primer plano y mientras la pantalla está activa.
-- Nombre, fecha, participantes, hora de salida e inclusión configurable en Agenda. La opción de Agenda se persiste, pero su representación efectiva está aplazada a PLA04 y se indica en el formulario.
-- Preparación como lista sencilla de tareas manuales y editables, con estado pendiente/realizado.
-- Itinerario inicial con creación/edición, inicio y fin opcionales, notas y estado de realización.
-- Persistencia local con migración Room 61→62, identificadores estables, versionado, borrado lógico y encolado de operaciones en el motor familiar existente.
+- Listado agrupado por Hoy, Próximos y Realizados; plan, preparación e itinerario tienen modelos y operaciones propios.
+- Nombre, fecha, participantes, hora de salida e inclusión configurable en Agenda. La opción de Agenda se persiste, pero su proyección efectiva está aplazada a PLA04.
+- Preparación como lista sencilla de tareas manuales y editables.
+- Actividades con tipo, horarios, ubicación, coordenadas, notas y estado; se reutilizan componentes de Viajes para tipos, horarios, mapas y timeline.
+- Persistencia Room con identificadores estables, versionado, borrado lógico y operaciones del motor familiar.
 
-## Provisional o pendiente
+## PLA03 implementado
 
-- La cabecera reutiliza provisionalmente los recursos temáticos de Viajes.
-- Carátulas personalizadas y almacenamiento de adjuntos corresponden a PLA03.
-- La proyección de lectura en Agenda y navegación desde Agenda corresponden a PLA04. Agenda no debe convertirse en una fuente editable duplicada.
-- La auditoría integral de sincronización y pruebas reales entre dispositivos corresponden a PLA05; no se declara convergencia real.
-- Carátulas personalizadas e ilustraciones propias: PLA03.
-- Proyección efectiva en Agenda: PLA04.
-- Auditoría completa de sincronización, validación real entre dispositivos y PLA-R03 (posible reactivación de registros eliminados): PLA05.
+- Las carátulas usan el selector nativo de fotos, el recorte panorámico 3:1, el almacén privado `TripAttachmentStore`, la caché y el componente de representación reutilizados de Viajes.
+- El formulario conserva la carátula anterior hasta que el guardado del plan concluye. Selección, ajuste, cambio y retirada son cambios provisionales hasta guardar; cancelar no cambia la entidad.
+- `PlanEntity.coverAttachmentId` identifica el adjunto. Room 63 añade escala y desplazamientos del encuadre mediante migración aditiva 62→63.
+- El payload de Planes transmite la referencia, metadatos y recorte; las consultas compartidas de adjuntos ahora incluyen referencias activas de planes. El canal binario ARC existente se reutiliza para el archivo, sin Base64 en el payload.
+- Si una referencia remota todavía no tiene archivo local, se usa la alternativa temática sin borrar la referencia.
+- Cabecera temática centralizada. Mientras no existan los recursos definitivos se reutilizan, sin copiar, los de Viajes.
 
-## PLA02 implementado (pendiente de validación visual)
+## Recursos gráficos
 
-- Formulario de actividad con nombre, tipo del catálogo compartido con Viajes, horas, ubicación, coordenadas y notas. La fecha sigue derivándose del plan.
-- Timeline compartida con Viajes, con conectores dinámicos, hora de salida efímera (no almacenada como actividad), controles de realización y acceso a detalles.
-- Ubicación editable mediante texto o el selector cartográfico existente; se conservan coordenadas válidas y se limpian al sustituir o borrar el texto. La apertura externa prefiere coordenadas y maneja la ausencia de una app de mapas.
-- En planes de hoy se destaca una actividad en curso con intervalo válido o, en su defecto, la siguiente actividad pendiente con hora. El estado se deriva del reloj y no consulta Room al avanzar el minuto.
-- Se conserva la independencia entre modelos de Planes y Viajes. PLA-R01/R02/R04/R05/R06 se corrigen en código; la verificación automatizada y visual se documenta por separado en `INFORME_PLA02.md`.
+Quedan pendientes de entrega del propietario, con proporción panorámica aproximada 3:1:
 
-La validación visual/instrumentada en dispositivo sigue pendiente por el bloqueo de ADB. La integración con Agenda no se considera funcional hasta PLA04 y la sincronización entre instalaciones no se considera validada hasta PLA05.
+- `app/src/main/res/drawable-nodpi/plan_header_green.webp`
+- `app/src/main/res/drawable-nodpi/plan_header_purple.webp`
+- `app/src/main/res/drawable-nodpi/plan_header_ultramar.webp`
 
-Quedan fuera: viajes de varios días, equipaje, información, adjuntos de actividad, gastos, Economía, presupuesto, reservas estructuradas, recordatorios, plantillas, recurrencia y diarios/recuerdos.
+La sustitución posterior debe limitarse al resolvedor central de recursos de Planes; las pantallas no deben referenciar directamente los recursos de Viajes.
+
+## Pendiente y límites
+
+- La imagen y sus metadatos se integran en los mecanismos existentes de sincronización, pero PLA03 no cuenta con una comprobación real entre dos instalaciones. No se afirma convergencia efectiva de fotos.
+- La identidad gráfica propia y las tres ilustraciones definitivas siguen pendientes.
+- PLA-R03 (posible reactivación de registros eliminados) y PLA-R08 (observadores/cachés de detalle) siguen aplazadas a PLA05. PLA-R07 y la proyección efectiva de Agenda siguen aplazadas a PLA04.
+- La validación visual/instrumentada en seis temas, teléfonos y tablet sigue pendiente de comprobación en dispositivo.
+- Planes sigue excluyendo finanzas, documentos, fotos de actividades, recuerdos, recurrencia y planes de varios días.

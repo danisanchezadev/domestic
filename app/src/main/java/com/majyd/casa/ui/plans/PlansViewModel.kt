@@ -9,6 +9,7 @@ import com.majyd.casa.data.model.PlanItem
 import com.majyd.casa.data.model.PlanPreparationItem
 import com.majyd.casa.data.repository.HouseholdRepository
 import com.majyd.casa.data.repository.PlanRepository
+import com.majyd.casa.ui.trips.TripCoverImageSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -51,12 +53,12 @@ data class ObservedData<T>(
 class PlansViewModel @Inject constructor(
     private val plans: PlanRepository,
     household: HouseholdRepository,
-) : ViewModel() {
+) : ViewModel(), TripCoverImageSource {
     private val operationMutex = Mutex()
     private val _operationError = MutableStateFlow<String?>(null)
-    val operationError = _operationError
+    val operationError: StateFlow<String?> = _operationError.asStateFlow()
     private val _saving = MutableStateFlow(false)
-    val saving = _saving
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
     private val overviewRetry = MutableStateFlow(0)
     private val detailRetry = MutableStateFlow(0)
@@ -133,9 +135,41 @@ class PlansViewModel @Inject constructor(
         people: Set<String>,
         departure: Int?,
         agenda: Boolean,
+        coverAttachmentId: String?,
+        pendingCoverDraftId: String?,
+        cropScale: Float,
+        cropOffsetX: Float,
+        cropOffsetY: Float,
     ): Boolean = runOperation("No se pudo guardar el plan. Comprueba los datos e inténtalo de nuevo.") {
-        plans.savePlan(plan, name, date, people, departure, agenda) != null
+        val importedId = pendingCoverDraftId?.let { plans.importCoverDraft(it) }
+        val finalCoverId = importedId ?: coverAttachmentId
+        var committed = false
+        try {
+            val saved = plans.savePlan(plan, name, date, people, departure, agenda, finalCoverId, cropScale, cropOffsetX, cropOffsetY)
+            if (saved == null) {
+                false
+            } else {
+                committed = true
+                pendingCoverDraftId?.let { runCatching { plans.discardCoverDraft(it) } }
+                plan?.coverAttachmentId?.takeIf { it != finalCoverId }?.let { runCatching { plans.discardCover(it) } }
+                true
+            }
+        } finally {
+            if (!committed && importedId != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    runCatching { plans.discardCover(importedId) }
+                }
+            }
+        }
     }
+
+    suspend fun persistTripCoverDraft(bytes: ByteArray): String = plans.persistCoverDraft(bytes)
+    override fun localTripCoverDraftUri(id: String): android.net.Uri? = plans.localCoverDraftUri(id)
+    override fun retainTripCoverDraft(id: String) = plans.retainCoverDraft(id)
+    suspend fun discardTripCoverDraftNow(id: String) = plans.discardCoverDraft(id)
+    fun discardTripCoverDraft(id: String) { viewModelScope.launch { runCatching { plans.discardCoverDraft(id) } } }
+    override fun localAttachmentUri(id: String): android.net.Uri? = plans.localCoverUri(id)
+    override suspend fun verifyLocalAttachment(id: String): Boolean = plans.verifyCover(id)
 
     suspend fun deletePlan(plan: PlanItem): Boolean = runOperation("No se pudo eliminar el plan. Puede haber cambiado en otro dispositivo.") {
         plans.deletePlan(plan)

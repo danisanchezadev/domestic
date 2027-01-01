@@ -10,6 +10,9 @@ data class PlanItem(
     val coverAttachmentId: String?,
     val showInAgenda: Boolean,
     val version: Long,
+    val coverCropScale: Float = 1f,
+    val coverCropOffsetX: Float = 0f,
+    val coverCropOffsetY: Float = 0f,
 )
 
 data class PlanActivityItem(

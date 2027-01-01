@@ -5,6 +5,7 @@ import com.majyd.casa.data.local.database.CasaDatabase
 import com.majyd.casa.data.local.entities.PlanActivityEntity
 import com.majyd.casa.data.local.entities.PlanEntity
 import com.majyd.casa.data.local.entities.PlanPreparationEntity
+import com.majyd.casa.data.local.entities.TripAttachmentEntity
 import com.majyd.casa.data.model.PlanRules
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -36,7 +37,19 @@ class PlanSyncApplier @Inject constructor(private val database: CasaDatabase, pr
                     val local = dao.getPlan(payload.id)
                     if (local != null && local.householdId != payload.householdId) return@withTransaction false
                     if (local == null || wins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice)) {
-                        dao.upsertPlan(PlanEntity(payload.id,payload.householdId,payload.name,payload.dateEpochDay,payload.participantIdsJson,payload.departureMinutes,local?.coverAttachmentId,payload.showInAgenda,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))
+                        val incomingCoverId = if (payload.coverAttachmentSpecified) payload.coverAttachmentId else local?.coverAttachmentId
+                        if (!payload.deleted && payload.coverAttachmentSpecified && incomingCoverId != null) {
+                            if (!isValidCoverMetadata(payload) || payload.coverMimeType != "image/jpeg" || payload.coverByteSize > com.majyd.casa.data.files.TripAttachmentStore.MAX_COVER_BYTES || !isSafeDisplayName(payload.coverDisplayName)) return@withTransaction false
+                            val attachment = database.tripDao().getAttachment(incomingCoverId)
+                            if (attachment != null && (attachment.householdId != payload.householdId || attachment.deleted || attachment.cleanupPending || attachment.byteSize != payload.coverByteSize || attachment.mimeType != payload.coverMimeType || !attachment.sha256.equals(payload.coverSha256, ignoreCase = true))) return@withTransaction false
+                            if (attachment == null) database.tripDao().upsertAttachment(TripAttachmentEntity(incomingCoverId, payload.householdId, payload.coverDisplayName, payload.coverMimeType, payload.coverByteSize, payload.coverSha256, incomingCoverId, payload.createdAt, false, false))
+                        }
+                        val cropScale = if (payload.coverAttachmentSpecified) payload.coverCropScale else local?.coverCropScale ?: 1f
+                        val cropOffsetX = if (payload.coverAttachmentSpecified) payload.coverCropOffsetX else local?.coverCropOffsetX ?: 0f
+                        val cropOffsetY = if (payload.coverAttachmentSpecified) payload.coverCropOffsetY else local?.coverCropOffsetY ?: 0f
+                        val oldCoverId = local?.coverAttachmentId?.takeIf { it != incomingCoverId }
+                        dao.upsertPlan(PlanEntity(payload.id,payload.householdId,payload.name,payload.dateEpochDay,payload.participantIdsJson,payload.departureMinutes,incomingCoverId,payload.showInAgenda,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice,cropScale,cropOffsetX,cropOffsetY))
+                        oldCoverId?.takeIf { database.tripDao().countActiveAttachmentReferences(it) == 0 }?.let { database.tripDao().markAttachmentCleanupPending(it) }
                     }
                     true
                 }
@@ -77,4 +90,14 @@ class PlanSyncApplier @Inject constructor(private val database: CasaDatabase, pr
 
     private fun wins(lv: Long, lt: Long, ld: String, rv: Long, rt: Long, rd: String): Boolean =
         rv > lv || (rv == lv && (rt > lt || (rt == lt && rd > ld)) )
+
+    private fun isValidCoverMetadata(payload: PlanSyncPayload): Boolean =
+        payload.coverAttachmentId?.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) == true &&
+            payload.coverByteSize in 1..com.majyd.casa.data.files.TripAttachmentStore.MAX_COVER_BYTES.toLong() &&
+            payload.coverSha256.matches(Regex("[0-9a-fA-F]{64}")) &&
+            payload.coverCropScale in com.majyd.casa.data.model.TripCoverCropRules.MIN_SCALE..com.majyd.casa.data.model.TripCoverCropRules.MAX_SCALE &&
+            payload.coverCropOffsetX in -com.majyd.casa.data.model.TripCoverCropRules.MAX_ABS_OFFSET..com.majyd.casa.data.model.TripCoverCropRules.MAX_ABS_OFFSET &&
+            payload.coverCropOffsetY in -com.majyd.casa.data.model.TripCoverCropRules.MAX_ABS_OFFSET..com.majyd.casa.data.model.TripCoverCropRules.MAX_ABS_OFFSET
+
+    private fun isSafeDisplayName(value: String): Boolean = value.isNotBlank() && value.length <= 120 && '/' !in value && '\\' !in value
 }

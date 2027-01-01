@@ -57,6 +57,13 @@ internal data class TripCoverImageDraft(
     val offsetY: Float,
 )
 
+interface TripCoverImageSource {
+    fun localTripCoverDraftUri(id: String): Uri?
+    fun localAttachmentUri(id: String): Uri?
+    fun retainTripCoverDraft(id: String)
+    suspend fun verifyLocalAttachment(id: String): Boolean
+}
+
 internal data class TripCoverPanLimits(val x: Float, val y: Float)
 
 internal fun tripCoverPanLimits(imageWidth: Int, imageHeight: Int, scale: Float): TripCoverPanLimits {

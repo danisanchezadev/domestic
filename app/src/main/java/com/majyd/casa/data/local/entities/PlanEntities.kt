@@ -3,6 +3,7 @@ package com.majyd.casa.data.local.entities
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.ColumnInfo
 
 @Entity(tableName = "plans", indices = [Index("householdId"), Index("dateEpochDay"), Index("deleted")])
 data class PlanEntity(
@@ -19,6 +20,9 @@ data class PlanEntity(
     val updatedAt: Long,
     val version: Long,
     val updatedByDevice: String,
+    @ColumnInfo(defaultValue = "1.0") val coverCropScale: Float = 1f,
+    @ColumnInfo(defaultValue = "0.0") val coverCropOffsetX: Float = 0f,
+    @ColumnInfo(defaultValue = "0.0") val coverCropOffsetY: Float = 0f,
 )
 
 @Entity(tableName = "plan_activities", indices = [Index("planId"), Index("deleted")])
