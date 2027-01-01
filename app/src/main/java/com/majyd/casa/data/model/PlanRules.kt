@@ -14,4 +14,14 @@ object PlanRules {
 
     fun isValidActivityTimes(start: Int?, end: Int?): Boolean =
         isValidTime(start) && isValidTime(end) && (end == null || (start != null && end > start))
+
+    fun areValidCoordinates(latitude: Double?, longitude: Double?): Boolean = when {
+        latitude == null && longitude == null -> true
+        latitude == null || longitude == null -> false
+        !latitude.isFinite() || !longitude.isFinite() -> false
+        else -> latitude in -90.0..90.0 && longitude in -180.0..180.0
+    }
+
+    fun hasCoherentLocation(location: String, latitude: Double?, longitude: Double?): Boolean =
+        areValidCoordinates(latitude, longitude) && (latitude == null || location.isNotBlank())
 }

@@ -427,7 +427,7 @@ internal fun ActivityEditorScreen(
 }
 
 @Composable
-private fun ActivityTypeSelector(selected: String, values: List<String>, onTypeSelected: (String) -> Unit) {
+internal fun ActivityTypeSelector(selected: String, values: List<String>, onTypeSelected: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     var query by remember(expanded) { mutableStateOf("") }
     val filtered = remember(query, values) {

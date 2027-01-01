@@ -44,7 +44,13 @@ class PlanSyncApplier @Inject constructor(private val database: CasaDatabase, pr
                     val parent = dao.getPlan(payload.planId) ?: return@withTransaction false
                     if (parent.householdId != payload.householdId) return@withTransaction false
                     if (parent.deleted && !payload.deleted) true else {
-                        if (payload.name.isBlank() || payload.name.length > PlanRules.ACTIVITY_NAME_LIMIT || !PlanRules.isValidActivityTimes(payload.startMinutes, payload.endMinutes)) return@withTransaction false
+                        if (
+                            payload.name.isBlank() ||
+                            payload.name.length > PlanRules.ACTIVITY_NAME_LIMIT ||
+                            payload.activityType.isBlank() ||
+                            !PlanRules.isValidActivityTimes(payload.startMinutes, payload.endMinutes) ||
+                            !PlanRules.hasCoherentLocation(payload.location, payload.latitude, payload.longitude)
+                        ) return@withTransaction false
                         val local=dao.getActivity(payload.id)
                         if (local != null && local.planId != payload.planId) return@withTransaction false
                         if (local == null || wins(local.version,local.updatedAt,local.updatedByDevice,payload.version,payload.updatedAt,payload.updatedByDevice)) dao.upsertActivity(PlanActivityEntity(payload.id,payload.planId,payload.name,payload.activityType,payload.startMinutes,payload.endMinutes,payload.location,payload.latitude,payload.longitude,payload.notes,payload.completed,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))

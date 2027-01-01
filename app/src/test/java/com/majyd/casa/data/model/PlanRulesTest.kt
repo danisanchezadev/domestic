@@ -20,4 +20,15 @@ class PlanRulesTest {
         assertFalse(PlanRules.isValidActivityTimes(660, 600))
         assertFalse(PlanRules.isValidActivityTimes(600, 1440))
     }
+
+    @Test fun coordinatesMustBePairedFiniteAndGeographicallyValid() {
+        assertTrue(PlanRules.areValidCoordinates(null, null))
+        assertTrue(PlanRules.areValidCoordinates(90.0, 180.0))
+        assertFalse(PlanRules.areValidCoordinates(10.0, null))
+        assertFalse(PlanRules.areValidCoordinates(Double.NaN, 0.0))
+        assertFalse(PlanRules.areValidCoordinates(91.0, 0.0))
+        assertFalse(PlanRules.areValidCoordinates(0.0, -181.0))
+        assertFalse(PlanRules.hasCoherentLocation("", 10.0, 20.0))
+        assertTrue(PlanRules.hasCoherentLocation("Lugar", 10.0, 20.0))
+    }
 }

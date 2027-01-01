@@ -62,6 +62,7 @@ class RoomPlanRepository @Inject constructor(
                     notes = row.notes,
                     completed = row.completed,
                     version = row.version,
+                    createdAt = row.createdAt,
                 )
             }
         }
@@ -117,10 +118,10 @@ class RoomPlanRepository @Inject constructor(
         enqueue(row, if (current == null) "CREATE" else "UPDATE")
         toItem(row)
     }
-    override suspend fun deletePlan(id: String): Boolean = database.withTransaction {
+    override suspend fun deletePlan(plan: PlanItem): Boolean = database.withTransaction {
         val device = deviceManager.ensureDevice()
-        val row = dao.getPlan(id) ?: return@withTransaction false
-        if (row.deleted || row.householdId != device.householdId) return@withTransaction false
+        val row = dao.getPlan(plan.id) ?: return@withTransaction false
+        if (row.deleted || row.householdId != device.householdId || row.version != plan.version) return@withTransaction false
         val now = System.currentTimeMillis()
         val tombstone = row.copy(deleted = true, updatedAt = now, version = row.version + 1, updatedByDevice = device.deviceId)
         dao.upsertPlan(tombstone)
@@ -135,13 +136,22 @@ class RoomPlanRepository @Inject constructor(
     ): Boolean = database.withTransaction {
         val plan = dao.getPlan(planId) ?: return@withTransaction false
         val device = deviceManager.ensureDevice()
-        if (plan.deleted || plan.householdId != device.householdId || name.isBlank() || name.trim().length > PlanRules.ACTIVITY_NAME_LIMIT || !PlanRules.isValidActivityTimes(start, end)) return@withTransaction false
+        val normalizedLocation = location.trim()
+        if (
+            plan.deleted ||
+            plan.householdId != device.householdId ||
+            name.isBlank() ||
+            name.trim().length > PlanRules.ACTIVITY_NAME_LIMIT ||
+            type.isBlank() ||
+            !PlanRules.isValidActivityTimes(start, end) ||
+            !PlanRules.hasCoherentLocation(normalizedLocation, latitude, longitude)
+        ) return@withTransaction false
         val stored = existing?.let { dao.getActivity(it.id) }
         if (existing != null && (stored == null || stored.deleted || stored.planId != planId || stored.version != existing.version)) return@withTransaction false
         val now = System.currentTimeMillis()
         val updated = PlanActivityEntity(
             id = stored?.id ?: UUID.randomUUID().toString(), planId = planId, name = name.trim(), type = type,
-            startMinutes = start, endMinutes = end, location = location.trim(), latitude = latitude,
+            startMinutes = start, endMinutes = end, location = normalizedLocation, latitude = latitude,
             longitude = longitude, notes = notes.trim(), completed = stored?.completed ?: false, deleted = false,
             createdAt = stored?.createdAt ?: now, updatedAt = now, version = (stored?.version ?: 0) + 1,
             updatedByDevice = device.deviceId,
@@ -159,11 +169,11 @@ class RoomPlanRepository @Inject constructor(
         enqueue(updated, plan.householdId, "UPDATE")
         true
     }
-    override suspend fun deleteActivity(id: String): Boolean = database.withTransaction {
-        val row = dao.getActivity(id) ?: return@withTransaction false
+    override suspend fun deleteActivity(item: PlanActivityItem): Boolean = database.withTransaction {
+        val row = dao.getActivity(item.id) ?: return@withTransaction false
         val device = deviceManager.ensureDevice()
         val plan = dao.getPlan(row.planId) ?: return@withTransaction false
-        if (row.deleted || plan.householdId != device.householdId) return@withTransaction false
+        if (row.deleted || row.planId != item.planId || row.version != item.version || plan.deleted || plan.householdId != device.householdId) return@withTransaction false
         val deleted = row.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = row.version + 1, updatedByDevice = device.deviceId)
         dao.upsertActivity(deleted)
         enqueue(deleted, plan.householdId, "DELETE")
@@ -198,11 +208,11 @@ class RoomPlanRepository @Inject constructor(
         true
     }
 
-    override suspend fun deletePreparation(id: String): Boolean = database.withTransaction {
-        val row = dao.getPreparation(id) ?: return@withTransaction false
+    override suspend fun deletePreparation(item: PlanPreparationItem): Boolean = database.withTransaction {
+        val row = dao.getPreparation(item.id) ?: return@withTransaction false
         val device = deviceManager.ensureDevice()
         val plan = dao.getPlan(row.planId) ?: return@withTransaction false
-        if (row.deleted || plan.householdId != device.householdId) return@withTransaction false
+        if (row.deleted || row.planId != item.planId || row.version != item.version || plan.deleted || plan.householdId != device.householdId) return@withTransaction false
         val deleted = row.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = row.version + 1, updatedByDevice = device.deviceId)
         dao.upsertPreparation(deleted)
         enqueue(deleted, plan.householdId, "DELETE")
