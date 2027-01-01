@@ -14,7 +14,7 @@ class PlanActivityRulesTest {
     }
 
     @Test
-    fun selectsOnlyTheNextPendingTimedActivityWhenNoActivityIsCurrent() {
+    fun selectsTheNextFutureTimedActivityWithoutConsultingCompletionState() {
         val activities = listOf(
             activity("past", start = 500, end = 550),
             activity("done", start = 610, end = 660, completed = true),
@@ -22,19 +22,30 @@ class PlanActivityRulesTest {
             activity("untimed", start = null, end = null),
         )
 
-        assertEquals("next", PlanActivityRules.focusForToday(activities, 20, 20, 600).nextActivityId)
+        assertEquals("done", PlanActivityRules.focusForToday(activities, 20, 20, 600).nextActivityId)
         assertEquals(null, PlanActivityRules.focusForToday(activities, 21, 20, 600).nextActivityId)
         assertEquals(null, PlanActivityRules.focusForToday(activities, 20, 20, 720).nextActivityId)
     }
 
     @Test
-    fun completedCurrentActivityFallsThroughToNextPendingActivity() {
+    fun completionStateDoesNotAffectTheCurrentActivity() {
         val activities = listOf(
             activity("current-done", start = 600, end = 720, completed = true),
             activity("later", start = 750, end = 810),
         )
 
-        assertEquals("later", PlanActivityRules.focusForToday(activities, 20, 20, 660).nextActivityId)
+        assertEquals("current-done", PlanActivityRules.focusForToday(activities, 20, 20, 660).currentActivityId)
+    }
+
+    @Test
+    fun overlappingCurrentActivitiesUseStableStartCreationAndIdOrder() {
+        val activities = listOf(
+            activity("z-tie", start = 600, end = 680).copy(createdAt = 10),
+            activity("later-start", start = 620, end = 700).copy(createdAt = 1),
+            activity("a-tie", start = 600, end = 670).copy(createdAt = 10),
+        )
+
+        assertEquals("a-tie", PlanActivityRules.focusForToday(activities, 20, 20, 630).currentActivityId)
     }
 
     @Test

@@ -53,7 +53,7 @@ internal fun PlanActivityEditorScreen(
     onSave: (PlanActivityItem?, String, String, Int?, Int?, String, Double?, Double?, String) -> Unit,
 ) {
     var title by rememberSaveable(original?.id) { mutableStateOf(original?.name.orEmpty()) }
-    var type by rememberSaveable(original?.id) { mutableStateOf(original?.type ?: "OTHER") }
+    var type by rememberSaveable(original?.id) { mutableStateOf(original?.type.orEmpty()) }
     var startHour by rememberSaveable(original?.id) { mutableStateOf(original?.startMinutes?.let { "%02d".format(it / 60) }.orEmpty()) }
     var startMinute by rememberSaveable(original?.id) { mutableStateOf(original?.startMinutes?.let { "%02d".format(it % 60) }.orEmpty()) }
     var endHour by rememberSaveable(original?.id) { mutableStateOf(original?.endMinutes?.let { "%02d".format(it / 60) }.orEmpty()) }
@@ -85,7 +85,13 @@ internal fun PlanActivityEditorScreen(
             ) {
                 OutlinedTextField(title, { title = it; localError = null; onClearError() }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre *") }, singleLine = true)
                 Text("Tipo de actividad *", style = MaterialTheme.typography.labelLarge)
-                ActivityTypeSelector(type, TripActivityTypes.values, { type = it; localError = null })
+                ActivityTypeSelector(
+                    selected = type,
+                    values = TripActivityTypes.values,
+                    onTypeSelected = { type = it; localError = null },
+                    iconForType = ::planActivityIcon,
+                    emptySelectionLabel = "Seleccionar tipo",
+                )
                 TripTimeInput("Hora de inicio (opcional)", startHour, startMinute, { startHour = it; onClearError() }, { startMinute = it; onClearError() }, testPrefix = "plan-activity-start", errorMessage = TripTimeRules.validationMessage(startHour, startMinute))
                 TripTimeInput("Hora de finalización (opcional)", endHour, endMinute, { endHour = it; onClearError() }, { endMinute = it; onClearError() }, testPrefix = "plan-activity-end", errorMessage = TripTimeRules.validationMessage(endHour, endMinute))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

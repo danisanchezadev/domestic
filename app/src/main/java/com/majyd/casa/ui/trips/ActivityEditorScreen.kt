@@ -427,7 +427,13 @@ internal fun ActivityEditorScreen(
 }
 
 @Composable
-internal fun ActivityTypeSelector(selected: String, values: List<String>, onTypeSelected: (String) -> Unit) {
+internal fun ActivityTypeSelector(
+    selected: String,
+    values: List<String>,
+    onTypeSelected: (String) -> Unit,
+    iconForType: (String) -> DomesticIcons = ::activityTypeIcon,
+    emptySelectionLabel: String? = null,
+) {
     var expanded by remember { mutableStateOf(false) }
     var query by remember(expanded) { mutableStateOf("") }
     val filtered = remember(query, values) {
@@ -437,8 +443,9 @@ internal fun ActivityTypeSelector(selected: String, values: List<String>, onType
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Surface(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().testTag("trip-activity-type-selector"), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                DomesticIcon(activityTypeIcon(selected), null, tint = MaterialTheme.colorScheme.primary)
-                Text(activityTypeLabel(selected), Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge)
+                DomesticIcon(iconForType(selected), null, tint = MaterialTheme.colorScheme.primary)
+                val selectedLabel = if (selected.isBlank()) emptySelectionLabel ?: activityTypeLabel(selected) else activityTypeLabel(selected)
+                Text(selectedLabel, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge)
                 DomesticIcon(DomesticIcons.Expand, "Elegir tipo")
             }
         }
@@ -449,7 +456,7 @@ internal fun ActivityTypeSelector(selected: String, values: List<String>, onType
                 filtered.forEach { value ->
                     Surface(onClick = { onTypeSelected(value); expanded = false }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = if (value == selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DomesticIcon(activityTypeIcon(value), null, tint = MaterialTheme.colorScheme.primary)
+                            DomesticIcon(iconForType(value), null, tint = MaterialTheme.colorScheme.primary)
                             Text(activityTypeLabel(value), Modifier.weight(1f).padding(start = 10.dp))
                             if (value == selected) DomesticIcon(DomesticIcons.Confirm, "Seleccionado", tint = MaterialTheme.colorScheme.primary)
                         }

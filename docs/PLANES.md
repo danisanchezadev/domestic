@@ -7,7 +7,7 @@ Planes es un módulo familiar independiente de Viajes para organizar actividades
 - Listado agrupado por Hoy, Próximos y Realizados; plan, preparación e itinerario tienen modelos y operaciones propios.
 - Nombre, fecha, participantes, hora de salida e inclusión configurable en Agenda. La opción de Agenda se persiste, pero su proyección efectiva está aplazada a PLA04.
 - Preparación como lista sencilla de tareas manuales y editables.
-- Actividades con tipo, horarios, ubicación, coordenadas, notas y estado; se reutilizan componentes de Viajes para tipos, horarios, mapas y timeline.
+- Actividades con tipo, horarios, ubicación, coordenadas y notas; se reutilizan el catálogo y el selector de tipos, horarios, mapas y timeline de Viajes. Planes no expone checks ni estado de realización de actividades.
 - Persistencia Room con identificadores estables, versionado, borrado lógico y operaciones del motor familiar.
 
 ## PLA03 implementado
@@ -37,3 +37,10 @@ La sustitución posterior debe limitarse al resolvedor central de recursos de Pl
 - PLA-R03 (posible reactivación de registros eliminados) y PLA-R08 (observadores/cachés de detalle) siguen aplazadas a PLA05. PLA-R07 y la proyección efectiva de Agenda siguen aplazadas a PLA04.
 - La validación visual/instrumentada en seis temas, teléfonos y tablet sigue pendiente de comprobación en dispositivo.
 - Planes sigue excluyendo finanzas, documentos, fotos de actividades, recuerdos, recurrencia y planes de varios días.
+
+## PLA02-C consolidado
+
+- Las actividades de Planes no presentan controles ni acciones para marcarlas realizadas o pendientes. Preparación conserva sus checks.
+- El icono de cada actividad se deriva del tipo elegido por el usuario. Las altas requieren selección explícita; las ediciones mantienen el tipo guardado.
+- El catálogo de tipos sigue siendo el compartido con Viajes. Planes adapta solo la resolución visual a iconos `DomesticIcons` existentes; Viajes conserva su mapeo.
+- El foco actual/siguiente depende exclusivamente de la fecha del plan y los horarios. El campo Room/payload `completed` se conserva por compatibilidad y las ediciones de otros campos lo preservan, pero ya no participa en la interfaz ni en el foco de Planes.

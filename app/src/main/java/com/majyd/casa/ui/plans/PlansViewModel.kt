@@ -190,10 +190,6 @@ class PlansViewModel @Inject constructor(
         plans.saveActivity(existing, plan, title, type, start, end, location, latitude, longitude, notes)
     }
 
-    suspend fun toggleActivity(item: PlanActivityItem): Boolean = runOperation("No se pudo actualizar la actividad.") {
-        plans.toggleActivity(item)
-    }
-
     suspend fun removeActivity(item: PlanActivityItem): Boolean = runOperation("No se pudo eliminar la actividad. Puede haber cambiado en otro dispositivo.") {
         plans.deleteActivity(item)
     }

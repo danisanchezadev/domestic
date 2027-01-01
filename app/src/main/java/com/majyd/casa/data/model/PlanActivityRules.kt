@@ -22,15 +22,14 @@ object PlanActivityRules {
 
         val ordered = sort(activities)
         val current = ordered.firstOrNull { activity ->
-            !activity.completed &&
-                activity.startMinutes != null &&
+            activity.startMinutes != null &&
                 activity.endMinutes != null &&
                 minuteOfDay >= activity.startMinutes && minuteOfDay < activity.endMinutes
         }
         if (current != null) return PlanActivityFocus(currentActivityId = current.id)
 
         val next = ordered.firstOrNull { activity ->
-            !activity.completed && activity.startMinutes?.let { it > minuteOfDay } == true
+            activity.startMinutes?.let { it > minuteOfDay } == true
         }
         return PlanActivityFocus(nextActivityId = next?.id)
     }

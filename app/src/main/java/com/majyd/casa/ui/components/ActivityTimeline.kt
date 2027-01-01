@@ -48,7 +48,7 @@ internal data class ActivityTimelineEntry(
     val timeLabel: String?,
     val supportingText: String?,
     val location: String?,
-    val completed: Boolean,
+    val completed: Boolean = false,
     val interactive: Boolean = true,
 )
 

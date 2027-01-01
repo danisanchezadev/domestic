@@ -235,15 +235,6 @@ class RoomPlanRepository @Inject constructor(
         enqueue(updated, plan.householdId, if (stored == null) "CREATE" else "UPDATE")
         true
     }
-    override suspend fun toggleActivity(item: PlanActivityItem): Boolean = database.withTransaction {
-        val device = deviceManager.ensureDevice(); val row = dao.getActivity(item.id) ?: return@withTransaction false
-        val plan = dao.getPlan(row.planId) ?: return@withTransaction false
-        if (row.deleted || row.version != item.version || plan.deleted || plan.householdId != device.householdId) return@withTransaction false
-        val updated = row.copy(completed = !row.completed, updatedAt = System.currentTimeMillis(), version = row.version + 1, updatedByDevice = device.deviceId)
-        dao.upsertActivity(updated)
-        enqueue(updated, plan.householdId, "UPDATE")
-        true
-    }
     override suspend fun deleteActivity(item: PlanActivityItem): Boolean = database.withTransaction {
         val row = dao.getActivity(item.id) ?: return@withTransaction false
         val device = deviceManager.ensureDevice()

@@ -590,7 +590,6 @@ private fun PlanDetailScreen(
                 error = error,
                 onBack = { viewingActivityId = null },
                 onEdit = { editingActivity = viewed; activityEditorOpen = true },
-                onToggle = { scope.launch { viewModel.toggleActivity(viewed) } },
                 onDelete = { deletingActivity = viewed },
             )
             if (deletingActivity != null) AlertDialog(
@@ -716,7 +715,18 @@ private fun PlanDetailScreen(
             val focusId = focus.currentActivityId ?: focus.nextActivityId
             val entries = buildList {
                 plan.departureMinutes?.let { add(com.majyd.casa.ui.components.ActivityTimelineEntry("departure-${plan.id}", "Salida", DomesticIcons.Trips, TripTimeRules.format(it), null, null, false, interactive = false)) }
-                ordered.forEach { activity -> add(com.majyd.casa.ui.components.ActivityTimelineEntry(activity.id, activity.name, com.majyd.casa.ui.trips.activityTypeIcon(activity.type), activity.startMinutes?.let(TripTimeRules::format), activity.endMinutes?.let { "Hasta ${TripTimeRules.format(it)}" }, activity.location.takeIf(String::isNotBlank), activity.completed)) }
+                ordered.forEach { activity ->
+                    add(
+                        com.majyd.casa.ui.components.ActivityTimelineEntry(
+                            id = activity.id,
+                            title = activity.name,
+                            icon = planActivityIcon(activity.type),
+                            timeLabel = activity.startMinutes?.let(TripTimeRules::format),
+                            supportingText = activity.endMinutes?.let { "Hasta ${TripTimeRules.format(it)}" },
+                            location = activity.location.takeIf(String::isNotBlank),
+                        ),
+                    )
+                }
             }
             com.majyd.casa.ui.components.ActivityTimeline(
                 entries = entries,
@@ -724,8 +734,6 @@ private fun PlanDetailScreen(
                 pastIds = emptySet(),
                 onEntryClick = { entry -> if (entry.interactive) viewingActivityId = entry.id },
                 onLocationClick = { entry -> openPlanLocation(context, ordered.firstOrNull { it.id == entry.id }) },
-                showCompletionControl = true,
-                onCompletedChange = { entry, _ -> ordered.firstOrNull { it.id == entry.id }?.let { item -> scope.launch { viewModel.toggleActivity(item) } } },
                 reserveHighlightSpace = true,
                 highlightedLabel = if (focus.currentActivityId != null) "Actividad actual" else "Siguiente actividad",
                 enabled = !saving,
@@ -756,7 +764,6 @@ private fun ActivityDetailsForPlan(
     error: String?,
     onBack: () -> Unit,
     onEdit: () -> Unit,
-    onToggle: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -775,10 +782,6 @@ private fun ActivityDetailsForPlan(
             }
             if (item.notes.isNotBlank()) Text(item.notes)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(item.completed, { onToggle() }, enabled = !saving)
-                Text(if (item.completed) "Realizada" else "Pendiente")
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 androidx.compose.material3.Button(onClick = onEdit, enabled = !saving, modifier = Modifier.weight(1f)) { DomesticIcon(DomesticIcons.Edit, null); Text(" Editar") }
                 TextButton(onClick = onDelete, enabled = !saving, modifier = Modifier.weight(1f)) { DomesticIcon(DomesticIcons.Delete, null, tint = MaterialTheme.colorScheme.error); Text(" Eliminar", color = MaterialTheme.colorScheme.error) }

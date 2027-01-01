@@ -23,7 +23,6 @@ interface PlanRepository {
     suspend fun discardCover(id: String)
     suspend fun deletePlan(plan: PlanItem): Boolean
     suspend fun saveActivity(existing: PlanActivityItem?, planId: String, name: String, type: String, start: Int?, end: Int?, location: String, latitude: Double?, longitude: Double?, notes: String): Boolean
-    suspend fun toggleActivity(item: PlanActivityItem): Boolean
     suspend fun deleteActivity(item: PlanActivityItem): Boolean
     suspend fun savePreparation(existing: PlanPreparationItem?, planId: String, name: String): Boolean
     suspend fun togglePreparation(item: PlanPreparationItem): Boolean
