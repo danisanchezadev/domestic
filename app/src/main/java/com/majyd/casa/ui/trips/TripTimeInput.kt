@@ -40,7 +40,9 @@ internal fun TripTimeInput(
     modifier: Modifier = Modifier,
     testPrefix: String,
     errorMessage: String? = null,
+    compactFields: Boolean = false,
 ) {
+    val minimumFieldWidth = if (compactFields) 48.dp else 70.dp
     val hourValueState = rememberSaveable(testPrefix, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(hour, TextRange(hour.length)))
     }
@@ -67,7 +69,7 @@ internal fun TripTimeInput(
                     hourValueState.value = accepted
                     onHourChange(digits)
                 },
-                modifier = Modifier.weight(1f).widthIn(min = 70.dp).defaultMinSize(minHeight = 56.dp).testTag("$testPrefix-hour"),
+                modifier = Modifier.weight(1f).widthIn(min = minimumFieldWidth).defaultMinSize(minHeight = 56.dp).testTag("$testPrefix-hour"),
                 singleLine = true,
                 label = { Text("HH") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
@@ -83,7 +85,7 @@ internal fun TripTimeInput(
                     minuteValueState.value = accepted
                     onMinuteChange(digits)
                 },
-                modifier = Modifier.weight(1f).widthIn(min = 70.dp).defaultMinSize(minHeight = 56.dp).focusRequester(minuteFocus).testTag("$testPrefix-minute"),
+                modifier = Modifier.weight(1f).widthIn(min = minimumFieldWidth).defaultMinSize(minHeight = 56.dp).focusRequester(minuteFocus).testTag("$testPrefix-minute"),
                 singleLine = true,
                 label = { Text("MM") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),

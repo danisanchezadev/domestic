@@ -76,6 +76,7 @@ internal fun ActivityTimeline(
     showCompletionControl: Boolean = false,
     onCompletedChange: ((ActivityTimelineEntry, Boolean) -> Unit)? = null,
     reserveHighlightSpace: Boolean = false,
+    highlightedIconSize: androidx.compose.ui.unit.Dp = 54.dp,
     highlightedLabel: String? = null,
     showCompletionMenuAction: Boolean = false,
     enabled: Boolean = true,
@@ -117,7 +118,7 @@ internal fun ActivityTimeline(
             ) {
                 Box(
                     modifier = Modifier
-                        .width(if (reserveHighlightSpace) 54.dp else 36.dp)
+                        .width(if (reserveHighlightSpace) maxOf(36.dp, highlightedIconSize) else 36.dp)
                         .fillMaxHeight()
                         .drawBehind {
                             if (index > 0) {
@@ -143,7 +144,7 @@ internal fun ActivityTimeline(
                         shape = CircleShape,
                         color = if (highlighted) timelineColors.highlighted else timelineColors.iconSurface,
                         modifier = Modifier
-                            .size(if (highlighted) 54.dp else 36.dp)
+                            .size(if (highlighted) highlightedIconSize else 36.dp)
                             .then(
                                 if (highlighted) {
                                     Modifier.semantics {
@@ -158,7 +159,7 @@ internal fun ActivityTimeline(
                             DomesticIcon(
                                 entry.icon,
                                 contentDescription = null,
-                                modifier = Modifier.size(if (highlighted) 32.dp else 21.dp),
+                                modifier = Modifier.size(if (highlighted) highlightedIconSize * (32f / 54f) else 21.dp),
                                 tint = if (highlighted) timelineColors.onHighlighted
                                 else if (isPast) timelineColors.supportingContent
                                 else timelineColors.accent,

@@ -423,39 +423,15 @@ private fun PlanFormScreen(
     var datePicker by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     val timeError = TripTimeRules.validationMessage(departureHour, departureMinute)
-    Scaffold(
-        topBar = { FormHeader(if (plan == null) "Nuevo plan" else "Editar plan", ::cancelForm) },
-        bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.background) {
-                Row(
-                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    TextButton(onClick = ::cancelForm, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Cancelar") }
-                    androidx.compose.material3.Button(onClick = {
-                        val normalized = name.trim()
-                        val minutes = TripTimeRules.toMinutes(departureHour, departureMinute)
-                        localError = when {
-                            normalized.isEmpty() -> "Escribe el nombre del plan."
-                            normalized.length > 120 -> "El nombre no puede superar 120 caracteres."
-                            timeError != null -> timeError
-                            else -> null
-                        }
-                        if (localError == null) onSave(normalized, date, participants, minutes, agenda, coverId, pendingCoverDraftId, cropScale, cropOffsetX, cropOffsetY)
-                    }, enabled = !saving && !coverProcessing, modifier = Modifier.weight(1f)) {
-                        if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Guardar")
-                    }
-                }
-            }
-        },
-    ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), horizontalAlignment = Alignment.CenterHorizontally) {
+        PlansFormHeader(if (plan == null) "Nuevo plan" else "Editar plan", ::cancelForm)
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.fillMaxSize().widthIn(max = 680.dp)
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-            OutlinedTextField(name, { name = it; localError = null; onClearError() }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre del plan") }, singleLine = true, isError = localError != null)
+            OutlinedTextField(name, { name = it; localError = null; onClearError() }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre del plan") }, singleLine = true, isError = localError != null, shape = RoundedCornerShape(16.dp))
             if (pendingCoverDraftId != null || coverId != null) {
                 LocalTripCoverImage(pendingCoverDraftId ?: coverId ?: "", viewModel, cropScale, cropOffsetX, cropOffsetY, Modifier.fillMaxWidth().height(116.dp), fallbackRes = themedHeader(colorTheme), isDraft = pendingCoverDraftId != null)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -479,8 +455,8 @@ private fun PlanFormScreen(
             coverError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Surface(
                 onClick = { datePicker = true },
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 60.dp),
-                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             ) {
@@ -495,28 +471,73 @@ private fun PlanFormScreen(
                     DomesticIcon(DomesticIcons.Expand, "Cambiar fecha", tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            TripTimeInput("Hora de salida (opcional)", departureHour, departureMinute, { departureHour = it; onClearError() }, { departureMinute = it; onClearError() }, testPrefix = "plan-departure", errorMessage = timeError)
-            Text("Participantes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                people.forEach { person ->
-                    FilterChip(
-                        selected = person.id in participants,
-                        onClick = { participants = if (person.id in participants) participants - person.id else participants + person.id },
-                        label = { Text(person.name) },
-                    )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TripTimeInput("Hora de salida (opcional)", departureHour, departureMinute, { departureHour = it; onClearError() }, { departureMinute = it; onClearError() }, testPrefix = "plan-departure", errorMessage = timeError, compactFields = true)
+                }
+            }
+            if (people.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Participantes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            people.forEach { person ->
+                                FilterChip(
+                                    selected = person.id in participants,
+                                    onClick = { participants = if (person.id in participants) participants - person.id else participants + person.id },
+                                    label = { Text(person.name) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
             if (plan?.participantIds?.any { id -> people.none { it.id == id } } == true) {
                 Text("Hay participantes guardados que ya no están disponibles. Se conservarán si no los modificas.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Mostrar en Agenda", Modifier.weight(1f))
-                Switch(agenda, { agenda = it })
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Mostrar en Agenda", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Switch(agenda, { agenda = it })
+                }
             }
             (localError ?: routeError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             }
         }
+        PlansFormActions(
+            cancelEnabled = !saving,
+            saveEnabled = !saving && !coverProcessing,
+            saving = saving,
+            saveLabel = "Guardar",
+            onCancel = ::cancelForm,
+            onSave = {
+                val normalized = name.trim()
+                val minutes = TripTimeRules.toMinutes(departureHour, departureMinute)
+                localError = when {
+                    normalized.isEmpty() -> "Escribe el nombre del plan."
+                    normalized.length > 120 -> "El nombre no puede superar 120 caracteres."
+                    timeError != null -> timeError
+                    else -> null
+                }
+                if (localError == null) onSave(normalized, date, participants, minutes, agenda, coverId, pendingCoverDraftId, cropScale, cropOffsetX, cropOffsetY)
+            },
+        )
     }
     if (datePicker) DomesticDatePickerDialog(date, onDateSelected = { date = it; datePicker = false }, onDismiss = { datePicker = false })
     cropBitmap?.let { bitmap ->
@@ -703,7 +724,6 @@ private fun PlanDetailScreen(
         item(key = "plan-primary-actions") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PlanActionCard(
-                    icon = DomesticIcons.Tasks,
                     label = "Añadir preparación",
                     palette = palette,
                     enabled = !saving,
@@ -711,7 +731,6 @@ private fun PlanDetailScreen(
                     onClick = { editingTask = null; taskEditorOpen = true },
                 )
                 PlanActionCard(
-                    icon = DomesticIcons.Calendar,
                     label = "Añadir actividad",
                     palette = palette,
                     enabled = !saving,
@@ -798,7 +817,8 @@ private fun PlanDetailScreen(
                 pastIds = emptySet(),
                 onEntryClick = { entry -> if (entry.interactive) viewingActivityId = entry.id },
                 onLocationClick = { entry -> openPlanLocation(context, ordered.firstOrNull { it.id == entry.id }) },
-                reserveHighlightSpace = true,
+                reserveHighlightSpace = false,
+                highlightedIconSize = 36.dp,
                 highlightedLabel = if (focus.currentActivityId != null) "Actividad actual" else "Siguiente actividad",
                 enabled = !saving,
                 modifier = Modifier,
@@ -942,7 +962,6 @@ private fun ThemedIconAction(
 
 @Composable
 private fun PlanActionCard(
-    icon: DomesticIcons,
     label: String,
     palette: HomePalette,
     enabled: Boolean,
@@ -952,17 +971,15 @@ private fun PlanActionCard(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 112.dp),
-        shape = RoundedCornerShape(20.dp),
+        modifier = modifier.heightIn(min = 52.dp),
+        shape = RoundedCornerShape(16.dp),
         color = palette.accentSoft,
         border = BorderStroke(1.dp, palette.border),
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            DomesticIcon(icon, null, Modifier.size(28.dp), tint = palette.accent)
             Text(label, style = MaterialTheme.typography.labelLarge, color = palette.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
@@ -991,28 +1008,45 @@ private fun PreparationEditorDialog(
     var name by rememberSaveable(item?.id) { mutableStateOf(item?.name.orEmpty()) }
     var localError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = onCancel, title = { Text(if (item == null) "Añadir preparación" else "Editar tarea") }, text = {
+    AlertDialog(
+        onDismissRequest = { if (!saving) onCancel() },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text(if (item == null) "Añadir preparación" else "Editar tarea", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
+        text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(name, { name = it; localError = null; clearError() }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre") }, singleLine = true)
+            OutlinedTextField(name, { name = it; localError = null; clearError() }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre") }, singleLine = true, shape = RoundedCornerShape(16.dp), isError = localError != null && name.isBlank())
             (localError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-    }, confirmButton = { TextButton(enabled = !saving, onClick = { if (name.isBlank()) localError = "Escribe el nombre de la tarea." else onSave(name.trim()) }) { Text(if (saving) "Guardando…" else "Guardar") } }, dismissButton = {
-        Row { if (item != null) TextButton(enabled = !saving, onClick = { confirmDelete = true }) { DomesticIcon(DomesticIcons.Delete, "Eliminar tarea", tint = MaterialTheme.colorScheme.error) }; TextButton(enabled = !saving, onClick = onCancel) { Text("Cancelar") } }
-    })
-    if (confirmDelete && item != null) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Eliminar tarea") }, text = { Text("¿Quieres eliminar esta tarea de preparación?") }, confirmButton = { TextButton(enabled = !saving, onClick = { onDelete(item); confirmDelete = false }) { Text("Eliminar") } }, dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } })
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun FormHeader(title: String, onBack: () -> Unit) {
-    androidx.compose.material3.TopAppBar(
-        title = { Text(title) },
-        navigationIcon = { IconButton(onClick = onBack) { DomesticIcon(DomesticIcons.Back, "Volver") } },
-        colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            navigationIconContentColor = MaterialTheme.colorScheme.primary,
-        ),
+        },
+        confirmButton = {
+            androidx.compose.material3.Button(
+                enabled = !saving,
+                onClick = { if (name.isBlank()) localError = "Escribe el nombre de la tarea." else onSave(name.trim()) },
+                shape = RoundedCornerShape(14.dp),
+            ) { Text(if (saving) "Guardando…" else "Guardar") }
+        },
+        dismissButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (item != null) {
+                    IconButton(enabled = !saving, onClick = { confirmDelete = true }) {
+                        DomesticIcon(DomesticIcons.Delete, "Eliminar tarea", tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+                TextButton(enabled = !saving, onClick = onCancel) { Text("Cancelar") }
+            }
+        },
+    )
+    if (confirmDelete && item != null) AlertDialog(
+        onDismissRequest = { if (!saving) confirmDelete = false },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Eliminar tarea", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
+        text = { Text("¿Quieres eliminar esta tarea de preparación?") },
+        confirmButton = { androidx.compose.material3.Button(enabled = !saving, onClick = { onDelete(item); confirmDelete = false }, shape = RoundedCornerShape(14.dp)) { Text("Eliminar") } },
+        dismissButton = { TextButton(enabled = !saving, onClick = { confirmDelete = false }) { Text("Cancelar") } },
     )
 }
 
