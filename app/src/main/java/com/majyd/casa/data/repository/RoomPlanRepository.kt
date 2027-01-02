@@ -14,6 +14,7 @@ import com.majyd.casa.data.model.PlanActivityItem
 import com.majyd.casa.data.model.PlanItem
 import com.majyd.casa.data.model.PlanPreparationItem
 import com.majyd.casa.data.model.PlanActivitySummary
+import com.majyd.casa.data.model.PlanAgendaItem
 import com.majyd.casa.data.model.PlanRules
 import com.majyd.casa.sync.DeviceManager
 import com.majyd.casa.sync.SyncOperationRepository
@@ -51,30 +52,47 @@ class RoomPlanRepository @Inject constructor(
             else dao.observePlans(householdId).map { rows -> rows.map(::toItem) }
         }
 
-    override fun observeActivities(planId: String): Flow<List<PlanActivityItem>> =
-        dao.observeActivities(planId).map { rows ->
-            rows.map { row ->
-                PlanActivityItem(
-                    id = row.id,
-                    planId = row.planId,
-                    name = row.name,
-                    type = row.type,
-                    startMinutes = row.startMinutes,
-                    endMinutes = row.endMinutes,
-                    location = row.location,
-                    latitude = row.latitude,
-                    longitude = row.longitude,
-                    notes = row.notes,
-                    completed = row.completed,
-                    version = row.version,
-                    createdAt = row.createdAt,
-                )
+    override fun observeAgendaPlans(): Flow<List<PlanAgendaItem>> = deviceManager.observeDevice()
+        .map { it?.householdId }
+        .flatMapLatest { householdId ->
+            if (householdId == null) flowOf(emptyList())
+            else dao.observeAgendaPlans(householdId).map { rows ->
+                rows.map { PlanAgendaItem(toItem(it.plan), it.firstActivityStartMinutes) }
             }
         }
 
-    override fun observePreparation(planId: String): Flow<List<PlanPreparationItem>> =
-        dao.observePreparation(planId).map { rows ->
-            rows.map { row -> PlanPreparationItem(row.id, row.planId, row.name, row.completed, row.version) }
+    override fun observeActivities(planId: String): Flow<List<PlanActivityItem>> = deviceManager.observeDevice()
+        .map { it?.householdId }
+        .flatMapLatest { householdId ->
+            if (householdId == null) flowOf(emptyList())
+            else dao.observeActivities(planId, householdId).map { rows ->
+                rows.map { row ->
+                    PlanActivityItem(
+                        id = row.id,
+                        planId = row.planId,
+                        name = row.name,
+                        type = row.type,
+                        startMinutes = row.startMinutes,
+                        endMinutes = row.endMinutes,
+                        location = row.location,
+                        latitude = row.latitude,
+                        longitude = row.longitude,
+                        notes = row.notes,
+                        completed = row.completed,
+                        version = row.version,
+                        createdAt = row.createdAt,
+                    )
+                }
+            }
+        }
+
+    override fun observePreparation(planId: String): Flow<List<PlanPreparationItem>> = deviceManager.observeDevice()
+        .map { it?.householdId }
+        .flatMapLatest { householdId ->
+            if (householdId == null) flowOf(emptyList())
+            else dao.observePreparation(planId, householdId).map { rows ->
+                rows.map { row -> PlanPreparationItem(row.id, row.planId, row.name, row.completed, row.version) }
+            }
         }
 
     override fun observeActivitySummaries(): Flow<List<PlanActivitySummary>> = deviceManager.observeDevice()

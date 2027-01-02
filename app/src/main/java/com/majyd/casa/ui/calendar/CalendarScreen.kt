@@ -153,8 +153,12 @@ fun CalendarScreen(
     selectedDay?.let { date ->
         CalendarDayDialog(
             date = date,
-            occurrences = state.occurrences.filter { it.occurrenceDate == date },
-            plans = state.agendaPlans.filter { it.dateEpochDay == date.toEpochDay() },
+            items = buildCalendarAgendaDayItems(
+                occurrences = state.occurrences.filter { it.occurrenceDate == date },
+                plans = state.agendaPlans,
+                activityStarts = state.agendaActivityStarts,
+                date = date,
+            ),
             people = state.household.people,
             onOpen = { selectedOccurrence = it; selectedDay = null },
             onOpenPlan = { planId -> onOpenPlan(planId); selectedDay = null },
@@ -238,8 +242,7 @@ private fun NextEventCard(
 @Composable
 private fun CalendarDayDialog(
     date: LocalDate,
-    occurrences: List<com.majyd.casa.data.model.CalendarOccurrence>,
-    plans: List<PlanItem>,
+    items: List<CalendarAgendaDayItem>,
     people: List<com.majyd.casa.data.model.Person>,
     onOpen: (com.majyd.casa.data.model.CalendarOccurrence) -> Unit,
     onOpenPlan: (String) -> Unit,
@@ -252,18 +255,21 @@ private fun CalendarDayDialog(
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         title = { Text("${date.dayOfMonth} de ${spanishMonth(date.month.value)}", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold) },
         text = {
-            if (occurrences.isEmpty() && plans.isEmpty()) {
+            if (items.isEmpty()) {
                 Text("Sin eventos")
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(plans, key = { "plan:${it.id}" }) { plan ->
+                    items(items, key = { it.id }) { item ->
+                      val plan = item.plan
+                      if (plan != null) {
                         PlanAgendaCard(
                             plan = plan,
+                            referenceMinutes = item.referenceMinutes,
                             participantNames = people.filter { it.id in plan.participantIds }.map { it.name },
                             onClick = { onOpenPlan(plan.id) },
                         )
-                    }
-                    items(occurrences) { occurrence ->
+                      } else {
+                        val occurrence = item.occurrence ?: return@items
                         Card(onClick = { onOpen(occurrence) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(occurrence.source.title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -276,6 +282,7 @@ private fun CalendarDayDialog(
                                 }
                             }
                         }
+                      }
                     }
                 }
             }
@@ -285,7 +292,7 @@ private fun CalendarDayDialog(
 }
 
 @Composable
-private fun PlanAgendaCard(plan: PlanItem, participantNames: List<String>, onClick: () -> Unit) {
+private fun PlanAgendaCard(plan: PlanItem, referenceMinutes: Int?, participantNames: List<String>, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -296,7 +303,11 @@ private fun PlanAgendaCard(plan: PlanItem, participantNames: List<String>, onCli
             Text("Plan", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(plan.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(
-                plan.departureMinutes?.let { "Salida %02d:%02d".format(it / 60, it % 60) } ?: "Sin hora definida",
+                when {
+                    plan.departureMinutes != null -> "Salida %02d:%02d".format(plan.departureMinutes / 60, plan.departureMinutes % 60)
+                    referenceMinutes != null -> "Primera actividad %02d:%02d".format(referenceMinutes / 60, referenceMinutes % 60)
+                    else -> "Sin hora definida"
+                },
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (participantNames.isNotEmpty()) {

@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.ColumnInfo
+import androidx.room.Embedded
 
 @Entity(tableName = "plans", indices = [Index("householdId"), Index("dateEpochDay"), Index("deleted")])
 data class PlanEntity(
@@ -56,4 +57,9 @@ data class PlanPreparationEntity(
     val updatedAt: Long,
     val version: Long,
     val updatedByDevice: String,
+)
+
+data class PlanAgendaRow(
+    @Embedded val plan: PlanEntity,
+    val firstActivityStartMinutes: Int?,
 )

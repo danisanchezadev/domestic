@@ -5,10 +5,12 @@ import com.majyd.casa.data.model.PlanActivityItem
 import com.majyd.casa.data.model.PlanItem
 import com.majyd.casa.data.model.PlanPreparationItem
 import com.majyd.casa.data.model.PlanActivitySummary
+import com.majyd.casa.data.model.PlanAgendaItem
 import kotlinx.coroutines.flow.Flow
 
 interface PlanRepository {
     fun observePlans(): Flow<List<PlanItem>>
+    fun observeAgendaPlans(): Flow<List<PlanAgendaItem>>
     fun observeActivities(planId: String): Flow<List<PlanActivityItem>>
     fun observePreparation(planId: String): Flow<List<PlanPreparationItem>>
     fun observeActivitySummaries(): Flow<List<PlanActivitySummary>>

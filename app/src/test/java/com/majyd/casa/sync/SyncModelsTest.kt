@@ -32,6 +32,24 @@ class SyncModelsTest {
         assertEquals(listOf("person", "association", "trip-2", "trip-1", "expense", "service"), ordered.map { it.operationId })
     }
 
+    @Test
+    fun dependencyOrderPlacesPlansBeforeActivitiesAndPreparation() {
+        val activity = syncOperation("activity", "plan_activity", "activity-1", createdAt = 1L)
+        val preparation = syncOperation("preparation", "plan_preparation", "preparation-1", createdAt = 2L)
+        val plan = syncOperation("plan", "plan", "plan-1", createdAt = 3L)
+
+        val ordered = SyncDependencyOrder.sort(listOf(activity, preparation, plan))
+
+        assertEquals(listOf("plan", "activity", "preparation"), ordered.map { it.operationId })
+    }
+
+    @Test
+    fun stalePlanChildUpdateCannotOutrankItsTombstone() {
+        assertFalse(planSyncIncomingWins(4, 500, "device-a", 3, 900, "device-b"))
+        assertFalse(planSyncIncomingWins(4, 500, "device-b", 4, 500, "device-a"))
+        assertTrue(planSyncIncomingWins(4, 500, "device-a", 5, 1, "device-b"))
+    }
+
     private fun syncOperation(id: String, type: String, entityId: String, createdAt: Long) = SyncOperation(
         operationId = id,
         householdId = "home-1",

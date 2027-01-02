@@ -41,3 +41,4 @@ data class PlanPreparationItem(
 
 enum class PlanSection { TODAY, UPCOMING, COMPLETED }
 data class PlanActivitySummary(val planId: String, val count: Int, val firstStartMinutes: Int?)
+data class PlanAgendaItem(val plan: PlanItem, val firstActivityStartMinutes: Int?)

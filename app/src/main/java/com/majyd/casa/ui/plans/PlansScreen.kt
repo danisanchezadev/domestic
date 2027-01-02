@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -622,6 +623,9 @@ private fun PlanDetailScreen(
     viewModel: PlansViewModel,
     colorTheme: ColorTheme,
 ) {
+    DisposableEffect(plan.id, viewModel) {
+        onDispose { viewModel.releaseDetails(plan.id) }
+    }
     val palette = homePalette(colorTheme, MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val observedActivities by activities.collectAsStateWithLifecycle()
     val observedPreparation by preparation.collectAsStateWithLifecycle()

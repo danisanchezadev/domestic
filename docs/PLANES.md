@@ -7,7 +7,7 @@ Planes es un módulo familiar independiente de Viajes para organizar actividades
 - Listado agrupado por Hoy, Próximos y Realizados; plan, preparación e itinerario tienen modelos y operaciones propios.
 - Nombre, fecha, participantes, hora de salida e inclusión configurable en Agenda. La proyección es reactiva y derivada del plan; Agenda no mantiene una copia editable ni genera eventos de calendario para planes.
 - Preparación como lista sencilla de tareas manuales y editables.
-- Actividades con tipo, horarios, ubicación y coordenadas; se reutilizan el catálogo y selector de tipos, horarios, mapas y timeline de Viajes. Planes no expone notas ni checks/estado de realización de actividades. El campo Room/payload de notas se conserva temporalmente por compatibilidad y las ediciones mantienen su contenido histórico; su retirada física se reserva a PLA05.
+- Actividades con tipo, horarios, ubicación y coordenadas; se reutilizan el catálogo y selector de tipos, horarios, mapas y timeline de Viajes. Planes no expone notas ni checks/estado de realización de actividades. El campo Room/payload de notas se conserva temporalmente por compatibilidad y las ediciones mantienen su contenido histórico; PLA05 no realiza su retirada física.
 - Persistencia Room con identificadores estables, versionado, borrado lógico y operaciones del motor familiar.
 
 ## PLA03 implementado
@@ -34,7 +34,7 @@ La sustitución posterior debe limitarse al resolvedor central de recursos de Pl
 - La imagen y sus metadatos se integran en los mecanismos existentes de sincronización, pero PLA03 no cuenta con una comprobación real entre dos instalaciones. No se afirma convergencia efectiva de fotos.
 - Room 63 tiene esquema exportado en `app/schemas/com.majyd.casa.data.local.database.CasaDatabase/63.json`; `assembleDebug` valida la generación del código, pero la prueba instrumentada de migración todavía no se ha ejecutado en dispositivo.
 - La identidad gráfica propia y las tres ilustraciones definitivas siguen pendientes.
-- PLA-R03 (posible reactivación de registros eliminados) y PLA-R08 (observadores/cachés de detalle) siguen aplazadas a PLA05.
+- La resolución de conflictos simultáneos de edición y eliminación sigue usando el comparador determinista por versión, hora y dispositivo; PLA05 no introduce una política distinta.
 - La validación visual/instrumentada en seis temas, teléfonos y tablet sigue pendiente de comprobación en dispositivo.
 - Planes sigue excluyendo finanzas, documentos, fotos de actividades, recuerdos, recurrencia y planes de varios días.
 
@@ -60,8 +60,18 @@ La sustitución posterior debe limitarse al resolvedor central de recursos de Pl
 
 - Agenda observa los planes activos mediante `PlanRepository` y proyecta solo los que tienen `showInAgenda` activado. El listado de Agenda, sus fechas y próximos elementos derivan del plan original; no se escriben filas en `calendar_events` ni operaciones paralelas de sincronización.
 - Cada plan aparece como máximo una vez por su identificador estable. Las actividades del itinerario y las tareas de preparación no se proyectan por separado.
-- La hora de salida se muestra como hora del plan. Si no está definida, Agenda indica «Sin hora definida» y no sintetiza una hora o duración.
+- La hora de salida se muestra como hora del plan. Si no está definida, la referencia usa la primera actividad activa con hora, identificada como «Primera actividad»; si tampoco existe, Agenda indica «Sin hora definida». No se sintetiza hora o duración ni se modifica la salida almacenada.
 - El día de Agenda muestra nombre, hora de salida cuando existe y participantes. Las preferencias de filtro por personas se aplican a los planes igual que a los eventos.
 - Abrir el plan desde Agenda navega directamente a su ficha por ID; volver conserva Agenda en la pila. Los elementos proyectados no ofrecen edición o eliminación de eventos ordinarios.
 - El resumen de Home suma planes visibles dentro del horizonte configurado. Un plan de hoy permanece en el recuento durante el día local; el modelo no define hora de finalización y Agenda no inventa una.
 - Los cambios de Planes se reflejan mediante el flujo Room observado, incluidos cambios recibidos por la sincronización existente. No se modificó el protocolo de sincronización. Esta arquitectura se verificó con pruebas locales; no equivale por sí sola a una transferencia real entre dispositivos.
+
+## PLA05 consolidación interna
+
+- Agenda observa una proyección Room conjunta de planes activos y la hora mínima de inicio de sus actividades activas. La consulta agrupada actualiza la proyección cuando cambian plan o itinerario, sin N+1, tabla de agenda ni migración.
+- En el día seleccionado, eventos de día completo mantienen precedencia; los elementos con horario (eventos y planes) se ordenan juntos por hora e ID estable; los planes sin hora quedan al final. Próximos excluye planes de hoy cuya referencia horaria ya pasó, pero mantiene los que no tienen hora durante la jornada. Home cuenta planes por fecha y horizonte, sin inferir una hora de fin.
+- La cola de sincronización ordena planes antes de actividades y preparación. El applier conserva tombstones y no aplica una actualización de menor precedencia sobre un registro borrado; los hijos de un plan borrado permanecen fuera de las consultas activas.
+- Las consultas de actividad y preparación ahora requieren que el plan pertenezca al hogar activo. La ficha libera sus referencias de caché al salir; los flujos dejan de observar tras el timeout existente de `WhileSubscribed`.
+- No se añade unicidad por nombre/fecha/hora: identidad estable y `@Upsert` por ID evitan duplicar la misma entidad, mientras planes legítimos coincidentes siguen permitidos.
+- Los dos métodos locales preexistentes de `PlanDao` no tenían consumidores ni eran necesarios para PLA05. Se excluyeron selectivamente tras guardar una copia recuperable en `%TEMP%\PLA05-PlanDao-local.patch`.
+- La prueba de integración de Room para tombstones se añadió a `androidTest`, pero no se pudo ejecutar: ADB reportó `emulator-5554 unauthorized`. No se verificó convergencia real entre dispositivos.

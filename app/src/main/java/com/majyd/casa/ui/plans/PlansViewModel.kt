@@ -128,6 +128,13 @@ class PlansViewModel @Inject constructor(
             )
         }
 
+    fun releaseDetails(id: String) {
+        detailActivityFlows.remove(id)
+        detailActivityCache.remove(id)
+        detailPreparationFlows.remove(id)
+        detailPreparationCache.remove(id)
+    }
+
     suspend fun savePlan(
         plan: PlanItem?,
         name: String,

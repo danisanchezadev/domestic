@@ -36,7 +36,7 @@ class PlanSyncApplier @Inject constructor(private val database: CasaDatabase, pr
                     if (peopleFromOtherHouseholds) return@withTransaction false
                     val local = dao.getPlan(payload.id)
                     if (local != null && local.householdId != payload.householdId) return@withTransaction false
-                    if (local == null || wins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice)) {
+                    if (local == null || planSyncIncomingWins(local.version, local.updatedAt, local.updatedByDevice, payload.version, payload.updatedAt, payload.updatedByDevice)) {
                         val incomingCoverId = if (payload.coverAttachmentSpecified) payload.coverAttachmentId else local?.coverAttachmentId
                         if (!payload.deleted && payload.coverAttachmentSpecified && incomingCoverId != null) {
                             if (!isValidCoverMetadata(payload) || payload.coverMimeType != "image/jpeg" || payload.coverByteSize > com.majyd.casa.data.files.TripAttachmentStore.MAX_COVER_BYTES || !isSafeDisplayName(payload.coverDisplayName)) return@withTransaction false
@@ -66,7 +66,7 @@ class PlanSyncApplier @Inject constructor(private val database: CasaDatabase, pr
                         ) return@withTransaction false
                         val local=dao.getActivity(payload.id)
                         if (local != null && local.planId != payload.planId) return@withTransaction false
-                        if (local == null || wins(local.version,local.updatedAt,local.updatedByDevice,payload.version,payload.updatedAt,payload.updatedByDevice)) dao.upsertActivity(PlanActivityEntity(payload.id,payload.planId,payload.name,payload.activityType,payload.startMinutes,payload.endMinutes,payload.location,payload.latitude,payload.longitude,payload.notes,payload.completed,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))
+                        if (local == null || planSyncIncomingWins(local.version,local.updatedAt,local.updatedByDevice,payload.version,payload.updatedAt,payload.updatedByDevice)) dao.upsertActivity(PlanActivityEntity(payload.id,payload.planId,payload.name,payload.activityType,payload.startMinutes,payload.endMinutes,payload.location,payload.latitude,payload.longitude,payload.notes,payload.completed,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))
                         true
                     }
                 }
@@ -77,7 +77,7 @@ class PlanSyncApplier @Inject constructor(private val database: CasaDatabase, pr
                         if (payload.name.isBlank() || payload.name.length > PlanRules.PREPARATION_NAME_LIMIT) return@withTransaction false
                         val local=dao.getPreparation(payload.id)
                         if(local != null && local.planId != payload.planId) return@withTransaction false
-                        if(local == null || wins(local.version,local.updatedAt,local.updatedByDevice,payload.version,payload.updatedAt,payload.updatedByDevice)) dao.upsertPreparation(PlanPreparationEntity(payload.id,payload.planId,payload.name,payload.completed,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))
+                        if(local == null || planSyncIncomingWins(local.version,local.updatedAt,local.updatedByDevice,payload.version,payload.updatedAt,payload.updatedByDevice)) dao.upsertPreparation(PlanPreparationEntity(payload.id,payload.planId,payload.name,payload.completed,payload.deleted,payload.createdAt,payload.updatedAt,payload.version,payload.updatedByDevice))
                         true
                     }
                 }
@@ -87,9 +87,6 @@ class PlanSyncApplier @Inject constructor(private val database: CasaDatabase, pr
             accepted
         }
     }
-
-    private fun wins(lv: Long, lt: Long, ld: String, rv: Long, rt: Long, rd: String): Boolean =
-        rv > lv || (rv == lv && (rt > lt || (rt == lt && rd > ld)) )
 
     private fun isValidCoverMetadata(payload: PlanSyncPayload): Boolean =
         payload.coverAttachmentId?.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) == true &&
@@ -101,3 +98,15 @@ class PlanSyncApplier @Inject constructor(private val database: CasaDatabase, pr
 
     private fun isSafeDisplayName(value: String): Boolean = value.isNotBlank() && value.length <= 120 && '/' !in value && '\\' !in value
 }
+
+internal fun planSyncIncomingWins(
+    localVersion: Long,
+    localUpdatedAt: Long,
+    localDeviceId: String,
+    incomingVersion: Long,
+    incomingUpdatedAt: Long,
+    incomingDeviceId: String,
+): Boolean = incomingVersion > localVersion ||
+    (incomingVersion == localVersion &&
+        (incomingUpdatedAt > localUpdatedAt ||
+            (incomingUpdatedAt == localUpdatedAt && incomingDeviceId > localDeviceId)))
