@@ -218,13 +218,31 @@ class TripAttachmentStore @Inject constructor(
         }
     }
 
-    suspend fun delete(localReference: String): Unit = withContext(Dispatchers.IO) {
-        lockFor(localReference).withLock {
-            val file = resolve(localReference)
-            if (file.exists()) check(file.delete()) { "No se pudo eliminar el archivo local." }
-            synchronized(verifiedFiles) { verifiedFiles.remove(localReference) }
-        }
+    suspend fun delete(localReference: String) {
+        withAttachmentLocks(listOf(localReference)) { deleteUnderAttachmentLock(localReference) }
+    }
+
+    /** Caller must hold [withAttachmentLocks] for this reference. */
+    suspend fun deleteUnderAttachmentLock(localReference: String): Unit = withContext(Dispatchers.IO) {
+        val file = resolve(localReference)
+        if (file.exists()) check(file.delete()) { "No se pudo eliminar el archivo local." }
+        synchronized(verifiedFiles) { verifiedFiles.remove(localReference) }
         Unit
+    }
+
+    /** Serializes a multi-file Room commit against discard, cleanup and transfer for the same files. */
+    suspend fun <T> withAttachmentLocks(localReferences: Collection<String>, block: suspend () -> T): T {
+        val locks = localReferences.distinct().sorted().map(::lockFor)
+        val acquired = ArrayList<Mutex>(locks.size)
+        try {
+            for (lock in locks) {
+                lock.lock()
+                acquired += lock
+            }
+            return block()
+        } finally {
+            for (lock in acquired.asReversed()) lock.unlock()
+        }
     }
 
     fun isAvailable(localReference: String, byteSize: Long): Boolean {

@@ -15,6 +15,9 @@ import com.majyd.casa.data.model.PlanItem
 import com.majyd.casa.data.model.PlanPreparationItem
 import com.majyd.casa.data.model.PlanActivitySummary
 import com.majyd.casa.data.model.PlanAgendaItem
+import com.majyd.casa.data.model.ActivityCaptureActivityType
+import com.majyd.casa.data.model.ActivityCaptureChanges
+import com.majyd.casa.data.model.ActivityCaptureCommit
 import com.majyd.casa.data.model.PlanRules
 import com.majyd.casa.sync.DeviceManager
 import com.majyd.casa.sync.SyncOperationRepository
@@ -228,9 +231,25 @@ class RoomPlanRepository @Inject constructor(
     }
     override suspend fun saveActivity(
         existing: PlanActivityItem?, planId: String, name: String, type: String, start: Int?, end: Int?,
-        location: String, latitude: Double?, longitude: Double?, notes: String,
-    ): Boolean = database.withTransaction {
-        val plan = dao.getPlan(planId) ?: return@withTransaction false
+        location: String, latitude: Double?, longitude: Double?, notes: String, captureChanges: ActivityCaptureChanges?,
+    ): Boolean {
+        val result = captureRepository.commitActivity(
+            type = ActivityCaptureActivityType.PLAN,
+            existingActivityId = existing?.id,
+            changes = captureChanges,
+            saveActivity = { activityId ->
+                saveActivityInTransaction(existing, activityId, planId, name, type, start, end, location, latitude, longitude, notes)
+            },
+            activityWasSaved = { it },
+        )
+        return result is ActivityCaptureCommit.Committed
+    }
+
+    private suspend fun saveActivityInTransaction(
+        existing: PlanActivityItem?, activityId: String, planId: String, name: String, type: String,
+        start: Int?, end: Int?, location: String, latitude: Double?, longitude: Double?, notes: String,
+    ): Boolean {
+        val plan = dao.getPlan(planId) ?: return false
         val device = deviceManager.ensureDevice()
         val normalizedLocation = location.trim()
         if (
@@ -241,12 +260,13 @@ class RoomPlanRepository @Inject constructor(
             type.isBlank() ||
             !PlanRules.isValidActivityTimes(start, end) ||
             !PlanRules.hasCoherentLocation(normalizedLocation, latitude, longitude)
-        ) return@withTransaction false
+        ) return false
         val stored = existing?.let { dao.getActivity(it.id) }
-        if (existing != null && (stored == null || stored.deleted || stored.planId != planId || stored.version != existing.version)) return@withTransaction false
+        if (existing != null && (stored == null || stored.deleted || stored.planId != planId || stored.version != existing.version)) return false
+        if (existing == null && dao.getActivity(activityId) != null) return false
         val now = System.currentTimeMillis()
         val updated = PlanActivityEntity(
-            id = stored?.id ?: UUID.randomUUID().toString(), planId = planId, name = name.trim(), type = type,
+            id = stored?.id ?: activityId, planId = planId, name = name.trim(), type = type,
             startMinutes = start, endMinutes = end, location = normalizedLocation, latitude = latitude,
             longitude = longitude, notes = notes.trim(), completed = stored?.completed ?: false, deleted = false,
             createdAt = stored?.createdAt ?: now, updatedAt = now, version = (stored?.version ?: 0) + 1,
@@ -254,7 +274,7 @@ class RoomPlanRepository @Inject constructor(
         )
         dao.upsertActivity(updated)
         enqueue(updated, plan.householdId, if (stored == null) "CREATE" else "UPDATE")
-        true
+        return true
     }
     override suspend fun deleteActivity(item: PlanActivityItem): Boolean {
         val cleanup = database.withTransaction {

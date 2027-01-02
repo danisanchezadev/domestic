@@ -32,6 +32,9 @@ import com.majyd.casa.data.model.TripServiceLink
 import com.majyd.casa.data.model.TripServiceRules
 import com.majyd.casa.data.model.TripServiceSaveResult
 import com.majyd.casa.data.model.TripActivitySaveResult
+import com.majyd.casa.data.model.ActivityCaptureActivityType
+import com.majyd.casa.data.model.ActivityCaptureChanges
+import com.majyd.casa.data.model.ActivityCaptureCommit
 import com.majyd.casa.data.model.TripPackingCatalog
 import com.majyd.casa.data.model.TripServiceDocumentItem
 import com.majyd.casa.data.model.TripAttachmentAvailability
@@ -681,34 +684,64 @@ class RoomTripRepository @Inject constructor(
         enqueueLuggage(updated, "DELETE")
         reconcilePackingPreparation(current.tripId, device.deviceId)
     }
-    override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?, photoAttachmentId: String?, photoAttachmentSpecified: Boolean, locationLatitude: Double?, locationLongitude: Double?, linkedServiceId: String?): TripActivitySaveResult = database.withTransaction {
+    override suspend fun saveActivity(id: String?, tripId: String, dayIndex: Int, startMinutes: Int?, title: String, type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String, expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?, photoAttachmentId: String?, photoAttachmentSpecified: Boolean, locationLatitude: Double?, locationLongitude: Double?, linkedServiceId: String?, captureChanges: ActivityCaptureChanges?): TripActivitySaveResult {
+        val result = captureRepository.commitActivity(
+            type = ActivityCaptureActivityType.TRIP,
+            existingActivityId = id,
+            changes = captureChanges,
+            saveActivity = { activityId ->
+                saveActivityInTransaction(id, activityId, tripId, dayIndex, startMinutes, title, type, location,
+                    dateEpochDay, endMinutes, durationMinutes, notes, expectedVersion, endsNextDay,
+                    durationIsManual, photoAttachmentId, photoAttachmentSpecified, locationLatitude,
+                    locationLongitude, linkedServiceId)
+            },
+            activityWasSaved = { it == TripActivitySaveResult.SAVED },
+        )
+        return when (result) {
+            is ActivityCaptureCommit.Committed -> result.activityResult
+            is ActivityCaptureCommit.Rejected -> result.activityResult?.takeIf { it != TripActivitySaveResult.SAVED }
+                ?: if (result.reason == ActivityCaptureCommit.Reason.CONFLICT && id != null) {
+                    TripActivitySaveResult.STALE
+                } else {
+                    TripActivitySaveResult.INVALID
+                }
+        }
+    }
+
+    private suspend fun saveActivityInTransaction(
+        id: String?, activityId: String, tripId: String, dayIndex: Int, startMinutes: Int?, title: String,
+        type: String, location: String, dateEpochDay: Long?, endMinutes: Int?, durationMinutes: Int?, notes: String,
+        expectedVersion: Long?, endsNextDay: Boolean?, durationIsManual: Boolean?, photoAttachmentId: String?,
+        photoAttachmentSpecified: Boolean, locationLatitude: Double?, locationLongitude: Double?, linkedServiceId: String?,
+    ): TripActivitySaveResult {
         val cleanTitle = title.trim()
-        if (cleanTitle.isBlank() || dayIndex < 0 || (startMinutes != null && startMinutes !in 0..1439) || (endMinutes != null && endMinutes !in 0..1439) || (durationMinutes != null && durationMinutes !in 1..10080) || !TripDateRules.isValidEpochDay(dateEpochDay) || (locationLatitude == null) != (locationLongitude == null) || locationLatitude?.let { !it.isFinite() || it !in -90.0..90.0 } == true || locationLongitude?.let { !it.isFinite() || it !in -180.0..180.0 } == true) return@withTransaction TripActivitySaveResult.INVALID
+        if (cleanTitle.isBlank() || dayIndex < 0 || (startMinutes != null && startMinutes !in 0..1439) || (endMinutes != null && endMinutes !in 0..1439) || (durationMinutes != null && durationMinutes !in 1..10080) || !TripDateRules.isValidEpochDay(dateEpochDay) || (locationLatitude == null) != (locationLongitude == null) || locationLatitude?.let { !it.isFinite() || it !in -90.0..90.0 } == true || locationLongitude?.let { !it.isFinite() || it !in -180.0..180.0 } == true) return TripActivitySaveResult.INVALID
         val device = deviceManager.ensureDevice()
-        val trip = dao.getActiveTripForHousehold(tripId, device.householdId) ?: return@withTransaction TripActivitySaveResult.INVALID
-        val linkedService = linkedServiceId?.let { serviceId -> dao.getService(serviceId)?.takeIf { !it.deleted && it.tripId == tripId } ?: return@withTransaction TripActivitySaveResult.INVALID }
-        if (!TripDateRules.isValidInterval(trip.startDate, trip.endDate) || dateEpochDay == null || !TripDateRules.isWithinTrip(trip.startDate, trip.endDate, dateEpochDay)) return@withTransaction TripActivitySaveResult.INVALID
+        val trip = dao.getActiveTripForHousehold(tripId, device.householdId) ?: return TripActivitySaveResult.INVALID
+        val linkedService = linkedServiceId?.let { serviceId -> dao.getService(serviceId)?.takeIf { !it.deleted && it.tripId == tripId } ?: return TripActivitySaveResult.INVALID }
+        if (!TripDateRules.isValidInterval(trip.startDate, trip.endDate) || dateEpochDay == null || !TripDateRules.isWithinTrip(trip.startDate, trip.endDate, dateEpochDay)) return TripActivitySaveResult.INVALID
         val tripDayCount = TripDateRules.dayCount(trip.startDate, trip.endDate)
-        if (tripDayCount != null && dayIndex.toLong() >= tripDayCount) return@withTransaction TripActivitySaveResult.INVALID
-        if (trip.startDate?.plus(dayIndex) != dateEpochDay) return@withTransaction TripActivitySaveResult.INVALID
+        if (tripDayCount != null && dayIndex.toLong() >= tripDayCount) return TripActivitySaveResult.INVALID
+        if (trip.startDate?.plus(dayIndex) != dateEpochDay) return TripActivitySaveResult.INVALID
         val current = id?.let { dao.getActivity(it) }
-        if (id != null && current == null) return@withTransaction TripActivitySaveResult.STALE
-        if (current != null && current.tripId != tripId) return@withTransaction TripActivitySaveResult.INVALID
-        if (current?.deleted == true || (current != null && expectedVersion != null && current.version != expectedVersion)) return@withTransaction TripActivitySaveResult.STALE
+        if (id != null && current == null) return TripActivitySaveResult.STALE
+        if (current != null && current.tripId != tripId) return TripActivitySaveResult.INVALID
+        if (current?.deleted == true || (current != null && expectedVersion != null && current.version != expectedVersion)) return TripActivitySaveResult.STALE
+        if (id == null && dao.getActivity(activityId) != null) return TripActivitySaveResult.STALE
         val resolvedPhotoId = if (photoAttachmentSpecified) photoAttachmentId else current?.photoAttachmentId
         if (resolvedPhotoId != null) {
-            val attachment = dao.getAttachment(resolvedPhotoId) ?: return@withTransaction TripActivitySaveResult.INVALID
-            if (attachment.householdId != device.householdId || attachment.deleted || !attachment.mimeType.startsWith("image/")) return@withTransaction TripActivitySaveResult.INVALID
+            val attachment = dao.getAttachment(resolvedPhotoId) ?: return TripActivitySaveResult.INVALID
+            if (attachment.householdId != device.householdId || attachment.deleted || !attachment.mimeType.startsWith("image/")) return TripActivitySaveResult.INVALID
         }
         val resolvedEndsNextDay = endsNextDay ?: current?.endsNextDay ?: false
         val automaticDuration = TripActivityRules.calculatedDuration(startMinutes, endMinutes, resolvedEndsNextDay)
         val resolvedDurationIsManual = durationIsManual ?: current?.durationIsManual ?: (durationMinutes != null && durationMinutes != automaticDuration)
-        if (resolvedEndsNextDay && TripActivityRules.calculatedDuration(startMinutes, endMinutes, true) == null) return@withTransaction TripActivitySaveResult.INVALID
-        if (resolvedDurationIsManual && durationMinutes == null) return@withTransaction TripActivitySaveResult.INVALID
+        if (resolvedEndsNextDay && TripActivityRules.calculatedDuration(startMinutes, endMinutes, true) == null) return TripActivitySaveResult.INVALID
+        if (resolvedDurationIsManual && durationMinutes == null) return TripActivitySaveResult.INVALID
         val resolvedDuration = if (resolvedDurationIsManual) durationMinutes else automaticDuration
         val now = System.currentTimeMillis()
         val item = if (current == null) {
-            TripActivityEntity(UUID.randomUUID().toString(), tripId, dayIndex, startMinutes, cleanTitle, type.trim().ifBlank { "Actividad" }, location.trim(), notes.trim(), false, now, now, 1, device.deviceId, dateEpochDay, endMinutes, resolvedDuration, completed = false, endsNextDay = resolvedEndsNextDay, durationIsManual = resolvedDurationIsManual, photoAttachmentId = resolvedPhotoId, locationLatitude = locationLatitude, locationLongitude = locationLongitude)
+            TripActivityEntity(activityId, tripId, dayIndex, startMinutes, cleanTitle, type.trim().ifBlank { "Actividad" }, location.trim(), notes.trim(), false, now, now, 1, device.deviceId, dateEpochDay, endMinutes, resolvedDuration, completed = false, endsNextDay = resolvedEndsNextDay, durationIsManual = resolvedDurationIsManual, photoAttachmentId = resolvedPhotoId, locationLatitude = locationLatitude, locationLongitude = locationLongitude)
         } else {
             current.copy(dayIndex = dayIndex, startMinutes = startMinutes, title = cleanTitle, type = type.trim().ifBlank { current.type }, location = location.trim(), notes = notes.trim(), dateEpochDay = dateEpochDay, endMinutes = endMinutes, durationMinutes = resolvedDuration, endsNextDay = resolvedEndsNextDay, durationIsManual = resolvedDurationIsManual, photoAttachmentId = resolvedPhotoId, locationLatitude = locationLatitude, locationLongitude = locationLongitude, updatedAt = now, version = current.version + 1, updatedByDevice = device.deviceId)
         }
@@ -727,7 +760,7 @@ class RoomTripRepository @Inject constructor(
             if (dao.countActiveAttachmentReferences(oldId) == 0) dao.markAttachmentCleanupPending(oldId)
         }
         enqueueActivity(item, if (current == null) "CREATE" else "UPDATE")
-        TripActivitySaveResult.SAVED
+        return TripActivitySaveResult.SAVED
     }
     override suspend fun deleteActivity(id: String, expectedVersion: Long?): Boolean {
         val cleanup = database.withTransaction {

@@ -85,3 +85,10 @@ La sustitución posterior debe limitarse al resolvedor central de recursos de Pl
 - La eliminación local de una actividad, plan o viaje tombstonea sus asociaciones en la misma transacción del propietario. El almacén físico solo elimina archivos cuando ninguna referencia activa los utiliza. No se altera `photoAttachmentId` de Viajes ni las carátulas.
 - En PLA06-A las capturas no se incluyen en el lote ARC de adjuntos y no se encolan operaciones nuevas: enviar solo el binario o solo metadatos produciría un estado no interpretable en versiones que aún no conocen PLA06. La sincronización efectiva y sus pruebas entre dispositivos quedan para PLA06-C.
 - No se añadió selector, recorte, icono, visor ni cambios visuales. PLA06-B deberá conectar los formularios a los borradores y consumir estos contratos.
+
+## PLA06-A-R1 — Guardado atómico
+
+- `PlanRepository.saveActivity` acepta opcionalmente un conjunto completo de cambios de capturas; el repositorio guarda actividad, adjuntos, asociaciones y operación de sincronización dentro de una transacción Room. Los usos existentes sin capturas conservan su comportamiento.
+- El conjunto declara explícitamente referencias conservadas con versión, nuevas, sustituidas y eliminadas. Las referencias no editadas no se reescriben; sustituciones conservan ID/posición y las nuevas se añaden al final.
+- Si la validación de actividad/capturas o cualquier escritura falla, se revierte la actividad, sus asociaciones, metadatos y operación de sincronización. Los borradores de archivo permanecen disponibles para reintento; la limpieza de archivos antiguos ocurre después del commit y mantiene su marcador si falla.
+- Las asociaciones remotas eliminadas y la convergencia de capturas siguen pendientes de PLA06-C.

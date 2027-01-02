@@ -9,6 +9,30 @@ sealed interface ActivityCaptureOwner {
     data class Trip(override val activityId: String) : ActivityCaptureOwner
 }
 
+enum class ActivityCaptureActivityType { PLAN, TRIP }
+
+data class ActivityCaptureRevision(val id: String, val expectedVersion: Long)
+
+data class ActivityCaptureReplacement(
+    val current: ActivityCaptureRevision,
+    val draft: ActivityCaptureDraft,
+)
+
+/** Complete capture state intended by one activity-form save. */
+data class ActivityCaptureChanges(
+    val retained: List<ActivityCaptureRevision> = emptyList(),
+    val added: List<ActivityCaptureDraft> = emptyList(),
+    val replaced: List<ActivityCaptureReplacement> = emptyList(),
+    val removed: List<ActivityCaptureRevision> = emptyList(),
+)
+
+sealed interface ActivityCaptureCommit<out T> {
+    data class Committed<T>(val activityId: String, val activityResult: T) : ActivityCaptureCommit<T>
+    data class Rejected<T>(val reason: Reason, val activityId: String?, val activityResult: T?) : ActivityCaptureCommit<T>
+
+    enum class Reason { ACTIVITY_REJECTED, INVALID_CAPTURES, CONFLICT, OWNER_UNAVAILABLE }
+}
+
 class ActivityCaptureDraft internal constructor(
     val id: String,
     internal val original: com.majyd.casa.data.files.StoredTripAttachment,

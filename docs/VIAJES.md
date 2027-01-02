@@ -34,7 +34,7 @@ La aprobación visual del propietario de VIA13-R3 y VIA16-E-R2 sigue siendo prov
 
 ## Capturas de entradas y reservas
 
-La infraestructura PLA06 es común a las actividades de Planes y Viajes y reutiliza el almacenamiento privado de adjuntos. Cada actividad puede tener varias imágenes ordenadas; los archivos originales se conservan sin recomprimir y la miniatura es independiente. Esta nota describe solo PLA06-A: no hay controles de captura en la interfaz ni sincronización efectiva de sus asociaciones o archivos hasta PLA06-B/PLA06-C. Las fotos operativas existentes de actividades y las carátulas mantienen su almacenamiento y comportamiento actuales.
+La infraestructura PLA06 es común a las actividades de Planes y Viajes y reutiliza el almacenamiento privado de adjuntos. Cada actividad puede tener varias imágenes ordenadas; los archivos originales se conservan sin recomprimir y la miniatura es independiente. La operación de guardar actividad acepta un conjunto de cambios explícito y confirma los datos, asociaciones, metadatos y operación de sincronización de la actividad en una transacción Room. La limpieza física de capturas retiradas se realiza solo después del commit. No hay controles de captura en la interfaz ni sincronización efectiva de sus asociaciones o archivos hasta PLA06-B/PLA06-C. Las fotos operativas existentes de actividades y las carátulas mantienen su almacenamiento y comportamiento actuales.
 
 ## Catálogo compartido de actividades
 

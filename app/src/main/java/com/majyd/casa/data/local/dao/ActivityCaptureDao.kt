@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ActivityCaptureDao {
+    @Query("SELECT (SELECT COUNT(*) FROM plan_activities WHERE id = :activityId) + (SELECT COUNT(*) FROM trip_activities WHERE id = :activityId) > 0")
+    suspend fun activityIdExists(activityId: String): Boolean
+
     @Query("SELECT p.householdId FROM plan_activities a JOIN plans p ON p.id = a.planId WHERE a.id = :activityId AND a.deleted = 0 AND p.deleted = 0 LIMIT 1")
     suspend fun activePlanActivityHousehold(activityId: String): String?
 
@@ -69,8 +72,8 @@ interface ActivityCaptureDao {
     @Query("SELECT c.* FROM trip_activity_captures c JOIN trip_activities a ON a.id = c.activityId WHERE a.tripId = :tripId AND c.deleted = 0")
     suspend fun activeTripCapturesForTrip(tripId: String): List<TripActivityCaptureEntity>
 
-    @Query("SELECT 'PLAN' AS ownerType, c.activityId AS activityId, COUNT(*) AS count FROM plan_activity_captures c JOIN plan_activities a ON a.id = c.activityId JOIN plans p ON p.id = a.planId JOIN trip_attachments f ON f.id = c.attachmentId JOIN trip_attachments m ON m.id = c.thumbnailAttachmentId WHERE p.householdId = :householdId AND p.deleted = 0 AND a.deleted = 0 AND c.deleted = 0 AND f.deleted = 0 AND f.cleanupPending = 0 AND m.deleted = 0 AND m.cleanupPending = 0 GROUP BY c.activityId " +
-        "UNION ALL SELECT 'TRIP' AS ownerType, c.activityId AS activityId, COUNT(*) AS count FROM trip_activity_captures c JOIN trip_activities a ON a.id = c.activityId JOIN trips t ON t.id = a.tripId JOIN trip_attachments f ON f.id = c.attachmentId JOIN trip_attachments m ON m.id = c.thumbnailAttachmentId WHERE t.householdId = :householdId AND t.deleted = 0 AND a.deleted = 0 AND c.deleted = 0 AND f.deleted = 0 AND f.cleanupPending = 0 AND m.deleted = 0 AND m.cleanupPending = 0 GROUP BY c.activityId")
+    @Query("SELECT 'PLAN' AS ownerType, c.activityId AS activityId, COUNT(*) AS count FROM plan_activity_captures c JOIN plan_activities a ON a.id = c.activityId JOIN plans p ON p.id = a.planId JOIN trip_attachments f ON f.id = c.attachmentId JOIN trip_attachments m ON m.id = c.thumbnailAttachmentId WHERE p.householdId = :householdId AND p.deleted = 0 AND a.deleted = 0 AND c.deleted = 0 AND f.householdId = :householdId AND f.deleted = 0 AND f.cleanupPending = 0 AND m.householdId = :householdId AND m.deleted = 0 AND m.cleanupPending = 0 GROUP BY c.activityId " +
+        "UNION ALL SELECT 'TRIP' AS ownerType, c.activityId AS activityId, COUNT(*) AS count FROM trip_activity_captures c JOIN trip_activities a ON a.id = c.activityId JOIN trips t ON t.id = a.tripId JOIN trip_attachments f ON f.id = c.attachmentId JOIN trip_attachments m ON m.id = c.thumbnailAttachmentId WHERE t.householdId = :householdId AND t.deleted = 0 AND a.deleted = 0 AND c.deleted = 0 AND f.householdId = :householdId AND f.deleted = 0 AND f.cleanupPending = 0 AND m.householdId = :householdId AND m.deleted = 0 AND m.cleanupPending = 0 GROUP BY c.activityId")
     fun observeCounts(householdId: String): Flow<List<ActivityCaptureCountRow>>
 
     @Upsert suspend fun upsertPlanCapture(capture: PlanActivityCaptureEntity)
