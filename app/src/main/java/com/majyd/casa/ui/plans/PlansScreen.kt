@@ -107,12 +107,14 @@ import kotlinx.coroutines.launch
 fun PlansScreen(
     preferences: AppPreferences,
     onBack: () -> Unit,
+    initialPlanId: String? = null,
     viewModel: PlansViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
     val operationError by viewModel.operationError.collectAsStateWithLifecycle()
-    var selectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedPlanId by rememberSaveable(initialPlanId) { mutableStateOf(initialPlanId) }
+    val openedDirectly = initialPlanId != null
     var editingPlan by remember { mutableStateOf<PlanItem?>(null) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var currentDay by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
@@ -143,11 +145,35 @@ fun PlansScreen(
     }
 
     BackHandler(enabled = !saving && selectedPlanId != null && !creating && editingPlan == null) {
-        selectedPlanId = null
+        if (openedDirectly) onBack() else selectedPlanId = null
     }
 
     PlansTheme(preferences.colorTheme) {
       when {
+        openedDirectly && selectedPlanId != null && selectedPlan == null -> {
+            Column(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (state.loading) {
+                    CircularProgressIndicator()
+                    Text("Cargando plan…", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurface)
+                } else {
+                    Text(
+                        state.loadError ?: "Este plan ya no está disponible.",
+                        Modifier.padding(horizontal = 24.dp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    if (state.loadError != null) {
+                        TextButton(onClick = viewModel::retryOverview) { Text("Reintentar") }
+                    } else {
+                        TextButton(onClick = onBack) { Text("Volver a Agenda") }
+                    }
+                }
+            }
+        }
         creating || editingPlan != null -> PlanFormScreen(
             plan = editingPlan,
             people = state.household.people,
@@ -184,9 +210,9 @@ fun PlansScreen(
             saving = saving,
             error = operationError,
             onClearError = viewModel::clearError,
-            onBack = { selectedPlanId = null },
+            onBack = { if (openedDirectly) onBack() else selectedPlanId = null },
             onEdit = { editingPlan = selectedPlan },
-            onDelete = { scope.launch { if (viewModel.deletePlan(selectedPlan)) selectedPlanId = null } },
+            onDelete = { scope.launch { if (viewModel.deletePlan(selectedPlan)) { if (openedDirectly) onBack() else selectedPlanId = null } } },
             onRetry = viewModel::retryDetails,
             onRetryOverview = viewModel::retryOverview,
             today = currentDay,

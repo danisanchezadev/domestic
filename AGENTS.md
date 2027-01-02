@@ -133,3 +133,11 @@ Antes de implementar, identificar sistemas y componentes aplicables, comportamie
 - La ficha integra una lista opcional de preparación manual y un itinerario de actividades. No añadir equipaje, reservas estructuradas, costes, presupuestos, recordatorios, diarios ni funciones retrospectivas.
 - Agenda, cuando se active para un plan, debe presentar una proyección del plan original, nunca una copia editable que se convierta en segunda fuente de verdad.
 - Las carátulas deben reutilizar el almacenamiento seguro existente y mantener referencias independientes de las carátulas de Viajes. No declarar sincronización de archivos que no esté implementada y verificada.
+
+### Protocolo permanente de finalización de código móvil
+
+- Toda intervención que modifique código Android termina con validación de compilación, APK debug construido desde el código final, commit y push a GitHub, y verificación del SHA remoto cuando el repositorio tenga remoto configurado.
+- Comprobar el emulador habitual y los dispositivos ADB autorizados. Reutilizar el emulador si ya está activo; si está detenido, intentar iniciarlo y lanzar la app durante o después de la compilación, manteniéndolo abierto cuando sea viable.
+- No borrar datos, hacer wipe, restablecer dispositivos ni terminar procesos del emulador/ADB de forma indiscriminada para recuperar el entorno. Usar pasos no destructivos y acotados.
+- Si ADB, la instalación o el lanzamiento siguen bloqueados, completar las verificaciones ejecutables, documentar el error observado y distinguir expresamente APK generado, app instalada y app lanzada. No afirmar lanzamiento sin evidencia.
+- El APK entregado debe corresponder al commit publicado, sin diferencias funcionales locales no incluidas. Revisar `git status` y excluir modificaciones locales ajenas sin descartarlas.

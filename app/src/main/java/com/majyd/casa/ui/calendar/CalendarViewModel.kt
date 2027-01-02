@@ -9,8 +9,10 @@ import com.majyd.casa.data.model.CalendarPlace
 import com.majyd.casa.data.model.CalendarRecurrenceExpander
 import com.majyd.casa.data.model.CalendarRecurrenceType
 import com.majyd.casa.data.model.HouseholdState
+import com.majyd.casa.data.model.PlanItem
 import com.majyd.casa.data.repository.CalendarRepository
 import com.majyd.casa.data.repository.HouseholdRepository
+import com.majyd.casa.data.repository.PlanRepository
 import com.majyd.casa.util.Normalizer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -24,9 +26,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 private val calendarDateTimeFormatter = DateTimeFormatter.ofPattern("dd-MM-uuuu HH:mm")
 
@@ -54,8 +58,8 @@ data class CalendarUiState(
     val activeEvents: List<CalendarEventItem> = emptyList(),
     val deletedEvents: List<CalendarEventItem> = emptyList(),
     val occurrences: List<CalendarOccurrence> = emptyList(),
-    val nextOccurrence: CalendarOccurrence? = null,
-    val nextOccurrences: List<CalendarOccurrence> = emptyList(),
+    val agendaPlans: List<PlanItem> = emptyList(),
+    val upcomingItems: List<CalendarUpcomingItem> = emptyList(),
     val selectedDate: LocalDate = LocalDate.now(),
     val displayedMonth: YearMonth = YearMonth.now(),
     val selectedParticipantIds: Set<String> = emptySet(),
@@ -65,45 +69,69 @@ data class CalendarUiState(
     val error: String? = null,
 )
 
+data class CalendarUpcomingItem(
+    val id: String,
+    val title: String,
+    val date: LocalDate,
+    val timeLabel: String,
+    val sortMinutes: Int?,
+    val planId: String? = null,
+    val occurrence: CalendarOccurrence? = null,
+)
+
 @HiltViewModel
 class CalendarViewModel @Inject constructor(
     private val calendarRepository: CalendarRepository,
     private val householdRepository: HouseholdRepository,
+    private val planRepository: PlanRepository,
 ) : ViewModel() {
     private val draft = MutableStateFlow(CalendarDraft())
     private val selectedDate = MutableStateFlow(LocalDate.now())
     private val displayedMonth = MutableStateFlow(YearMonth.now())
+    private val clockMillis = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(60_000L)
+        }
+    }
     private val participantFilter = MutableStateFlow<Set<String>>(emptySet())
     private val error = MutableStateFlow<String?>(null)
     private val events = calendarRepository.observeEvents().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val plans = planRepository.observePlans().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val places = calendarRepository.observePlaces().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val exceptions = calendarRepository.observeExceptions().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val household = householdRepository.observeState().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HouseholdState())
 
-    val uiState: StateFlow<CalendarUiState> = combine(events, draft, places, exceptions, household, selectedDate, displayedMonth, participantFilter, error) { values ->
+    val uiState: StateFlow<CalendarUiState> = combine(events, plans, draft, places, exceptions, household, selectedDate, displayedMonth, participantFilter, error, clockMillis) { values ->
         val items = values[0] as List<CalendarEventItem>
-        val draftValue = values[1] as CalendarDraft
-        val placeItems = values[2] as List<CalendarPlace>
-        val exceptionItems = values[3] as List<com.majyd.casa.data.model.CalendarEventException>
-        val householdValue = values[4] as HouseholdState
-        val day = values[5] as LocalDate
-        val month = values[6] as YearMonth
-        val filter = values[7] as Set<String>
-        val errorMessage = values[8] as String?
+        val planItems = values[1] as List<PlanItem>
+        val draftValue = values[2] as CalendarDraft
+        val placeItems = values[3] as List<CalendarPlace>
+        val exceptionItems = values[4] as List<com.majyd.casa.data.model.CalendarEventException>
+        val householdValue = values[5] as HouseholdState
+        val day = values[6] as LocalDate
+        val month = values[7] as YearMonth
+        val filter = values[8] as Set<String>
+        val errorMessage = values[9] as String?
+        val now = values[10] as Long
         val visible = items.filterNot { it.deleted }.filter { filter.isEmpty() || it.participantIds.any(filter::contains) }
-        val today = LocalDate.now()
-        val now = System.currentTimeMillis()
-        val nextItems = CalendarRecurrenceExpander
-            .expand(visible, exceptionItems, today, today.plusYears(1))
-            .filter { it.startAt >= now }
-            .sortedBy { it.startAt }
-            .take(2)
+        val visiblePlans = planItems.distinctBy { it.id }.filter { plan ->
+            plan.showInAgenda && (filter.isEmpty() || plan.participantIds.any(filter::contains))
+        }
+        val today = java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
+        val monthOccurrences = CalendarRecurrenceExpander.expand(visible, exceptionItems, month.atDay(1), month.atEndOfMonth())
+        val upcomingItems = buildUpcomingAgendaItems(
+            events = CalendarRecurrenceExpander.expand(visible, exceptionItems, today, today.plusYears(1)),
+            plans = visiblePlans,
+            today = today,
+            nowMillis = now,
+        )
         CalendarUiState(
             activeEvents = visible,
             deletedEvents = items.filter { it.deleted },
-            occurrences = CalendarRecurrenceExpander.expand(visible, exceptionItems, month.atDay(1), month.atEndOfMonth()),
-            nextOccurrence = nextItems.firstOrNull(),
-            nextOccurrences = nextItems,
+            occurrences = monthOccurrences,
+            agendaPlans = visiblePlans,
+            upcomingItems = upcomingItems,
             selectedDate = day,
             displayedMonth = month,
             selectedParticipantIds = filter,
@@ -199,4 +227,52 @@ class CalendarViewModel @Inject constructor(
     private fun parseEpoch(value: String): Long? = runCatching { LocalDateTime.parse(value.trim(), calendarDateTimeFormatter).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
     private fun parseDate(value: String): LocalDate? = runCatching { LocalDate.parse(value.trim(), DateTimeFormatter.ofPattern("dd-MM-uuuu")) }.getOrNull()
     private fun dateTimeFor(date: LocalDate, time: LocalTime): String = LocalDateTime.of(date, time).format(calendarDateTimeFormatter)
+}
+
+internal fun buildUpcomingAgendaItems(
+    events: List<CalendarOccurrence>,
+    plans: List<PlanItem>,
+    today: LocalDate,
+    nowMillis: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): List<CalendarUpcomingItem> {
+    val eventItems = events.asSequence()
+        .filter { it.startAt >= nowMillis }
+        .map { occurrence ->
+            val dateTime = java.time.Instant.ofEpochMilli(occurrence.startAt).atZone(zone)
+            CalendarUpcomingItem(
+                id = "event:${occurrence.source.id}:${occurrence.occurrenceDate}",
+                title = occurrence.source.title,
+                date = occurrence.occurrenceDate,
+                timeLabel = if (occurrence.source.allDay) "Todo el día" else formatOccurrenceRange(occurrence, zone),
+                sortMinutes = if (occurrence.source.allDay) null else dateTime.hour * 60 + dateTime.minute,
+                occurrence = occurrence,
+            )
+        }
+    val planItems = plans.asSequence()
+        .distinctBy { it.id }
+        .filter { it.showInAgenda && it.dateEpochDay >= today.toEpochDay() }
+        .mapNotNull { plan ->
+            val date = runCatching { LocalDate.ofEpochDay(plan.dateEpochDay) }.getOrNull() ?: return@mapNotNull null
+            if (date.isAfter(today.plusYears(1))) return@mapNotNull null
+            CalendarUpcomingItem(
+                id = "plan:${plan.id}",
+                title = plan.name,
+                date = date,
+                timeLabel = plan.departureMinutes?.let { "Salida ${"%02d:%02d".format(it / 60, it % 60)}" } ?: "Sin hora definida",
+                sortMinutes = plan.departureMinutes,
+                planId = plan.id,
+            )
+        }
+    return (eventItems + planItems)
+        .sortedWith(compareBy<CalendarUpcomingItem> { it.date }.thenBy { it.sortMinutes ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() }.thenBy { it.id })
+        .take(2)
+        .toList()
+}
+
+private fun formatOccurrenceRange(occurrence: CalendarOccurrence, zone: ZoneId): String {
+    val formatter = DateTimeFormatter.ofPattern("HH:mm")
+    val start = java.time.Instant.ofEpochMilli(occurrence.startAt).atZone(zone)
+    val end = java.time.Instant.ofEpochMilli(occurrence.endAt).atZone(zone)
+    return "${formatter.format(start)} - ${formatter.format(end)}"
 }

@@ -9,6 +9,7 @@ import com.majyd.casa.data.model.CalendarEventItem
 import com.majyd.casa.data.model.CalendarRecurrenceExpander
 import com.majyd.casa.data.model.EconomyCalculations
 import com.majyd.casa.data.model.MealSlot
+import com.majyd.casa.data.model.PlanItem
 import com.majyd.casa.data.model.WeeklyMenuItem
 import com.majyd.casa.data.repository.CalendarRepository
 import com.majyd.casa.data.repository.DishRepository
@@ -18,6 +19,7 @@ import com.majyd.casa.data.repository.SettingsRepository
 import com.majyd.casa.data.repository.ShoppingRepository
 import com.majyd.casa.data.repository.TaskRepository
 import com.majyd.casa.data.repository.WeeklyMenuRepository
+import com.majyd.casa.data.repository.PlanRepository
 import com.majyd.casa.sync.SyncCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -72,6 +74,7 @@ internal fun countUpcomingAgendaEvents(
     nowMillis: Long,
     horizonOption: String,
     customDays: Int,
+    plans: List<PlanItem> = emptyList(),
 ): Int {
     val horizonDays = when (horizonOption) {
         "TODAY" -> 1
@@ -83,14 +86,20 @@ internal fun countUpcomingAgendaEvents(
     val activeEvents = events.filterNot { it.deleted }
     val occurrences = CalendarRecurrenceExpander.expand(activeEvents, exceptions, today, lastDate)
     val countedOccurrences = occurrences.count { it.endAt >= nowMillis }
-    if (horizonOption != "ALL") return countedOccurrences
+    val planCount = plans.asSequence()
+        .filter { it.showInAgenda }
+        .distinctBy { it.id }
+        .count { plan ->
+            plan.dateEpochDay >= today.toEpochDay() && (horizonDays == null || plan.dateEpochDay <= lastDate.toEpochDay())
+        }
+    if (horizonOption != "ALL") return countedOccurrences + planCount
 
     val nonRecurringBeyondWindow = activeEvents.count { event ->
         event.recurrenceType == com.majyd.casa.data.model.CalendarRecurrenceType.NONE &&
             event.startAt >= nowMillis &&
             java.time.Instant.ofEpochMilli(event.startAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().isAfter(lastDate)
     }
-    return countedOccurrences + nonRecurringBeyondWindow
+    return countedOccurrences + nonRecurringBeyondWindow + planCount
 }
 
 data class HomeSummaryState(
@@ -113,6 +122,7 @@ class HomeViewModel @Inject constructor(
     shoppingRepository: ShoppingRepository,
     taskRepository: TaskRepository,
     calendarRepository: CalendarRepository,
+    planRepository: PlanRepository,
     weeklyMenuRepository: WeeklyMenuRepository,
     dishRepository: DishRepository,
     economyRepository: EconomyRepository,
@@ -133,9 +143,10 @@ class HomeViewModel @Inject constructor(
     private val upcomingEvents = combine(
         calendarRepository.observeEvents(),
         calendarRepository.observeExceptions(),
+        planRepository.observePlans(),
         settingsRepository.preferences,
         today,
-    ) { events, exceptions, preferences, currentDate ->
+    ) { events, exceptions, plans, preferences, currentDate ->
         countUpcomingAgendaEvents(
             events = events,
             exceptions = exceptions,
@@ -143,6 +154,7 @@ class HomeViewModel @Inject constructor(
             nowMillis = System.currentTimeMillis(),
             horizonOption = preferences.agendaHorizonOption,
             customDays = preferences.agendaCustomDays,
+            plans = plans,
         )
     }
     private val menu = combine(today, weeklyMenuRepository.observeItems(), dishRepository.observeDishes(DishCollection.MENU)) { date, items, dishes ->

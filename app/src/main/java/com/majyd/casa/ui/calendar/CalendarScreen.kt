@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.majyd.casa.data.model.CalendarEventItem
 import com.majyd.casa.data.model.CalendarPlace
 import com.majyd.casa.data.model.CalendarRecurrenceType
+import com.majyd.casa.data.model.PlanItem
 import com.majyd.casa.R
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -76,6 +77,7 @@ import kotlin.math.min
 fun CalendarScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenPlan: (String) -> Unit = {},
     viewModel: CalendarViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -128,8 +130,13 @@ fun CalendarScreen(
                         onLongPressDate = { if (!it.isBefore(LocalDate.now())) { viewModel.newEventFor(it); draftOpen = true } },
                     )
                 }
-                items(state.nextOccurrences) { occurrence ->
-                    NextEventCard(occurrence = occurrence, onClick = { selectedOccurrence = occurrence })
+                items(state.upcomingItems, key = { it.id }) { item ->
+                    NextEventCard(item = item, onClick = {
+                        when {
+                            item.planId != null -> onOpenPlan(item.planId)
+                            item.occurrence != null -> selectedOccurrence = item.occurrence
+                        }
+                    })
                 }
                 item {
                     Button(
@@ -147,7 +154,10 @@ fun CalendarScreen(
         CalendarDayDialog(
             date = date,
             occurrences = state.occurrences.filter { it.occurrenceDate == date },
+            plans = state.agendaPlans.filter { it.dateEpochDay == date.toEpochDay() },
+            people = state.household.people,
             onOpen = { selectedOccurrence = it; selectedDay = null },
+            onOpenPlan = { planId -> onOpenPlan(planId); selectedDay = null },
             onEdit = { occurrence ->
                 if (occurrence.source.recurrenceType == CalendarRecurrenceType.NONE) {
                     viewModel.editEvent(occurrence.source)
@@ -212,14 +222,15 @@ fun CalendarScreen(
 
 @Composable
 private fun NextEventCard(
-    occurrence: com.majyd.casa.data.model.CalendarOccurrence,
+    item: CalendarUpcomingItem,
     onClick: () -> Unit,
 ) {
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Próximo evento", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            Text(occurrence.source.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("${occurrence.occurrenceDate.dayOfMonth} de ${spanishMonth(occurrence.occurrenceDate.month.value)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+            Text(if (item.planId != null) "Plan" else "Próximo evento", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("${item.date.dayOfMonth} de ${spanishMonth(item.date.month.value)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+            Text(item.timeLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -228,7 +239,10 @@ private fun NextEventCard(
 private fun CalendarDayDialog(
     date: LocalDate,
     occurrences: List<com.majyd.casa.data.model.CalendarOccurrence>,
+    plans: List<PlanItem>,
+    people: List<com.majyd.casa.data.model.Person>,
     onOpen: (com.majyd.casa.data.model.CalendarOccurrence) -> Unit,
+    onOpenPlan: (String) -> Unit,
     onEdit: (com.majyd.casa.data.model.CalendarOccurrence) -> Unit,
     onDelete: (com.majyd.casa.data.model.CalendarOccurrence) -> Unit,
     onDismiss: () -> Unit,
@@ -238,10 +252,17 @@ private fun CalendarDayDialog(
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         title = { Text("${date.dayOfMonth} de ${spanishMonth(date.month.value)}", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold) },
         text = {
-            if (occurrences.isEmpty()) {
+            if (occurrences.isEmpty() && plans.isEmpty()) {
                 Text("Sin eventos")
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(plans, key = { "plan:${it.id}" }) { plan ->
+                        PlanAgendaCard(
+                            plan = plan,
+                            participantNames = people.filter { it.id in plan.participantIds }.map { it.name },
+                            onClick = { onOpenPlan(plan.id) },
+                        )
+                    }
                     items(occurrences) { occurrence ->
                         Card(onClick = { onOpen(occurrence) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -261,6 +282,28 @@ private fun CalendarDayDialog(
         },
         confirmButton = { FilledTonalButton(onClick = onDismiss) { Text("Cerrar", fontWeight = FontWeight.ExtraBold) } },
     )
+}
+
+@Composable
+private fun PlanAgendaCard(plan: PlanItem, participantNames: List<String>, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Plan", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(plan.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                plan.departureMinutes?.let { "Salida %02d:%02d".format(it / 60, it % 60) } ?: "Sin hora definida",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (participantNames.isNotEmpty()) {
+                Text(participantNames.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 @Composable
@@ -374,7 +417,7 @@ private fun CalendarMonthCard(
                 Row(Modifier.fillMaxWidth()) {
                     repeat(7) { column ->
                         val date = gridStart.plusDays((row * 7L) + column)
-                        val count = state.occurrences.count { it.occurrenceDate == date }
+                        val count = state.occurrences.count { it.occurrenceDate == date } + state.agendaPlans.count { it.dateEpochDay == date.toEpochDay() }
                         val selected = date == state.selectedDate
                         val inMonth = date.month == state.displayedMonth.month
                         Column(

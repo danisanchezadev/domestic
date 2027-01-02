@@ -55,6 +55,7 @@ fun CasaNavHost(
             CalendarScreen(
                 onBack = { navController.popBackStack() },
                 onOpenSettings = { navController.navigate("calendar_settings") },
+                onOpenPlan = { planId -> navController.navigate("plans/${android.net.Uri.encode(planId)}") },
             )
         }
         composable("calendar_settings") {
@@ -83,6 +84,13 @@ fun CasaNavHost(
         }
         composable(AppDestination.Plans.route) {
             PlansScreen(preferences = preferences, onBack = { navController.popBackStack() })
+        }
+        composable("plans/{planId}") { entry ->
+            PlansScreen(
+                preferences = preferences,
+                onBack = { navController.popBackStack() },
+                initialPlanId = entry.arguments?.getString("planId"),
+            )
         }
         composable(AppDestination.Sync.route) {
             SyncScreen(

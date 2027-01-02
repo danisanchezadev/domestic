@@ -4,6 +4,7 @@ import com.majyd.casa.data.model.EconomyMovement
 import com.majyd.casa.data.model.EconomyMovementType
 import com.majyd.casa.data.model.CalendarEventItem
 import com.majyd.casa.data.model.MealSlot
+import com.majyd.casa.data.model.PlanItem
 import com.majyd.casa.data.model.WeeklyMenuItem
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -79,6 +80,40 @@ class HomeViewModelTest {
 
         assertEquals(1, countUpcomingAgendaEvents(listOf(event), emptyList(), today, now, "CUSTOM", 1))
     }
+
+    @Test
+    fun agendaCounterIncludesVisiblePlansByLocalDateWithoutInventingAnEndTime() {
+        val today = LocalDate.of(2026, 12, 13)
+        val now = today.atTime(22, 30).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val plans = listOf(
+            plan("today-untimed", today, departureMinutes = null),
+            plan("tomorrow", today.plusDays(1), departureMinutes = 630),
+            plan("hidden", today, departureMinutes = 600, showInAgenda = false),
+            plan("past", today.minusDays(1), departureMinutes = 600),
+            plan("outside", today.plusDays(7), departureMinutes = null),
+        )
+
+        assertEquals(1, countUpcomingAgendaEvents(emptyList(), emptyList(), today, now, "1", 30, plans))
+        assertEquals(2, countUpcomingAgendaEvents(emptyList(), emptyList(), today, now, "7", 30, plans))
+        assertEquals(3, countUpcomingAgendaEvents(emptyList(), emptyList(), today, now, "ALL", 30, plans))
+    }
+
+    private fun plan(
+        id: String,
+        date: LocalDate,
+        departureMinutes: Int?,
+        showInAgenda: Boolean = true,
+    ) = PlanItem(
+        id = id,
+        householdId = "household",
+        name = id,
+        dateEpochDay = date.toEpochDay(),
+        participantIds = emptySet(),
+        departureMinutes = departureMinutes,
+        coverAttachmentId = null,
+        showInAgenda = showInAgenda,
+        version = 1,
+    )
 
     private fun menuItem(id: String, date: LocalDate, slot: MealSlot, title: String) = WeeklyMenuItem(
         id = id,
