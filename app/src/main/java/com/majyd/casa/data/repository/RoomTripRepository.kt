@@ -68,6 +68,7 @@ class RoomTripRepository @Inject constructor(
     private val deviceManager: DeviceManager,
     private val syncOperationRepository: SyncOperationRepository,
     private val attachmentStore: TripAttachmentStore,
+    private val captureRepository: RoomActivityCaptureRepository,
 ) : TripRepository {
     @Volatile private var lastOrphanSweepAt = 0L
     override fun observeTrips(): Flow<List<TripItem>> = deviceManager.observeDevice().flatMapLatest { device ->
@@ -489,6 +490,7 @@ class RoomTripRepository @Inject constructor(
             dao.upsertLuggage(deleted)
             enqueueLuggage(deleted, "DELETE")
         }
+        val captureFiles = captureRepository.tombstoneForTrip(id, device.deviceId, now)
         dao.getAllActivities(id).filterNot { it.deleted }.forEach { item ->
             val deleted = item.copy(deleted = true, updatedAt = now, version = item.version + 1, updatedByDevice = device.deviceId)
             dao.upsertActivity(deleted)
@@ -510,7 +512,7 @@ class RoomTripRepository @Inject constructor(
             dao.upsertServiceDocument(deletedDocument)
             enqueueServiceDocument(deletedDocument, device.householdId, "DELETE")
         }
-        val ids = (documents.map { it.attachmentId } + listOfNotNull(trip.coverAttachmentId)).distinct()
+        val ids = (documents.map { it.attachmentId } + listOfNotNull(trip.coverAttachmentId) + captureFiles).distinct()
         ids.forEach { if (dao.countActiveAttachmentReferences(it) == 0) dao.markAttachmentCleanupPending(it) }
         ids
         }
@@ -727,29 +729,32 @@ class RoomTripRepository @Inject constructor(
         enqueueActivity(item, if (current == null) "CREATE" else "UPDATE")
         TripActivitySaveResult.SAVED
     }
-    override suspend fun deleteActivity(id: String, expectedVersion: Long?): Boolean = database.withTransaction {
-        val current = dao.getActivity(id) ?: return@withTransaction false
-        if (current.deleted || (expectedVersion != null && current.version != expectedVersion)) return@withTransaction false
-        val device = deviceManager.ensureDevice()
-        if (dao.getActiveTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction false
-        val updated = current.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
-        dao.upsertActivity(updated)
-        val now = System.currentTimeMillis()
-        dao.getAllServicesForTrip(current.tripId).filter { !it.deleted && id in decode(it.relatedActivityIdsJson) }.forEach { service ->
-            val updatedService = service.copy(
-                relatedActivityIdsJson = encode(decode(service.relatedActivityIdsJson) - id),
-                updatedAt = now,
-                version = service.version + 1,
-                updatedByDevice = device.deviceId,
-            )
-            dao.upsertService(updatedService)
-            enqueueService(updatedService, "UPDATE")
-        }
-        current.photoAttachmentId?.let { attachmentId ->
-            if (dao.countActiveAttachmentReferences(attachmentId) == 0) dao.markAttachmentCleanupPending(attachmentId)
-        }
-        enqueueActivity(updated, "DELETE")
-        true
+    override suspend fun deleteActivity(id: String, expectedVersion: Long?): Boolean {
+        val cleanup = database.withTransaction {
+            val current = dao.getActivity(id) ?: return@withTransaction null
+            if (current.deleted || (expectedVersion != null && current.version != expectedVersion)) return@withTransaction null
+            val device = deviceManager.ensureDevice()
+            if (dao.getActiveTripForHousehold(current.tripId, device.householdId) == null) return@withTransaction null
+            val updated = current.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = current.version + 1, updatedByDevice = device.deviceId)
+            dao.upsertActivity(updated)
+            val now = updated.updatedAt
+            dao.getAllServicesForTrip(current.tripId).filter { !it.deleted && id in decode(it.relatedActivityIdsJson) }.forEach { service ->
+                val updatedService = service.copy(
+                    relatedActivityIdsJson = encode(decode(service.relatedActivityIdsJson) - id),
+                    updatedAt = now,
+                    version = service.version + 1,
+                    updatedByDevice = device.deviceId,
+                )
+                dao.upsertService(updatedService)
+                enqueueService(updatedService, "UPDATE")
+            }
+            val captureFiles = captureRepository.tombstoneForActivity(com.majyd.casa.data.model.ActivityCaptureOwner.Trip(id), device.deviceId, now)
+            val photoFiles = current.photoAttachmentId?.takeIf { dao.countActiveAttachmentReferences(it) == 0 }?.also { dao.markAttachmentCleanupPending(it) }
+            enqueueActivity(updated, "DELETE")
+            listOfNotNull(photoFiles) + captureFiles
+        } ?: return false
+        cleanup.forEach { retryAttachmentCleanup(it) }
+        return true
     }
     override suspend fun setActivityCompleted(id: String, completed: Boolean): Boolean = database.withTransaction {
         val current = dao.getActivity(id) ?: return@withTransaction false

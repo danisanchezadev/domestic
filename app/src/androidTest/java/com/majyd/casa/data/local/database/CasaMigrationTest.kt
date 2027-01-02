@@ -37,6 +37,29 @@ class CasaMigrationTest {
     }
 
     @Test
+    fun migrateFromRoom63AddsCaptureAssociationsWithoutChangingExistingData() {
+        val name = "migration_63_activity_captures"
+        helper.createDatabase(name, 63).apply {
+            execSQL("INSERT INTO plans (id, householdId, name, dateEpochDay, participantIdsJson, departureMinutes, coverAttachmentId, showInAgenda, deleted, createdAt, updatedAt, version, updatedByDevice, coverCropScale, coverCropOffsetX, coverCropOffsetY) VALUES ('plan-63', 'house-63', 'Plan anterior', 22000, '[]', NULL, NULL, 1, 0, 1, 2, 3, 'device-63', 1.0, 0.0, 0.0)")
+            execSQL("INSERT INTO plan_activities (id, planId, name, type, startMinutes, endMinutes, location, latitude, longitude, notes, completed, deleted, createdAt, updatedAt, version, updatedByDevice) VALUES ('activity-63', 'plan-63', 'Teatro', 'theater', 720, NULL, '', NULL, NULL, '', 0, 0, 1, 2, 3, 'device-63')")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 64, true, *ALL_MIGRATIONS).use { database ->
+            database.query("SELECT name FROM plans WHERE id = 'plan-63'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Plan anterior", cursor.getString(0))
+            }
+            database.query("SELECT COUNT(*) FROM plan_activity_captures").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+            database.query("PRAGMA foreign_key_list('plan_activity_captures')").use { cursor ->
+                assertEquals(3, cursor.count)
+            }
+        }
+    }
+
+    @Test
     fun migrateFromRoom60AddsFreeTextInformationWithoutGeneratingLegacyEntries() {
         val name = "migration_60_free_trip_information"
         helper.createDatabase(name, 60).apply {

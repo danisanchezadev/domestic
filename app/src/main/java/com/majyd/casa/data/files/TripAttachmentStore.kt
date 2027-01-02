@@ -1,12 +1,16 @@
 package com.majyd.casa.data.files
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
@@ -118,6 +122,80 @@ class TripAttachmentStore @Inject constructor(
             destination.delete()
             throw error
         }
+    }
+
+    /** Creates a separate, orientation-correct preview without modifying the source image. */
+    suspend fun createCaptureThumbnail(source: StoredTripAttachment): StoredTripAttachment = withContext(Dispatchers.IO) {
+        val sourceFile = resolve(source.localPath)
+        require(verifyIntegrity(source.localPath, source.byteSize, source.sha256)) { "La captura original no está disponible o está dañada." }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(sourceFile.absolutePath, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "No se pudo leer la captura original." }
+        val options = BitmapFactory.Options().apply { inSampleSize = thumbnailSampleSize(bounds.outWidth, bounds.outHeight) }
+        val decoded = BitmapFactory.decodeFile(sourceFile.absolutePath, options)
+            ?: error("No se pudo generar la vista previa de la captura.")
+        val oriented = try {
+            orientThumbnail(decoded, sourceFile)
+        } catch (error: Throwable) {
+            decoded.recycle()
+            throw error
+        }
+        val scaled = if (maxOf(oriented.width, oriented.height) > CAPTURE_THUMBNAIL_SIDE) {
+            val scale = CAPTURE_THUMBNAIL_SIDE.toFloat() / maxOf(oriented.width, oriented.height)
+            Bitmap.createScaledBitmap(oriented, (oriented.width * scale).toInt().coerceAtLeast(1), (oriented.height * scale).toInt().coerceAtLeast(1), true)
+                .also { if (it !== oriented) oriented.recycle() }
+        } else oriented
+        try {
+            val bytes = ByteArrayOutputStream().use { output ->
+                check(scaled.compress(Bitmap.CompressFormat.PNG, 100, output)) { "No se pudo codificar la vista previa de la captura." }
+                output.toByteArray()
+            }
+            importImageBytesWithMime(bytes, "Vista previa.png", "image/png")
+        } finally {
+            scaled.recycle()
+        }
+    }
+
+    private suspend fun importImageBytesWithMime(bytes: ByteArray, displayName: String, mimeType: String): StoredTripAttachment = withContext(Dispatchers.IO) {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_THUMBNAIL_BYTES) { "La vista previa de la captura no es válida." }
+        check(directory.exists() || directory.mkdirs()) { "No se pudo preparar el almacenamiento privado." }
+        val id = UUID.randomUUID().toString()
+        val temporary = File(directory, "$id.part")
+        val destination = File(directory, id)
+        try {
+            FileOutputStream(temporary).use { output -> output.write(bytes); output.fd.sync() }
+            validateContent(temporary, mimeType)
+            val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+            check(temporary.renameTo(destination)) { "No se pudo publicar la vista previa de la captura." }
+            synchronized(verifiedFiles) { verifiedFiles[id] = VerificationStamp(destination.length(), destination.lastModified(), hash) }
+            StoredTripAttachment(id, displayName, mimeType, destination.length(), hash, id)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            temporary.delete(); destination.delete(); throw cancelled
+        } catch (error: Exception) {
+            temporary.delete(); destination.delete(); throw error
+        }
+    }
+
+    private fun orientThumbnail(bitmap: Bitmap, source: File): Bitmap {
+        val orientation = source.inputStream().use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.setRotate(-90f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+            else -> return bitmap
+        }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also { if (it !== bitmap) bitmap.recycle() }
+    }
+
+    private fun thumbnailSampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        while (maxOf(width / sample, height / sample) > CAPTURE_THUMBNAIL_SIDE * 2) sample *= 2
+        return sample
     }
 
     suspend fun importImageBytes(bytes: ByteArray, displayName: String = "Carátula.jpg"): StoredTripAttachment = withContext(Dispatchers.IO) {
@@ -364,6 +442,8 @@ class TripAttachmentStore @Inject constructor(
     companion object {
         const val MAX_BYTES = 25L * 1024L * 1024L
         const val MAX_COVER_BYTES = 8 * 1024 * 1024
+        private const val MAX_THUMBNAIL_BYTES = 4 * 1024 * 1024
+        private const val CAPTURE_THUMBNAIL_SIDE = 512
         private const val DIRECTORY_NAME = "trip-attachments"
         private const val BUFFER_SIZE = 64 * 1024
         private const val MAX_NAME_LENGTH = 180

@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -116,6 +117,28 @@ class TripAttachmentStoreTest {
             assertTrue(store.verifyIntegrity(stored.localPath, stored.byteSize, stored.sha256))
             store.delete(stored.localPath)
             assertFalse(store.isAvailable(stored.localPath, stored.byteSize))
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun captureImportPreservesOriginalPngBytesAndStoresSeparateThumbnail() = runBlocking {
+        val source = createPng()
+        try {
+            val originalBytes = source.readBytes()
+            val original = store.importUri(Uri.fromFile(source), "Entrada.png", "image/png")
+            val thumbnail = store.createCaptureThumbnail(original)
+            try {
+                assertEquals("image/png", original.mimeType)
+                assertArrayEquals(originalBytes, store.openVerified(original.localPath, original.byteSize, original.sha256).use { it.readBytes() })
+                assertTrue(thumbnail.id != original.id)
+                assertEquals("image/png", thumbnail.mimeType)
+                assertTrue(store.verifyIntegrity(thumbnail.localPath, thumbnail.byteSize, thumbnail.sha256))
+            } finally {
+                store.delete(thumbnail.localPath)
+                store.delete(original.localPath)
+            }
         } finally {
             source.delete()
         }

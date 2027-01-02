@@ -75,3 +75,13 @@ La sustitución posterior debe limitarse al resolvedor central de recursos de Pl
 - No se añade unicidad por nombre/fecha/hora: identidad estable y `@Upsert` por ID evitan duplicar la misma entidad, mientras planes legítimos coincidentes siguen permitidos.
 - Los dos métodos locales preexistentes de `PlanDao` no tenían consumidores ni eran necesarios para PLA05. Se excluyeron selectivamente tras guardar una copia recuperable en `%TEMP%\PLA05-PlanDao-local.patch`.
 - La prueba de integración de Room para tombstones se añadió a `androidTest`, pero no se pudo ejecutar: ADB reportó `emulator-5554 unauthorized`. No se verificó convergencia real entre dispositivos.
+
+## PLA06 — Capturas de entradas y reservas (infraestructura PLA06-A)
+
+- El contrato futuro es común a actividades de Planes y Viajes: varias capturas por actividad, orden estable, acceso a imagen completa y miniatura separada. No se crean datos financieros, reservas estructuradas ni un módulo Wallet.
+- Room 64 añade tablas de asociación distintas para actividades de Planes y de Viajes. Cada una tiene FK al tipo de actividad y a los archivos; el repositorio valida además que propietario, archivo y hogar activo coincidan. Las asociaciones contienen identidad, posición, fechas, versión y borrado lógico.
+- Los archivos usan `TripAttachmentStore`, en almacenamiento privado. La importación conserva los bytes originales, tamaño, MIME y SHA-256; no recorta ni recomprime la captura. La miniatura PNG, orientada según EXIF y limitada a 512 px, se almacena como adjunto distinto y nunca reemplaza el original.
+- `ActivityCaptureRepository` expone importación provisional, cancelación, observación reactiva, conteos agrupados, alta idempotente, sustitución con versión esperada, borrado lógico y apertura verificada de original/miniatura. El alta se confirma al asociar los borradores a una actividad existente; los fallos dejan el borrador disponible para reintentar o descartar. Los archivos de operaciones interrumpidas quedan sujetos a la limpieza de huérfanos existente.
+- La eliminación local de una actividad, plan o viaje tombstonea sus asociaciones en la misma transacción del propietario. El almacén físico solo elimina archivos cuando ninguna referencia activa los utiliza. No se altera `photoAttachmentId` de Viajes ni las carátulas.
+- En PLA06-A las capturas no se incluyen en el lote ARC de adjuntos y no se encolan operaciones nuevas: enviar solo el binario o solo metadatos produciría un estado no interpretable en versiones que aún no conocen PLA06. La sincronización efectiva y sus pruebas entre dispositivos quedan para PLA06-C.
+- No se añadió selector, recorte, icono, visor ni cambios visuales. PLA06-B deberá conectar los formularios a los borradores y consumir estos contratos.

@@ -61,8 +61,11 @@ import com.majyd.casa.data.local.entities.TripInformationEntity
 import com.majyd.casa.data.local.entities.PlanEntity
 import com.majyd.casa.data.local.entities.PlanActivityEntity
 import com.majyd.casa.data.local.entities.PlanPreparationEntity
+import com.majyd.casa.data.local.entities.PlanActivityCaptureEntity
+import com.majyd.casa.data.local.entities.TripActivityCaptureEntity
 import com.majyd.casa.data.local.dao.TripDao
 import com.majyd.casa.data.local.dao.TripRepairPendingDao
+import com.majyd.casa.data.local.dao.ActivityCaptureDao
 
 @Database(
     entities = [
@@ -113,8 +116,10 @@ import com.majyd.casa.data.local.dao.TripRepairPendingDao
         PlanEntity::class,
         PlanActivityEntity::class,
         PlanPreparationEntity::class,
+        PlanActivityCaptureEntity::class,
+        TripActivityCaptureEntity::class,
     ],
-    version = 63,
+    version = 64,
     exportSchema = true,
 )
 abstract class CasaDatabase : RoomDatabase() {
@@ -143,4 +148,5 @@ abstract class CasaDatabase : RoomDatabase() {
     abstract fun tripDao(): TripDao
     abstract fun tripRepairPendingDao(): TripRepairPendingDao
     abstract fun planDao(): com.majyd.casa.data.local.dao.PlanDao
+    abstract fun activityCaptureDao(): ActivityCaptureDao
 }

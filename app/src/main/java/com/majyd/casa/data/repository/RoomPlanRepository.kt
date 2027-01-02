@@ -42,6 +42,7 @@ class RoomPlanRepository @Inject constructor(
     private val operations: SyncOperationRepository,
     private val householdRepository: HouseholdRepository,
     private val attachmentStore: TripAttachmentStore,
+    private val captureRepository: RoomActivityCaptureRepository,
 ) : PlanRepository {
     private val dao get() = database.planDao()
     private val json = Json
@@ -216,11 +217,13 @@ class RoomPlanRepository @Inject constructor(
             val tombstone = row.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = row.version + 1, updatedByDevice = device.deviceId)
             dao.upsertPlan(tombstone)
             enqueue(tombstone, "DELETE")
-            val cleanupId = row.coverAttachmentId?.takeIf { database.tripDao().countActiveAttachmentReferences(it) == 0 }
-            cleanupId?.let { database.tripDao().markAttachmentCleanupPending(it) }
-            true to cleanupId
+            val captureFiles = captureRepository.tombstoneForPlan(row.id, device.deviceId, tombstone.updatedAt)
+            val coverFile = row.coverAttachmentId?.takeIf { database.tripDao().countActiveAttachmentReferences(it) == 0 }?.also {
+                database.tripDao().markAttachmentCleanupPending(it)
+            }
+            true to (captureFiles + listOfNotNull(coverFile)).distinct()
         }
-        result.second?.let { releaseCoverFile(it) }
+        result.second?.let { captureRepository.cleanupFiles(it) }
         return result.first
     }
     override suspend fun saveActivity(
@@ -253,15 +256,19 @@ class RoomPlanRepository @Inject constructor(
         enqueue(updated, plan.householdId, if (stored == null) "CREATE" else "UPDATE")
         true
     }
-    override suspend fun deleteActivity(item: PlanActivityItem): Boolean = database.withTransaction {
-        val row = dao.getActivity(item.id) ?: return@withTransaction false
-        val device = deviceManager.ensureDevice()
-        val plan = dao.getPlan(row.planId) ?: return@withTransaction false
-        if (row.deleted || row.planId != item.planId || row.version != item.version || plan.deleted || plan.householdId != device.householdId) return@withTransaction false
-        val deleted = row.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = row.version + 1, updatedByDevice = device.deviceId)
-        dao.upsertActivity(deleted)
-        enqueue(deleted, plan.householdId, "DELETE")
-        true
+    override suspend fun deleteActivity(item: PlanActivityItem): Boolean {
+        val cleanup = database.withTransaction {
+            val row = dao.getActivity(item.id) ?: return@withTransaction null
+            val device = deviceManager.ensureDevice()
+            val plan = dao.getPlan(row.planId) ?: return@withTransaction null
+            if (row.deleted || row.planId != item.planId || row.version != item.version || plan.deleted || plan.householdId != device.householdId) return@withTransaction null
+            val deleted = row.copy(deleted = true, updatedAt = System.currentTimeMillis(), version = row.version + 1, updatedByDevice = device.deviceId)
+            dao.upsertActivity(deleted)
+            enqueue(deleted, plan.householdId, "DELETE")
+            captureRepository.tombstoneForActivity(com.majyd.casa.data.model.ActivityCaptureOwner.Plan(row.id), device.deviceId, deleted.updatedAt)
+        } ?: return false
+        captureRepository.cleanupFiles(cleanup)
+        return true
     }
 
     override suspend fun savePreparation(existing: PlanPreparationItem?, planId: String, name: String): Boolean = database.withTransaction {

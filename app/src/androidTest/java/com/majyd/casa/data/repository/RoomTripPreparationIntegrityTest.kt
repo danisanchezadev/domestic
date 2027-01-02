@@ -63,7 +63,9 @@ class RoomTripPreparationIntegrityTest {
     fun setUp() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         database = Room.inMemoryDatabaseBuilder(context, CasaDatabase::class.java).allowMainThreadQueries().build()
-        repository = RoomTripRepository(database, database.tripDao(), deviceManager, RoomSyncOperationRepository(database.syncOperationDao(), SyncChangeNotifier()), TripAttachmentStore(context))
+        val attachmentStore = TripAttachmentStore(context)
+        val captureRepository = RoomActivityCaptureRepository(database, database.activityCaptureDao(), database.tripDao(), deviceManager, attachmentStore)
+        repository = RoomTripRepository(database, database.tripDao(), deviceManager, RoomSyncOperationRepository(database.syncOperationDao(), SyncChangeNotifier()), attachmentStore, captureRepository)
         database.tripDao().upsertTrip(TripEntity("trip-integrity", HOUSEHOLD, "Viaje", "Destino", 20_000, 20_002, "[\"person-1\"]", null, "", false, 1, 1, 1, "device-local"))
     }
 

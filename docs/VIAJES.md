@@ -32,6 +32,10 @@ No existe una referencia activa a VIA15 en la hoja de ruta del repositorio. Los 
 
 La aprobación visual del propietario de VIA13-R3 y VIA16-E-R2 sigue siendo provisional y está pendiente de su comprobación personal; esta nota no declara esas revisiones como realizadas.
 
+## Capturas de entradas y reservas
+
+La infraestructura PLA06 es común a las actividades de Planes y Viajes y reutiliza el almacenamiento privado de adjuntos. Cada actividad puede tener varias imágenes ordenadas; los archivos originales se conservan sin recomprimir y la miniatura es independiente. Esta nota describe solo PLA06-A: no hay controles de captura en la interfaz ni sincronización efectiva de sus asociaciones o archivos hasta PLA06-B/PLA06-C. Las fotos operativas existentes de actividades y las carátulas mantienen su almacenamiento y comportamiento actuales.
+
 ## Catálogo compartido de actividades
 
 Viajes y Planes usan `TripActivityCatalog` como fuente única de identificador, etiqueta, categoría e icono para sus 46 tipos; selector, timeline y ficha resuelven la misma definición. Los identificadores anteriores se conservan; no se reclasifican ni reescriben actividades históricas. Los tipos usan recursos Phosphor de `DomesticIcons`; no cambian Room, payloads, reglas temporales, checks, notas ni otros campos de Viajes.
